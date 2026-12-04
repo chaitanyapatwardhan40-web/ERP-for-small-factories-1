@@ -262,3 +262,41 @@ describe("assistant", () => {
     expect(parseMoney("paid 500")).toBe(500);
   });
 });
+
+describe("export everything", () => {
+  it("zips every company table as CSV and JSON, without credentials", async () => {
+    const { exportEverything, orgTables } = await import("@/modules/platform/export");
+    const { unzipSync, strFromU8 } = await import("fflate");
+    const tables = orgTables();
+    expect(tables.length).toBeGreaterThan(40);
+    expect(tables.some((t) => t.name === "purchase_orders")).toBe(true);
+    const { memberships } = await import("@/lib/db/schema");
+    await db.insert(memberships).values({ orgId: actor.orgId, userId: actor.userId, role: "owner" }).onConflictDoNothing();
+    const { zip, manifest } = await exportEverything(db, actor, "Depth Shop");
+    const files = unzipSync(zip);
+    expect(Object.keys(files)).toContain("manifest.json");
+    expect(Object.keys(files)).toContain("csv/purchase_orders.csv");
+    expect(Object.keys(files)).toContain("json/invoices.json");
+    expect(manifest.tables.purchase_orders).toBeGreaterThan(0);
+    const po = strFromU8(files["csv/purchase_orders.csv"]);
+    expect(po.split("\n")[0]).toContain("number");
+    const invs = JSON.parse(strFromU8(files["json/invoices.json"]));
+    expect(Array.isArray(invs) && invs.length).toBeTruthy();
+    const people = strFromU8(files["csv/people.csv"]);
+    expect(people).toContain("o@depth.test");
+    expect(people).not.toMatch(/passwordHash|password_hash/);
+    for (const name of Object.keys(files)) expect(name).not.toMatch(/session/i);
+  });
+});
+
+describe("help", () => {
+  it("finds the right how-to for plain questions", async () => {
+    const { searchHelp } = await import("@/content/help");
+    expect(searchHelp("receive a delivery")[0].slug).toBe("receive");
+    expect(searchHelp("invoice a shipment")[0].slug).toBe("invoice");
+    expect(searchHelp("add a user")[0].slug).toBe("users");
+    expect(searchHelp("export everything")[0].slug).toBe("export");
+    expect(searchHelp("clock in")[0].slug).toBe("shop-floor");
+    expect(searchHelp("zzzz qqqq")).toEqual([]);
+  });
+});

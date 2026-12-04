@@ -25,6 +25,7 @@ import {
 } from "@/lib/db/schema";
 import type { Ctx } from "@/lib/tenancy";
 import { NUMBER_RE, parseMoney } from "./parse";
+import { searchHelp } from "@/content/help";
 import { can } from "@/lib/tenancy";
 import { addDays, fmtDate, fmtMoney, fmtQty, today } from "@/lib/money";
 import { shortageReport, latePoLines, createPurchaseOrder, deletePurchaseOrder, receivePurchaseOrder, payBill, setPoStatus, PO_OPEN_STATUSES } from "@/modules/purchasing/service";
@@ -84,6 +85,7 @@ const SCREENS: [RegExp, string, string][] = [
   [/^import$/, "/import", "Import"],
   [/^settings$/, "/settings", "Settings"],
   [/^(today|home|dashboard)$/, "/", "Today"],
+  [/^(help|support|how-?to|docs)$/, "/help", "Help"],
   [/^(walkthrough|tour|guide|how do i start|getting started)$/, "/walkthrough", "Walkthrough"],
 ];
 
@@ -162,6 +164,23 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     const target = nav[1].replace(/\s+(page|screen|list)$/, "");
     const screen = SCREENS.find(([re]) => re.test(target));
     if (screen) return { type: "navigate", href: screen[1], label: screen[2] };
+  }
+
+  // --- "How do I…": answer from the help entries.
+  const howto = lower.match(/^(?:how do (?:i|we|you)|how to|how can (?:i|we)|where do (?:i|we)|help(?: me)?(?: with)?)\s+(.+?)\??$/);
+  if (howto) {
+    const hits = searchHelp(howto[1], 3);
+    if (hits.length) {
+      const best = hits[0];
+      return {
+        type: "answer",
+        title: best.title,
+        lines: best.steps,
+        rows: hits.slice(1).map((h) => ({ label: h.title, href: `/help?q=${encodeURIComponent(h.title)}` })),
+        href: best.href ?? `/help?q=${encodeURIComponent(howto[1])}`,
+      };
+    }
+    return { type: "navigate", href: `/help?q=${encodeURIComponent(howto[1])}`, label: "Search help" };
   }
 
   // --- Document numbers anywhere in the text: "open SO-00057", "SO 57".
@@ -439,6 +458,7 @@ function help(message = "Try one of these."): AssistantResult {
       { label: "Create POs for shortages", text: "create POs for shortages" },
       { label: "Make 10 of an item", text: "make 10 KIT-ROBOT-ARM" },
       { label: "Open a document", text: "SO-00057" },
+      { label: "How do I…", text: "how do I receive a delivery" },
       { label: "Follow-up on a customer", text: "follow up with Helix tomorrow: confirm delivery date" },
     ],
   };
@@ -642,6 +662,7 @@ Known command shapes (examples):
 - clock in <employee> on WO-00050 op 20 | make 10 SKU due 2026-12-01 | create POs for shortages from <vendor>
 - late orders | what to buy | stock SKU | open POs from <vendor> | late deliveries | who owes us | bills due | cash | summary | schedule for <work center> | gauges due | pm due | open ncrs | who is clocked in
 - note on <customer>: text | follow up with <customer> tomorrow: text | downtime on <machine>: reason | find <name>
+- how do I <thing> (answers from help: receive a delivery, invoice a shipment, add a user, export everything)
 Reply with the command line only, or NONE.`,
       messages: [{ role: "user", content: `Page: ${page.pathname}${here ? ` (${here.kind} ${here.label})` : ""}\nRequest: ${text}` }],
     });

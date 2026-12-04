@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/register", "/api/health"];
+const PUBLIC = ["/login", "/register", "/api/health", "/pricing", "/status", "/changelog"];
 
 /**
  * Optimistic check only: no cookie means straight to the login page. The

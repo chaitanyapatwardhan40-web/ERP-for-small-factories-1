@@ -1,9 +1,10 @@
+import { PRICING } from "@/lib/pricing";
 import { desc, eq } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { auditLog, memberships, orgs, users, ROLES } from "@/lib/db/schema";
 import { Card, PageHeader, Badge } from "@/components/ui/page";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input, Select, Textarea } from "@/components/ui/fields";
 import { AddressFields } from "@/components/forms/address-fields";
@@ -178,6 +179,21 @@ export default async function SettingsPage() {
               </SubmitButton>
             </ActionForm>
             <p className="mt-2 text-xs text-ink-3">Creates the account if the email is new; they change the password after signing in. Owner: all. Office: sell, buy, make. Shop: floor and stock. Accountant: books. Read-only.</p>
+          </Card>
+          <Card title="Your data">
+            <p className="text-sm text-ink-2">Everything this company holds, as one zip: a CSV and a JSON file per table, plus the people with access. Credentials are never included. Every download is logged.</p>
+            <ul className="mt-2 space-y-1 text-xs text-ink-3">
+              {PRICING.dataPromise.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+            {ctx.role === "owner" ? (
+              <a href="/api/export/all" className={buttonClass("secondary", "md", "mt-3 w-full")} download>
+                Export everything
+              </a>
+            ) : (
+              <p className="mt-3 text-xs text-ink-3">An owner can export everything from here.</p>
+            )}
           </Card>
           <Card title="Your password">
             <ActionForm action={changePasswordAction} className="space-y-2">

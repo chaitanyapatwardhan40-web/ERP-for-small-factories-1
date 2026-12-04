@@ -41,6 +41,19 @@ export default function LoginPage() {
           Create a workspace
         </Link>
       </p>
+      <p className="text-center text-xs text-ink-3">
+        <Link href="/pricing" className="hover:text-ink">
+          Pricing
+        </Link>
+        {" · "}
+        <Link href="/status" className="hover:text-ink">
+          Status
+        </Link>
+        {" · "}
+        <Link href="/changelog" className="hover:text-ink">
+          What changed
+        </Link>
+      </p>
     </ActionForm>
   );
 }

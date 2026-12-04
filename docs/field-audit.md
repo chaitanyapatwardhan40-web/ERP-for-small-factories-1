@@ -7,6 +7,9 @@ Every screen, what it holds, what the second build added, and what is still miss
 - Back link at the top of every screen below a list: the list it belongs to, or the record above an edit page. Lists and top-level screens have none; the sidebar is their navigation.
 - Delete, folded away at the bottom of the side column, on quotes, sales orders, work orders and purchase orders that nothing has happened on (nothing received, shipped, invoiced, billed, issued or clocked). Anything further along is cancelled or closed so the paper trail stays; the audit log keeps the number and who deleted it. The assistant does the same with "delete this" after confirmation.
 - Walkthrough (`/walkthrough`, also "New here?" on Today): one job from lead to cash on the sample company, each step with where to click, what to type and what changed in the books.
+- Help (`/help`): searchable how-to entries (`src/content/help.ts`) covering every module, the walkthrough, support with the one-business-day promise; the assistant answers "how do I …" from the same entries.
+- Public pages (no sign-in): `/pricing` (one flat price from `src/lib/pricing.ts`, unlimited users, every module and mode, trial, the "never extra" list, the data promise, the go-live guarantee), `/status` (live application and database checks, version, mode), `/changelog` (rendered from `CHANGELOG.md`).
+- Export everything (Settings → Your data, owners): one zip with a CSV and a JSON file per company table plus the people with access, credentials excluded, logged in the audit trail (`/api/export/all`, `src/modules/platform/export.ts`).
 
 ## Sell
 
