@@ -34,8 +34,6 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
    typing quantities; options and extras on a product; tips.
 5. **Drop-ship** purchase orders raised from an order line, and landed cost (freight spread over
    the goods it came with).
-6. **Sample data.** The first sample company predates the margin work: its job costs leave a
-   gross margin of about six per cent. Reprice its kits when profit by job gets its checkpoint.
 
 ## Deferred on purpose
 

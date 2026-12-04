@@ -33,7 +33,7 @@ export const STEPS: Step[] = [
     where: { href: "/quotes/new", label: "New quote" },
     doing: [
       "Customer Helix Medical Devices. Add KIT-SENSOR-SET, quantity 30.",
-      "Leave the price blank: Helix has a price list, and 30 lands on the 25+ break at $215.",
+      "Leave the price blank: Helix has a price list, and 30 lands on the 25+ break at $340.",
       "Valid for 30 days, terms as you like. Create quote.",
       "Open Print / PDF to see what the customer gets, then Mark sent.",
     ],
@@ -121,13 +121,13 @@ export const STEPS: Step[] = [
   },
   {
     title: "Get paid",
-    where: { href: "/invoices/receive", label: "Receive payment" },
+    where: { href: "/invoices", label: "Invoices" },
     doing: [
-      "Pick Helix, enter the amount and reference, and apply it across open invoices. Anything left stays as unapplied credit.",
-      "Print a statement from the customer page.",
+      "Open the invoice. Record a payment has the open amount filled in: pick the method, add the reference, record it.",
+      "One check for several invoices goes through Receive payment instead, applied oldest first; anything left stays as unapplied credit.",
     ],
     see: ["Cash is posted, the invoice is paid, and AR aging on Reports goes down."],
-    ask: "payment 6450 on INV-00087",
+    ask: "payment on INV-00087",
   },
   {
     title: "Look at the books",

@@ -12,6 +12,7 @@
 - The demo no longer goes stale: sample data moves forward to today each time it loads, so yesterday's sales are yesterday's.
 - Reports fit the business: margin by project and unbilled work for a service firm, counter sales by item for a shop, margin by customer on goods shipped for a trader.
 - People carry a cost rate and a bill rate. More units to choose from (case, box, oz, g, L, ml).
+- Fixed: the sample factory quoted its kits below what they cost to make; its prices now sit above cost, its sub-assemblies are on the shelf for the walkthrough's job, and the walkthrough takes the payment on the invoice.
 - Fixed: a quote line with no cost showed a 100% margin; it now shows a dash. A quote created by the assistant or an import takes the item's cost. The search box and Filter button on lists sit on one line. A stale browser tab after an update reloads itself once instead of showing an error. Sample payments are never dated in the future.
 
 ## 2026-12-03 · Trust

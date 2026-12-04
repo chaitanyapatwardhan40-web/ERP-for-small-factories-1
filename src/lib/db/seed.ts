@@ -197,22 +197,22 @@ export async function seedDemo(target?: DbOrTx) {
 
   // Make items: sub-assemblies and kits.
   const makeDefs: [string, string, number, [string, number][], [string, string, number, number][]][] = [
-    // sku, name, price, bom [component, qty], routing [name, wc, setupH, runMin/unit]
-    ["SA-BRACKET-L", "Bracket, machined L", 38, [["AL-PLATE-6x6", 1], ["SCR-M4-12", 4]], [["Saw blank", "CUT", 0.25, 2], ["Mill profile", "CNC1", 0.75, 9], ["Deburr", "ASM", 0, 3]]],
-    ["SA-SHAFT-200", "Shaft 200mm turned", 44, [["AL-BAR-1x1", 0.8], ["BRG-6204", 2]], [["Turn", "LATHE", 0.5, 12], ["Press bearings", "ASM", 0.1, 4]]],
-    ["SA-FRAME-T", "Frame, welded tube", 96, [["STL-TUBE-2", 6], ["RIVET-316", 8]], [["Cut tube", "CUT", 0.2, 6], ["Weld frame", "WELD", 0.5, 25], ["Grind", "WELD", 0, 8]]],
-    ["SA-PANEL-SS", "Panel, stainless formed", 52, [["SS-SHEET-16GA", 1.5], ["RIVET-316", 6]], [["Shear", "CUT", 0.2, 3], ["Form", "CNC1", 0.5, 6]]],
-    ["SA-CTRL-BOX", "Control box assembly", 165, [["ENC-ABS-L", 1], ["PCB-CTRL-A", 1], ["CONN-M12-4", 2], ["LED-AMBER", 2], ["SCR-M4-12", 8], ["GSK-NBR-80", 1]], [["Assemble electronics", "ASM", 0.2, 22], ["Function test", "ASM", 0.1, 8]]],
-    ["SA-SENSOR-POD", "Sensor pod", 88, [["ENC-ABS-S", 1], ["SENS-TEMP-K", 1], ["CABLE-4C-2M", 1], ["ADH-EPOXY-50", 0.1], ["SCR-M4-12", 4]], [["Pot sensor", "ASM", 0.1, 12], ["Cure & test", "ASM", 0, 5]]],
-    ["SA-HOUSING-7", "Housing #7 machined", 74, [["CAST-HSG-7", 1], ["GSK-NBR-80", 1]], [["Mill faces", "CNC1", 0.6, 14], ["Deburr & wash", "ASM", 0, 4]]],
-    ["SA-SPRING-PACK", "Spring pack", 9, [["SPR-COMP-12", 4], ["WSH-M6", 4], ["NUT-M6", 4]], [["Bag & label", "PACK", 0.05, 2]]],
-    ["KIT-ROBOT-ARM", "Robot arm field kit", 420, [["SA-BRACKET-L", 2], ["SA-SHAFT-200", 1], ["SA-SPRING-PACK", 1], ["SCR-M6-20", 12], ["FOAM-INS-A", 1], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 6], ["Kit & label", "PACK", 0, 8], ["Final check", "PACK", 0, 3]]],
-    ["KIT-SENSOR-SET", "Sensor set kit", 310, [["SA-SENSOR-POD", 2], ["SA-CTRL-BOX", 1], ["CABLE-4C-2M", 2], ["FOAM-INS-A", 1], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 5], ["Kit & label", "PACK", 0, 6], ["Final check", "PACK", 0, 4]]],
-    ["KIT-FRAME-MOUNT", "Frame mount kit", 265, [["SA-FRAME-T", 1], ["SA-PANEL-SS", 2], ["SCR-M6-20", 16], ["NUT-M6", 16], ["WSH-M6", 16], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 8], ["Fit panels", "ASM", 0.2, 15], ["Kit & label", "PACK", 0, 6]]],
-    ["KIT-HOUSING-SVC", "Housing service kit", 190, [["SA-HOUSING-7", 1], ["GSK-NBR-80", 2], ["SA-SPRING-PACK", 1], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 4], ["Kit & label", "PACK", 0, 5]]],
-    ["KIT-CTRL-UPGRADE", "Controller upgrade kit", 520, [["SA-CTRL-BOX", 2], ["SA-SENSOR-POD", 1], ["SA-BRACKET-L", 2], ["SCR-M6-20", 8], ["FOAM-INS-A", 2], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 8], ["Kit & label", "PACK", 0, 8], ["Final check", "PACK", 0, 5]]],
-    ["KIT-PRESSURE-MON", "Pressure monitor kit", 240, [["SENS-PRES-5", 1], ["SA-CTRL-BOX", 1], ["CABLE-4C-2M", 1], ["SA-BRACKET-L", 1], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 5], ["Kit & label", "PACK", 0, 6]]],
-    ["KIT-SPARES-A", "Spares kit A", 145, [["BRG-6204", 4], ["SPR-COMP-12", 8], ["GSK-NBR-80", 4], ["SCR-M6-20", 20], ["SCR-M4-12", 40], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 6], ["Kit & label", "PACK", 0, 5]]],
+    // sku, name, list price (about 30% over the rolled-up cost for kits, 35% for sub-assemblies), bom [component, qty], routing [name, wc, setupH, runMin/unit]
+    ["SA-BRACKET-L", "Bracket, machined L", 199, [["AL-PLATE-6x6", 1], ["SCR-M4-12", 4]], [["Saw blank", "CUT", 0.25, 2], ["Mill profile", "CNC1", 0.75, 9], ["Deburr", "ASM", 0, 3]]],
+    ["SA-SHAFT-200", "Shaft 200mm turned", 140, [["AL-BAR-1x1", 0.8], ["BRG-6204", 2]], [["Turn", "LATHE", 0.5, 12], ["Press bearings", "ASM", 0.1, 4]]],
+    ["SA-FRAME-T", "Frame, welded tube", 215, [["STL-TUBE-2", 6], ["RIVET-316", 8]], [["Cut tube", "CUT", 0.2, 6], ["Weld frame", "WELD", 0.5, 25], ["Grind", "WELD", 0, 8]]],
+    ["SA-PANEL-SS", "Panel, stainless formed", 149, [["SS-SHEET-16GA", 1.5], ["RIVET-316", 6]], [["Shear", "CUT", 0.2, 3], ["Form", "CNC1", 0.5, 6]]],
+    ["SA-CTRL-BOX", "Control box assembly", 175, [["ENC-ABS-L", 1], ["PCB-CTRL-A", 1], ["CONN-M12-4", 2], ["LED-AMBER", 2], ["SCR-M4-12", 8], ["GSK-NBR-80", 1]], [["Assemble electronics", "ASM", 0.2, 22], ["Function test", "ASM", 0.1, 8]]],
+    ["SA-SENSOR-POD", "Sensor pod", 85, [["ENC-ABS-S", 1], ["SENS-TEMP-K", 1], ["CABLE-4C-2M", 1], ["ADH-EPOXY-50", 0.1], ["SCR-M4-12", 4]], [["Pot sensor", "ASM", 0.1, 12], ["Cure & test", "ASM", 0, 5]]],
+    ["SA-HOUSING-7", "Housing #7 machined", 190, [["CAST-HSG-7", 1], ["GSK-NBR-80", 1]], [["Mill faces", "CNC1", 0.6, 14], ["Deburr & wash", "ASM", 0, 4]]],
+    ["SA-SPRING-PACK", "Spring pack", 12, [["SPR-COMP-12", 4], ["WSH-M6", 4], ["NUT-M6", 4]], [["Bag & label", "PACK", 0.05, 2]]],
+    ["KIT-ROBOT-ARM", "Robot arm field kit", 550, [["SA-BRACKET-L", 2], ["SA-SHAFT-200", 1], ["SA-SPRING-PACK", 1], ["SCR-M6-20", 12], ["FOAM-INS-A", 1], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 6], ["Kit & label", "PACK", 0, 8], ["Final check", "PACK", 0, 3]]],
+    ["KIT-SENSOR-SET", "Sensor set kit", 370, [["SA-SENSOR-POD", 2], ["SA-CTRL-BOX", 1], ["CABLE-4C-2M", 2], ["FOAM-INS-A", 1], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 5], ["Kit & label", "PACK", 0, 6], ["Final check", "PACK", 0, 4]]],
+    ["KIT-FRAME-MOUNT", "Frame mount kit", 545, [["SA-FRAME-T", 1], ["SA-PANEL-SS", 2], ["SCR-M6-20", 16], ["NUT-M6", 16], ["WSH-M6", 16], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 8], ["Fit panels", "ASM", 0.2, 15], ["Kit & label", "PACK", 0, 6]]],
+    ["KIT-HOUSING-SVC", "Housing service kit", 215, [["SA-HOUSING-7", 1], ["GSK-NBR-80", 2], ["SA-SPRING-PACK", 1], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 4], ["Kit & label", "PACK", 0, 5]]],
+    ["KIT-CTRL-UPGRADE", "Controller upgrade kit", 820, [["SA-CTRL-BOX", 2], ["SA-SENSOR-POD", 1], ["SA-BRACKET-L", 2], ["SCR-M6-20", 8], ["FOAM-INS-A", 2], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 8], ["Kit & label", "PACK", 0, 8], ["Final check", "PACK", 0, 5]]],
+    ["KIT-PRESSURE-MON", "Pressure monitor kit", 420, [["SENS-PRES-5", 1], ["SA-CTRL-BOX", 1], ["CABLE-4C-2M", 1], ["SA-BRACKET-L", 1], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 5], ["Kit & label", "PACK", 0, 6]]],
+    ["KIT-SPARES-A", "Spares kit A", 85, [["BRG-6204", 4], ["SPR-COMP-12", 8], ["GSK-NBR-80", 4], ["SCR-M6-20", 20], ["SCR-M4-12", 40], ["BOX-12x9x4", 1], ["LBL-KIT-4x2", 1]], [["Pick components", "PACK", 0.1, 6], ["Kit & label", "PACK", 0, 5]]],
   ];
   for (const [sku, name, price] of makeDefs) {
     const [it] = await db.insert(items).values({ orgId: org.id, sku, name, type: "make", uom: "ea", salesPrice: price, leadTimeDays: 10, trackLots: sku.startsWith("KIT") }).returning();
@@ -353,8 +353,16 @@ export async function seedDemo(target?: DbOrTx) {
     }
   }
 
+  // Sub-assemblies made in batches ahead of demand: enough on the shelf for the next sensor kit job.
+  const { onHand } = await import("@/modules/inventory/service");
+  for (const [sku, want] of [["SA-SENSOR-POD", 80], ["SA-CTRL-BOX", 45]] as const) {
+    const [sub] = await db.select().from(items).where(eq(items.id, item[sku]));
+    const have = await onHand(db, org.id, sub.id, main.id);
+    if (have < want) await moveStock(db, { orgId: org.id, userId: owner.id, itemId: sub.id, locationId: main.id, qty: want - have, unitCost: Number(sub.standardCost), type: "receipt", refType: "opening", memo: "Sub-assembly batch", date: addDays(today(), -3), glEvent: "inventory.opening" });
+  }
+
   // One quote in flight for a lead-turned-customer.
-  const q = await createQuote(db, actor, { customerId: custByName["Greenfield Agri-Tech"], quoteDate: addDays(today(), -3), validUntil: addDays(today(), 27), customerRfq: "GAT-RFQ-118", lines: [{ itemId: item["KIT-FRAME-MOUNT"], description: "Frame mount kit, 40 off", qty: 40, materialCost: 120, laborCost: 48, overheadCost: 12, marginPct: 32, leadTimeDays: 21 }] });
+  const q = await createQuote(db, actor, { customerId: custByName["Greenfield Agri-Tech"], quoteDate: addDays(today(), -3), validUntil: addDays(today(), 27), customerRfq: "GAT-RFQ-118", lines: [{ itemId: item["KIT-FRAME-MOUNT"], description: "Frame mount kit, 40 off", qty: 40, marginPct: 32, leadTimeDays: 21 }] });
   await db.update((await import("./schema")).quotes).set({ status: "sent" }).where(eq((await import("./schema")).quotes.id, q.id));
   const q2 = await createQuote(db, actor, { customerId: custByName["Summit Outdoor Power"], quoteDate: addDays(today(), -40), validUntil: addDays(today(), -10), customerRfq: "SOP-2211", lines: [{ itemId: item["KIT-SPARES-A"], description: "Spares kit A", qty: 25, materialCost: 70, laborCost: 10, overheadCost: 2.5, marginPct: 30 }] });
   const acceptedOrder = await acceptQuote(db, actor, q2.id, "SOP-PO-9018");
@@ -373,8 +381,8 @@ export async function seedDemo(target?: DbOrTx) {
   }
   const helix = custByName["Helix Medical Devices"];
   await db.insert(customerPrices).values([
-    { orgId: org.id, customerId: helix, itemId: item["KIT-SENSOR-SET"], minQty: 0, unitPrice: 230 },
-    { orgId: org.id, customerId: helix, itemId: item["KIT-SENSOR-SET"], minQty: 25, unitPrice: 215 },
+    { orgId: org.id, customerId: helix, itemId: item["KIT-SENSOR-SET"], minQty: 0, unitPrice: 355 },
+    { orgId: org.id, customerId: helix, itemId: item["KIT-SENSOR-SET"], minQty: 25, unitPrice: 340 },
     { orgId: org.id, customerId: null, itemId: item["KIT-SPARES-A"], minQty: 50, unitPrice: 118 },
   ]);
   await db.insert(customerAddresses).values([

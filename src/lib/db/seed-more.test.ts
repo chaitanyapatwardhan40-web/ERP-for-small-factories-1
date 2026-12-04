@@ -3,39 +3,57 @@ import { and, eq, sql } from "drizzle-orm";
 import { createTestDb, type Db } from "@/lib/db";
 import { customers, dailySales, invoices, orgs, periods, projects, timeEntries } from "@/lib/db/schema";
 import { profitAndLoss, balanceOfSubtype } from "@/modules/books/service";
-import { registerUser } from "@/modules/platform/service";
 import { listProjects } from "@/modules/projects/service";
 import { shortageReport } from "@/modules/purchasing/service";
 import { backorders } from "@/modules/sales/backorders";
 import { addDays, today } from "@/lib/money";
-import { seedCafe, seedServices, seedWholesaler } from "./seed-more";
+import { seedDemo } from "./seed";
 import { daysBetween, rollForward } from "./demo-clock";
 
 /**
- * The three extra sample companies, built the way the demo builds them. Slow
- * for a unit test (it writes a few thousand documents), but it is the only
+ * The four sample companies, built exactly the way the demo builds them. Slow
+ * for a unit test (it writes several thousand documents), but it is the only
  * check that the demo a visitor opens hangs together.
  */
 let db: Db;
-const org: Record<"trade" | "serve" | "counter", string> = { trade: "", serve: "", counter: "" };
+const org: Record<"make" | "trade" | "serve" | "counter", string> = { make: "", trade: "", serve: "", counter: "" };
 const T = today();
 
 const rows = <R>(res: unknown) => (res as { rows: R[] }).rows;
 
 beforeAll(async () => {
   db = await createTestDb();
-  const people = {
-    owner: await registerUser(db, { email: "owner@kitwise.demo", name: "Maria Castellano", password: "kitwise-demo" }),
-    office: await registerUser(db, { email: "office@kitwise.demo", name: "Dan Whitfield", password: "kitwise-demo" }),
-    floor: await registerUser(db, { email: "floor@kitwise.demo", name: "Pat Nguyen", password: "kitwise-demo" }),
-  };
-  org.trade = (await seedWholesaler(db, people)).id;
-  org.serve = (await seedServices(db, people)).id;
-  org.counter = (await seedCafe(db, people)).id;
-  await db.execute(sql`update orgs set settings = jsonb_set(settings, '{demoBuiltOn}', to_jsonb(${T}::text))`);
-}, 300_000);
+  await seedDemo(db);
+  const byType = rows<{ id: string; t: string }>(await db.execute(sql`select id, settings->>'businessType' t from orgs`));
+  const find = (t: string) => byType.find((o) => o.t === t)!.id;
+  org.make = find("manufacturer");
+  org.trade = find("wholesaler");
+  org.serve = find("services");
+  org.counter = find("cafe");
+}, 600_000);
 
 describe("sample companies", () => {
+  it("prices the sample factory's work above its cost, and can build the walkthrough's job", async () => {
+    const made = rows<{ sku: string; std: number; price: number }>(await db.execute(sql`select sku, standard_cost::float std, sales_price::float price from items where org_id = ${org.make} and type = 'make'`));
+    expect(made.length).toBeGreaterThan(10);
+    for (const it of made) expect(it.price, it.sku).toBeGreaterThan(it.std * 1.2);
+    const lists = rows<{ sku: string; std: number; price: number }>(
+      await db.execute(sql`select i.sku, i.standard_cost::float std, cp.unit_price::float price from customer_prices cp join items i on i.id = cp.item_id where cp.org_id = ${org.make}`),
+    );
+    for (const l of lists) expect(l.price, l.sku).toBeGreaterThan(l.std * 1.15);
+    // Shipped work earns a believable gross margin: sales less the cost of what was sold.
+    const sales = await balanceOfSubtype(db, org.make, "revenue");
+    const cogs = await balanceOfSubtype(db, org.make, "cogs");
+    expect((sales - cogs) / sales).toBeGreaterThan(0.18);
+    expect((sales - cogs) / sales).toBeLessThan(0.45);
+    // The walkthrough builds 30 sensor kits: two pods and one control box each, already made.
+    const onShelf = rows<{ sku: string; qty: number }>(
+      await db.execute(sql`select i.sku, coalesce(sum(t.qty), 0)::float qty from items i left join inventory_transactions t on t.item_id = i.id where i.org_id = ${org.make} and i.sku in ('SA-SENSOR-POD', 'SA-CTRL-BOX') group by i.sku`),
+    );
+    expect(onShelf.find((r) => r.sku === "SA-SENSOR-POD")!.qty).toBeGreaterThanOrEqual(60);
+    expect(onShelf.find((r) => r.sku === "SA-CTRL-BOX")!.qty).toBeGreaterThanOrEqual(30);
+  });
+
   it("keeps every company's books in balance, in the black and in cash", async () => {
     for (const id of Object.values(org)) {
       const [tb] = rows<{ d: number; c: number }>(await db.execute(sql`select coalesce(sum(debit),0)::float d, coalesce(sum(credit),0)::float c from journal_lines where org_id = ${id}`));
