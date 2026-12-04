@@ -7,6 +7,7 @@ import {
   invoiceLines,
   invoices,
   items,
+  orgs,
   salesOrderLines,
   salesOrders,
   shipmentLines,
@@ -14,6 +15,8 @@ import {
   vendorBills,
   vendors,
   type Address,
+  projectExpenses,
+  timeEntries,
 } from "@/lib/db/schema";
 import { nextNumber } from "@/lib/numbering";
 import { audit } from "@/lib/audit";
@@ -21,6 +24,8 @@ import { addDays, round4 } from "@/lib/money";
 import { moveStock } from "@/modules/inventory/service";
 import { postEvent, reverseSource } from "@/modules/books/service";
 import { recomputeOrderStatus } from "@/modules/sales/service";
+import { explodeForWorkOrder } from "@/modules/items/service";
+import { modesOf } from "@/lib/modes";
 
 export class ShippingError extends Error {}
 type Actor = { orgId: string; userId: string };
@@ -110,22 +115,32 @@ export async function shipShipment(db: DbOrTx, actor: Actor, shipmentId: string,
   if (sh.status === "shipped") throw new ShippingError("Already shipped");
   const lines = await db.select().from(shipmentLines).where(eq(shipmentLines.shipmentId, sh.id));
   const shippedAt = opts.shippedAt ?? new Date();
+  // A company that does not run work orders keeps no stock of what it makes from a recipe:
+  // shipping one uses up the recipe, the way selling one over the counter does.
+  const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, actor.orgId));
+  const recipes = !modesOf(org?.settings).make;
+  const kinds = recipes && lines.length ? await db.select({ id: items.id, type: items.type, sku: items.sku }).from(items).where(inArray(items.id, lines.map((l) => l.itemId))) : [];
   for (const l of lines) {
     if (!l.locationId) throw new ShippingError("Shipment line has no location");
-    await moveStock(db, {
-      orgId: actor.orgId,
-      userId: actor.userId,
-      itemId: l.itemId,
-      locationId: l.locationId,
-      qty: -Number(l.qty),
-      type: "ship",
-      lotNumber: l.lotNumber,
-      refType: "shipment",
-      refId: sh.id,
-      memo: `${sh.number}`,
-      date: shippedAt.toISOString().slice(0, 10),
-      glEvent: "sales.ship",
-    });
+    const made = kinds.find((k) => k.id === l.itemId && k.type === "make");
+    const uses = made ? await explodeForWorkOrder(db, actor.orgId, l.itemId, Number(l.qty)) : [];
+    const out = uses.length ? uses.map((u) => ({ itemId: u.itemId, qty: u.qty, lot: null as string | null, memo: `${sh.number} · ${made!.sku}` })) : [{ itemId: l.itemId, qty: Number(l.qty), lot: l.lotNumber, memo: `${sh.number}` }];
+    for (const o of out) {
+      await moveStock(db, {
+        orgId: actor.orgId,
+        userId: actor.userId,
+        itemId: o.itemId,
+        locationId: l.locationId,
+        qty: -o.qty,
+        type: "ship",
+        lotNumber: o.lot,
+        refType: "shipment",
+        refId: sh.id,
+        memo: o.memo,
+        date: shippedAt.toISOString().slice(0, 10),
+        glEvent: "sales.ship",
+      });
+    }
     await db
       .update(salesOrderLines)
       .set({ qtyShipped: sql`${salesOrderLines.qtyShipped} + ${Number(l.qty)}`, updatedAt: new Date() })
@@ -331,6 +346,11 @@ export async function voidInvoice(db: DbOrTx, actor: Actor, invoiceId: string, r
     await db.update(shipments).set({ invoiceId: null }).where(eq(shipments.id, inv.shipmentId));
   }
   void lines;
+  if (inv.projectId) {
+    // Hours and expenses billed on a project invoice go back to unbilled.
+    await db.update(timeEntries).set({ billed: false, invoiceId: null, updatedAt: new Date() }).where(eq(timeEntries.invoiceId, inv.id));
+    await db.update(projectExpenses).set({ billed: false, invoiceId: null, updatedAt: new Date() }).where(eq(projectExpenses.invoiceId, inv.id));
+  }
   await db.update(invoices).set({ status: "void", memo: [inv.memo, `Void: ${reason}`].filter(Boolean).join("\n"), updatedAt: new Date() }).where(eq(invoices.id, inv.id));
   if (inv.orderId) await recomputeOrderStatus(db, actor.orgId, inv.orderId);
   await audit(db, { ...actor, action: "invoice.void", entityType: "invoice", entityId: inv.id, data: { reason } });

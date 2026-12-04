@@ -21,6 +21,11 @@ Books → Chart, rules, periods. Rules point at account **subtypes**.
 | sales.invoice | accounts_receivable | revenue | createInvoiceFromShipment |
 | sales.tax | accounts_receivable | sales_tax_payable | createInvoiceFromShipment |
 | sales.payment | cash | accounts_receivable | recordCustomerPayment |
+| retail.sale | cash | revenue | postDailySale (the day's sales before tax) |
+| retail.tax | cash | sales_tax_payable | postDailySale |
+| retail.cogs | cogs | inventory | postDailySale (ingredients and products used, at average cost) |
+| retail.cash_short | operating_expense | cash | postDailySale (till counted under) |
+| retail.cash_over | cash | revenue | postDailySale (till counted over) |
 | inventory.opening | inventory | owner_equity | imports, opening receipts |
 | inventory.adjust_up | inventory | inventory_adjustment | counts / adjustments |
 | inventory.adjust_down | inventory_adjustment | inventory | counts / adjustments |
@@ -36,3 +41,9 @@ Invariants (tested in `src/modules/flow.test.ts`):
 Labour and overhead absorbed are credit-balance expense accounts: they move payroll cost into WIP,
 then into inventory and COGS. On the P&L they show as negative expenses; the payroll bill itself is
 recorded as payroll_expense when it arrives.
+
+Project invoices use `sales.invoice` and `sales.tax` like any other invoice. Hours and expenses
+logged on a project do not post: until they are invoiced they are figures on the project, not in
+the ledger. `src/modules/modes.test.ts` checks the retail postings and that the ledger balances
+after project invoices, voids and counter sales; `src/lib/db/seed-more.test.ts` checks the sample
+companies end to end.

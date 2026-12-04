@@ -19,7 +19,10 @@ export function OrderForm({
   priceHints,
   shipTo,
   addresses,
+  programs = true,
 }: {
+  /** Kitting programs group orders in a factory; other businesses do not use them. */
+  programs?: boolean;
   customers: Customer[];
   items: PickItem[];
   order?: typeof salesOrders.$inferSelect;
@@ -50,9 +53,13 @@ export function OrderForm({
           <Field label="Customer PO #">
             <Input name="customerPo" defaultValue={order?.customerPo ?? ""} />
           </Field>
-          <Field label="Program / kit" hint="Groups the orders of one kitting program">
-            <Input name="program" defaultValue={order?.program ?? ""} placeholder="P-2026-04" />
-          </Field>
+          {programs ? (
+            <Field label="Program / kit" hint="Groups the orders of one kitting program">
+              <Input name="program" defaultValue={order?.program ?? ""} placeholder="P-2026-04" />
+            </Field>
+          ) : (
+            <input type="hidden" name="program" value={order?.program ?? ""} />
+          )}
           <Field label="Sales rep">
             <Input name="salesRep" defaultValue={order?.salesRep ?? ""} placeholder="Blank = customer's rep" />
           </Field>

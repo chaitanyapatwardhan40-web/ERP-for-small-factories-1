@@ -14,13 +14,15 @@ export async function saveEmployeeAction(_prev: ActionState, formData: FormData)
     const ctx = await requireOrg();
     assertCan(ctx, "settings.edit");
     const input = z
-      .object({ id: optStr, name: reqStr, badge: optStr, hourlyRate: optNum, skills: optStr, department: optStr, shift: optStr, hireDate: optDate, email: optStr, phone: optStr, active: bool.optional() })
+      .object({ id: optStr, name: reqStr, badge: optStr, hourlyRate: optNum, billRate: optNum, skills: optStr, department: optStr, shift: optStr, hireDate: optDate, email: optStr, phone: optStr, active: bool.optional() })
       .parse(formObject(formData));
     const db = await getDb();
     const values = {
       name: input.name,
       badge: input.badge ?? null,
       hourlyRate: input.hourlyRate ?? 0,
+      // Only companies that bill time show the field; leave the rate alone when it was not on the form.
+      ...(input.billRate === undefined ? {} : { billRate: input.billRate }),
       skills: (input.skills ?? "").split(",").map((s) => s.trim()).filter(Boolean),
       department: input.department ?? null,
       shift: input.shift ?? null,

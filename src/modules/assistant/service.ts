@@ -22,10 +22,19 @@ import {
   workOrders,
   activities,
   orgs,
+  projects,
+  dailySales,
+  timeEntries,
 } from "@/lib/db/schema";
 import type { Ctx } from "@/lib/tenancy";
-import { NUMBER_RE, parseMoney } from "./parse";
-import { searchHelp } from "@/content/help";
+import { NUMBER_RE, parseHours, parseMoney } from "./parse";
+import { orgModes, orgProfile } from "@/modules/platform/service";
+import { hiddenByModes } from "@/lib/nav";
+import type { Modes } from "@/lib/modes";
+import { deleteProject, invoiceProject, listProjects, logTime, runningTimers, startTimer, stopTimer, timesheet, unbilled } from "@/modules/projects/service";
+import { retailSummary } from "@/modules/retail/service";
+import { helpFor, searchHelp } from "@/content/help";
+import { backorders } from "@/modules/sales/backorders";
 import { can } from "@/lib/tenancy";
 import { addDays, fmtDate, fmtMoney, fmtQty, today } from "@/lib/money";
 import { shortageReport, latePoLines, createPurchaseOrder, deletePurchaseOrder, receivePurchaseOrder, payBill, setPoStatus, PO_OPEN_STATUSES } from "@/modules/purchasing/service";
@@ -58,6 +67,7 @@ const SCREENS: [RegExp, string, string][] = [
   [/^(receiving|receipts|receiving log)$/, "/purchasing/receipts", "Receiving log"],
   [/^(shortages?|what to buy|buy list)$/, "/purchasing/shortages", "What to buy"],
   [/^(sales orders?|orders?)$/, "/orders", "Sales orders"],
+  [/^(back ?orders?|on back ?order)$/, "/orders/backorders", "Backorders"],
   [/^quotes?$/, "/quotes", "Quotes"],
   [/^customers?$/, "/customers", "Customers"],
   [/^vendors?|suppliers?$/, "/vendors", "Vendors"],
@@ -84,6 +94,10 @@ const SCREENS: [RegExp, string, string][] = [
   [/^documents?$/, "/documents", "Documents"],
   [/^import$/, "/import", "Import"],
   [/^settings$/, "/settings", "Settings"],
+  [/^(projects?|jobs?)$/, "/projects", "Projects"],
+  [/^(time|timesheets?|time (and|&) expenses|hours)$/, "/time", "Time & expenses"],
+  [/^(daily sales|counter sales|the till|till)$/, "/sales", "Daily sales"],
+  [/^(enter (a|the) day|enter sales|close the day|new sale)$/, "/sales/new", "Enter a day"],
   [/^(today|home|dashboard)$/, "/", "Today"],
   [/^(help|support|how-?to|docs)$/, "/help", "Help"],
   [/^(walkthrough|tour|guide|how do i start|getting started)$/, "/walkthrough", "Walkthrough"],
@@ -116,6 +130,10 @@ async function findByNumber(db: DbOrTx, orgId: string, prefix: string, num: stri
       return q(shipments, "/shipments", "shipment");
     case "BILL":
       return q(vendorBills, "/bills", "bill");
+    case "PRJ":
+      return q(projects, "/projects", "project");
+    case "DS":
+      return q(dailySales, "/sales", "sale");
     case "NCR":
     case "CAPA":
       return (await q(ncrs, "/quality/ncrs", "ncr")) ? { href: "/quality/ncrs", label: number, id: "", kind: "ncr" } : null;
@@ -126,7 +144,7 @@ async function findByNumber(db: DbOrTx, orgId: string, prefix: string, num: stri
 
 /** The record behind the current page, so "this" and "it" resolve. */
 async function pageRecord(db: DbOrTx, orgId: string, pathname: string) {
-  const m = pathname.match(/^\/(orders|purchasing|work-orders|invoices|quotes|shipments|bills|customers|vendors|items)\/([0-9a-f-]{36})/);
+  const m = pathname.match(/^\/(orders|purchasing|work-orders|invoices|quotes|shipments|bills|customers|vendors|items|projects)\/([0-9a-f-]{36})/);
   if (!m) return null;
   const [, section, id] = m;
   const map: Record<string, { table: { id: unknown; orgId: unknown; number?: unknown; name?: unknown; sku?: unknown }; kind: string }> = {
@@ -140,6 +158,7 @@ async function pageRecord(db: DbOrTx, orgId: string, pathname: string) {
     customers: { table: customers, kind: "customer" },
     vendors: { table: vendors, kind: "vendor" },
     items: { table: items, kind: "item" },
+    projects: { table: projects, kind: "project" },
   };
   const t = map[section];
   const rows = (await db.select().from(t.table as never).where(and(eq(t.table.id as never, id), eq(t.table.orgId as never, orgId))).limit(1)) as Record<string, string>[];
@@ -153,23 +172,26 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
   const text = rawText.trim().replace(/\s+/g, " ");
   const lower = text.toLowerCase();
   const orgId = ctx.orgId;
-  if (!text) return help();
+  if (!text) return help("Try one of these.", await orgModes(db, orgId));
 
   // --- "this" / "it": the record on the current page.
   const here = await pageRecord(db, orgId, page.pathname);
+  // Screens the company has switched off are not offered; "jobs" means projects to a contractor and work orders to a shop.
+  const { modes, businessType } = await orgProfile(db, orgId);
+  const screens = SCREENS.filter(([, href]) => !hiddenByModes(href, modes));
 
   // --- Navigation to a screen.
-  const nav = lower.match(/^(?:go to|open|show|show me|take me to|goto)\s+(?:the\s+)?(.+)$/) ?? (SCREENS.some(([re]) => re.test(lower)) ? [null, lower] : null);
+  const nav = lower.match(/^(?:go to|open|show|show me|take me to|goto)\s+(?:the\s+)?(.+)$/) ?? (screens.some(([re]) => re.test(lower)) ? [null, lower] : null);
   if (nav) {
     const target = nav[1].replace(/\s+(page|screen|list)$/, "");
-    const screen = SCREENS.find(([re]) => re.test(target));
+    const screen = screens.find(([re]) => re.test(target));
     if (screen) return { type: "navigate", href: screen[1], label: screen[2] };
   }
 
   // --- "How do I…": answer from the help entries.
   const howto = lower.match(/^(?:how do (?:i|we|you)|how to|how can (?:i|we)|where do (?:i|we)|help(?: me)?(?: with)?)\s+(.+?)\??$/);
   if (howto) {
-    const hits = searchHelp(howto[1], 3);
+    const hits = searchHelp(howto[1], 3, helpFor(modes, businessType));
     if (hits.length) {
       const best = hits[0];
       return {
@@ -207,6 +229,35 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     }
     if (/^(release)\b/.test(lower) && target.kind === "wo") {
       return { type: "confirm", title: `Release ${target.label}`, summary: ["Puts the work order on the floor and the schedule"], action: { command: "release_wo", args: { workOrderId: target.id } } };
+    }
+    if (target.kind === "project") {
+      const hrs = parseHours(lower);
+      if (/^(log|add|record|book)\b/.test(lower) && hrs) {
+        const who = text.match(/\bfor\s+([A-Za-z][A-Za-z .'-]+?)(?:\s*:|$)/)?.[1];
+        const emp = who ? await findEmployee(db, orgId, who) : await myEmployee(db, ctx);
+        if (!emp) return help(who ? `No one like "${who}".` : "Add yourself under People first, or say who: log 2 hours on PRJ-00003 for Dana.");
+        const notes = text.includes(":") ? text.slice(text.indexOf(":") + 1).trim() : "";
+        return { type: "confirm", title: `Log ${fmtQty(hrs)} h on ${target.label}`, summary: [`${emp.name}, today`, notes || "Billable at the project's rate"], action: { command: "log_time", args: { projectId: target.id, employeeId: emp.id, hours: hrs, notes } } };
+      }
+      if (/^(start|begin)\b.*\b(timer|clock|work)/.test(lower) || /^clock in\b/.test(lower)) {
+        const emp = await myEmployee(db, ctx);
+        if (!emp) return help("Add yourself under People first.");
+        return { type: "confirm", title: `Start a timer on ${target.label}`, summary: [`For ${emp.name}`, "Any timer already running for them stops first"], action: { command: "start_timer", args: { projectId: target.id, employeeId: emp.id } } };
+      }
+      if (/^(invoice|bill)\b/.test(lower)) {
+        const u = await unbilled(db, orgId, target.id);
+        const [p] = await db.select().from(projects).where(eq(projects.id, target.id));
+        if (p?.billing === "fixed") {
+          const amt = parseMoney(lower);
+          if (!amt) return help(`${target.label} is fixed price. Say the amount: invoice 2500 on ${target.label}.`);
+          return { type: "confirm", title: `Invoice ${money(amt)} on ${target.label}`, summary: ["Progress billing on the fixed price", "Posts receivables and revenue, dated today"], action: { command: "invoice_project", args: { projectId: target.id, amount: amt } } };
+        }
+        if (!u.total) return { type: "answer", title: `Nothing unbilled on ${target.label}`, lines: ["Logged hours and expenses show here until they are invoiced."], href: `/projects/${target.id}` };
+        return { type: "confirm", title: `Invoice ${money(u.total)} on ${target.label}`, summary: [`${fmtQty(u.hours)} h (${money(u.timeAmount)}) and ${u.expenses.length} expense${u.expenses.length === 1 ? "" : "s"} (${money(u.expenseAmount)})`, "Posts receivables and revenue, dated today"], action: { command: "invoice_project", args: { projectId: target.id } } };
+      }
+      if (/^(delete|remove|trash)\b/.test(lower)) {
+        return { type: "confirm", title: `Delete ${target.label}`, summary: ["Removes the project for good", "Only projects with no time, expenses or invoices can go"], action: { command: "delete_doc", args: { kind: "project", id: target.id } } };
+      }
     }
     if (/^(delete|remove|trash)\b/.test(lower) && ["po", "order", "quote", "wo"].includes(target.kind)) {
       const what = { po: "purchase order", order: "sales order", quote: "quote", wo: "work order" }[target.kind as "po" | "order" | "quote" | "wo"];
@@ -354,9 +405,71 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     const c = await balanceOfSubtype(db, orgId, "cash");
     return { type: "answer", title: `Cash per the ledger: ${money(c)}`, href: "/books/reports" };
   }
+  if (/^(stop (the |my )?timer|clock out|stop work)$/.test(lower)) {
+    const emp = await myEmployee(db, ctx);
+    const running = (await runningTimers(db, orgId)).filter((r) => !emp || r.t.employeeId === emp.id);
+    if (!running.length) return { type: "answer", title: "No timer running", lines: ["Start one from a project, or say: start timer on PRJ-00003."] };
+    return { type: "confirm", title: `Stop ${running.length === 1 ? "the timer" : `${running.length} timers`}`, summary: running.map((r) => `${r.employeeName} on ${r.projectNumber} ${r.projectName}`), action: { command: "stop_timers", args: { ids: running.map((r) => r.t.id) } } };
+  }
+  if ((modes.stock || modes.sellOnline) && /^(what(?:'s| is) (?:on )?back ?order(?:ed)?|what can(?:'t|not) (?:we|i) ship|short orders?|waiting (?:for|on) stock)$/.test(lower)) {
+    const b = await backorders(db, orgId);
+    if (!b.lines.length) return { type: "answer", title: "Nothing on backorder", lines: ["Every confirmed order line can ship from the shelf."], href: "/orders/backorders" };
+    return {
+      type: "answer",
+      title: `${b.lines.length} line${b.lines.length === 1 ? "" : "s"} on backorder`,
+      rows: b.lines.slice(0, 12).map((l) => ({
+        label: l.orderNumber,
+        detail: `${l.customerName} · ${fmtQty(l.short)} × ${l.sku} short · ${l.incoming[0] ? `${l.incoming[0].number} ${l.incoming[0].late ? "late since" : "due"} ${l.incoming[0].date ? fmtDate(l.incoming[0].date) : "no date"}` : "nothing on order"}`,
+        href: `/orders/${l.orderId}`,
+      })),
+      href: "/orders/backorders",
+    };
+  }
+  if (modes.serve && /^(unbilled|what can (i|we) (invoice|bill)|ready to (invoice|bill)|wip)$/.test(lower)) {
+    const rows = (await listProjects(db, orgId, { status: "open" })).filter((r) => r.p.billing === "tm" && r.s.unbilled > 0).sort((a, b) => b.s.unbilled - a.s.unbilled);
+    const total = rows.reduce((n, r) => n + r.s.unbilled, 0);
+    return { type: "answer", title: `${money(total)} unbilled on ${rows.length} project${rows.length === 1 ? "" : "s"}`, rows: rows.slice(0, 12).map((r) => ({ label: r.p.number, detail: `${r.p.name} · ${r.customerName} · ${money(r.s.unbilled)}`, href: `/projects/${r.p.id}` })), href: "/time" };
+  }
+  if (modes.serve && /^(open projects?|projects? status|active projects?|over budget)$/.test(lower)) {
+    const rows = await listProjects(db, orgId, { status: "open" });
+    const shown = /over budget/.test(lower) ? rows.filter((r) => (r.s.budgetUsedPct ?? 0) > 100 || (r.s.hoursUsedPct ?? 0) > 100) : rows;
+    return { type: "answer", title: `${shown.length} ${/over budget/.test(lower) ? "over budget" : "open"} project${shown.length === 1 ? "" : "s"}`, rows: shown.slice(0, 12).map((r) => ({ label: r.p.number, detail: `${r.p.name} · ${r.customerName} · ${fmtQty(r.s.hours)} h${r.s.budgetUsedPct !== null ? ` · ${r.s.budgetUsedPct.toFixed(0)}% of budget` : ""}${r.p.dueDate ? ` · due ${fmtDate(r.p.dueDate)}` : ""}`, href: `/projects/${r.p.id}` })), href: "/projects" };
+  }
+  if (modes.serve && /^(hours|hours this week|time this week|who worked)$/.test(lower)) {
+    const from = addDays(today(), -((new Date(`${today()}T12:00:00Z`).getUTCDay() + 6) % 7));
+    const rows = await timesheet(db, orgId, { from, to: addDays(from, 6) });
+    const by = new Map<string, number>();
+    for (const r of rows) by.set(r.employeeName, (by.get(r.employeeName) ?? 0) + Number(r.t.hours));
+    const total = rows.reduce((n, r) => n + Number(r.t.hours), 0);
+    return { type: "answer", title: `${fmtQty(total)} hours this week`, rows: [...by.entries()].sort((a, b) => b[1] - a[1]).map(([name, h]) => ({ label: name, detail: `${fmtQty(h)} h` })), href: "/time" };
+  }
+  if (modes.retail && /^(sales|sales (today|yesterday|this week)|how (were|are) sales|takings|best ?sellers?|top sellers?)$/.test(lower)) {
+    const r = await retailSummary(db, orgId, 7);
+    if (/seller/.test(lower)) return { type: "answer", title: "Best sellers, last 7 days", rows: r.top.map((t) => ({ label: t.description, detail: `${fmtQty(t.qty)} sold · ${money(t.amount)}`, href: t.itemId ? `/items/${t.itemId}` : undefined })), href: "/sales" };
+    return {
+      type: "answer",
+      title: r.last ? `${money(Number(r.last.subtotal))} on ${fmtDate(r.last.saleDate)}` : "No sales entered yet",
+      lines: [`Last 7 days: ${money(r.revenue)} over ${r.daysWithSales} days, ${money(r.avgPerDay)} a day`, r.marginPct !== null ? `Gross margin ${r.marginPct.toFixed(0)}% after ${money(r.cogs)} of stock used` : "No margin yet", r.top[0] ? `Best seller: ${r.top[0].description} (${fmtQty(r.top[0].qty)})` : ""].filter(Boolean),
+      href: "/sales",
+    };
+  }
   if (/^(summary|today|how are we doing|status)$/.test(lower)) {
     const s = await todaySummary(db, orgId);
-    return { type: "answer", title: `Today, ${fmtDate(s.date)}`, lines: [`${s.late.length} late orders, ${s.dueThisWeek.length} due this week, backlog ${money(s.backlog)}`, `${s.shortages.length} items short, ${s.clockedIn} people clocked in`, `Cash ${money(s.cash)} · receivables ${money(s.arOpen)} (${money(s.arOverdue)} overdue) · payables ${money(s.apOpen)}`, `On-time delivery ${s.otd.pct === null ? "—" : `${s.otd.pct.toFixed(0)}%`}`], href: "/" };
+    const lines: string[] = [];
+    if (modes.retail) {
+      const r = await retailSummary(db, orgId, 7);
+      lines.push(`Sales, last 7 days: ${money(r.revenue)} (${money(r.avgPerDay)} a day)${r.marginPct !== null ? `, margin ${r.marginPct.toFixed(0)}%` : ""}`);
+    }
+    if (modes.serve) {
+      const rows = await listProjects(db, orgId, { status: "open" });
+      const ub = rows.reduce((n, r) => n + (r.p.billing === "tm" ? r.s.unbilled : 0), 0);
+      lines.push(`${rows.length} open projects, ${money(ub)} unbilled`);
+    }
+    if (modes.make || modes.stock || modes.sellOnline) lines.push(`${s.late.length} late orders, ${s.dueThisWeek.length} due this week, backlog ${money(s.backlog)}`);
+    if (modes.make || modes.stock || modes.retail || modes.sellOnline) lines.push(`${s.shortages.length} items short${modes.make ? `, ${s.clockedIn} people clocked in` : ""}`);
+    lines.push(`Cash ${money(s.cash)} · receivables ${money(s.arOpen)} (${money(s.arOverdue)} overdue) · payables ${money(s.apOpen)}`);
+    if ((modes.make || modes.stock || modes.sellOnline) && s.otd.pct !== null) lines.push(`On-time delivery ${s.otd.pct.toFixed(0)}% over 30 days`);
+    return { type: "answer", title: `Today, ${fmtDate(s.date)}`, lines, href: "/" };
   }
   if (/^(schedule|load|what('s| is) on the schedule)(\s+(?:for|at|on)\s+(.+))?$/.test(lower)) {
     const wcName = lower.match(/(?:for|at|on)\s+(.+)$/)?.[1];
@@ -404,7 +517,7 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
   // --- Language model fallback, when configured.
   const llm = await llmInterpret(text, page, here);
   if (llm) return interpret(db, ctx, llm, page);
-  return help(`I didn't understand "${text}".`);
+  return help(`I didn't understand "${text}".`, modes);
 }
 
 
@@ -418,6 +531,11 @@ async function findItem(db: DbOrTx, orgId: string, needle: string) {
 async function findVendor(db: DbOrTx, orgId: string, needle: string) {
   const [v] = await db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(and(eq(vendors.orgId, orgId), or(ilike(vendors.name, `%${needle.trim()}%`), ilike(vendors.code, `%${needle.trim()}%`)))).limit(1);
   return v ?? null;
+}
+/** The person asking, as an employee: linked by user, else by name. */
+async function myEmployee(db: DbOrTx, ctx: Ctx) {
+  const rows = await db.select().from(employees).where(and(eq(employees.orgId, ctx.orgId), eq(employees.active, true)));
+  return rows.find((e) => e.userId === ctx.userId) ?? rows.find((e) => e.name === ctx.session.user.name) ?? null;
 }
 async function findEmployee(db: DbOrTx, orgId: string, needle: string) {
   const n = needle.trim();
@@ -446,7 +564,20 @@ async function findAny(db: DbOrTx, orgId: string, needle: string) {
   return null;
 }
 
-function help(message = "Try one of these."): AssistantResult {
+/** Suggestions that fit what the company does. */
+function suggestionsFor(m: Modes): { label: string; text: string }[] {
+  const out: { label: string; text: string }[] = [];
+  if (m.serve) out.push({ label: "Unbilled work", text: "unbilled" }, { label: "Open projects", text: "open projects" }, { label: "Hours this week", text: "hours this week" }, { label: "Log time", text: "log 2 hours on PRJ-00001" });
+  if (m.retail) out.push({ label: "How were sales", text: "sales" }, { label: "Best sellers", text: "best sellers" }, { label: "Enter a day", text: "enter a day" });
+  if (m.make || m.stock || m.sellOnline) out.push({ label: "Late orders", text: "late orders" });
+  if ((m.stock || m.sellOnline) && !m.make) out.push({ label: "On backorder", text: "what's on backorder" });
+  if (m.make || m.stock || m.retail || m.sellOnline) out.push({ label: "What to buy", text: "what to buy" });
+  out.push({ label: "Who owes us", text: "who owes us" }, { label: "Bills due", text: "bills due" }, { label: "Cash", text: "cash" }, { label: "How do I…", text: m.serve ? "how do I invoice a project" : m.retail ? "how do I enter a day" : "how do I receive a delivery" });
+  return out.slice(0, 9);
+}
+
+function help(message = "Try one of these.", modes?: Modes): AssistantResult {
+  if (modes) return { type: "help", message, suggestions: suggestionsFor(modes) };
   return {
     type: "help",
     message,
@@ -546,8 +677,35 @@ export async function execute(db: DbOrTx, ctx: Ctx, command: string, args: Recor
       need("production.edit");
       await releaseWorkOrder(db, ctx, s("workOrderId"));
       return { message: "Work order released.", href: `/work-orders/${s("workOrderId")}` };
+    case "log_time": {
+      need("time.log");
+      await logTime(db, ctx, { projectId: s("projectId"), employeeId: s("employeeId"), hours: n("hours"), notes: s("notes") || null });
+      return { message: `${n("hours")} h logged.`, href: `/projects/${s("projectId")}` };
+    }
+    case "start_timer": {
+      need("time.log");
+      await startTimer(db, ctx, { projectId: s("projectId"), employeeId: s("employeeId") });
+      return { message: "Timer started.", href: `/projects/${s("projectId")}` };
+    }
+    case "stop_timers": {
+      need("time.log");
+      const ids = Array.isArray(args.ids) ? (args.ids as string[]) : [];
+      const mine = ids.length ? await db.select({ id: timeEntries.id }).from(timeEntries).where(and(eq(timeEntries.orgId, ctx.orgId), inArray(timeEntries.id, ids))) : [];
+      for (const t of mine) await stopTimer(db, ctx, t.id);
+      return { message: `${mine.length} timer${mine.length === 1 ? "" : "s"} stopped.`, href: "/time" };
+    }
+    case "invoice_project": {
+      need("books.edit");
+      const inv = await invoiceProject(db, ctx, { projectId: s("projectId"), amount: args.amount ? n("amount") : null });
+      return { message: `${inv.number} issued.`, href: `/invoices/${inv.id}` };
+    }
     case "delete_doc": {
       const kind = s("kind");
+      if (kind === "project") {
+        need("projects.edit");
+        const p = await deleteProject(db, ctx, s("id"));
+        return { message: `${p.number} deleted.`, href: "/projects" };
+      }
       if (kind === "po") {
         need("purchasing.edit");
         const po = await deletePurchaseOrder(db, ctx, s("id"));
@@ -662,6 +820,8 @@ Known command shapes (examples):
 - clock in <employee> on WO-00050 op 20 | make 10 SKU due 2026-12-01 | create POs for shortages from <vendor>
 - late orders | what to buy | stock SKU | open POs from <vendor> | late deliveries | who owes us | bills due | cash | summary | schedule for <work center> | gauges due | pm due | open ncrs | who is clocked in
 - note on <customer>: text | follow up with <customer> tomorrow: text | downtime on <machine>: reason | find <name>
+- log 2.5 hours on PRJ-00003 [for <employee>]: notes | start timer on PRJ-00003 | stop timer | invoice PRJ-00003 | unbilled | open projects | hours this week (service businesses)
+- sales | best sellers | enter a day (counter-sales businesses)
 - how do I <thing> (answers from help: receive a delivery, invoice a shipment, add a user, export everything)
 Reply with the command line only, or NONE.`,
       messages: [{ role: "user", content: `Page: ${page.pathname}${here ? ` (${here.kind} ${here.label})` : ""}\nRequest: ${text}` }],

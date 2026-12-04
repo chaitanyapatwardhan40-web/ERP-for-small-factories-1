@@ -22,6 +22,21 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
 8. **Bank feeds (Plaid)** and reconciliation; sales tax service; 1099 report.
 9. **Vercel Workflows** for long jobs: large imports, MRP regeneration, month-end checks.
 
+## Found while building for other trades (smaller, in order)
+
+1. **Units.** A purchase unit and a sales unit that differ from the stock unit (buy by the case,
+   use by the each or the litre), with a conversion on the item. Today each product has one unit.
+2. **Work in progress for service firms.** Hours and expenses logged and not yet invoiced are on
+   the project, not on the balance sheet. Post unbilled work to a WIP asset at period end.
+3. **Recurring invoices and retainers** for service firms; a standing project billed by hand
+   covers it for now.
+4. **Till report import.** Read the end-of-day item report from the common tills instead of
+   typing quantities; options and extras on a product; tips.
+5. **Drop-ship** purchase orders raised from an order line, and landed cost (freight spread over
+   the goods it came with).
+6. **Sample data.** The first sample company predates the margin work: its job costs leave a
+   gross margin of about six per cent. Reprice its kits when profit by job gets its checkpoint.
+
 ## Deferred on purpose
 
 Multi-currency, process manufacturing (batches, yields), EDI (through a provider when a customer

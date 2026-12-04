@@ -25,10 +25,14 @@ src/app/(erp)/print   printable documents (browser print to PDF)
 src/app/api           health, file streaming
 src/components/ui     Button, fields, ActionForm/SubmitButton, PageHeader/Card/Badge/Stat/Tabs/DL
 src/components/forms  shared form pieces (line editor, party forms, attachments, journal form)
-src/lib               db (schema, factory, seed), auth, tenancy, numbering, audit, forms, money
+src/app/(public)      pages anyone can read: /for (how each kind of business uses it), pricing, status, changelog
+src/lib               db (schema, factory, seeds, demo clock), auth, tenancy, numbering, audit, forms, money
+src/lib/modes.ts      the parts a company switches on (make, stock, serve, retail) and the words that follow
+src/lib/nav.ts        the menu, filtered by those parts
+src/content           text as data: help entries, one walkthrough per kind of business, the business guides
 src/modules/<m>       service.ts (domain logic, takes db/tx + actor), actions.ts ("use server"), tests
 src/modules/assistant command parser (service.ts) and the confirm-then-execute actions behind Ctrl/Cmd+K
-docs/                 glossary, module specs, posting rules
+docs/                 glossary, module specs, posting rules, the screen-by-screen audit
 drizzle/              SQL migrations
 scripts/              demo snapshot builder
 ```
@@ -55,6 +59,15 @@ scripts/              demo snapshot builder
 7. **Numbering** via `nextNumber(db, orgId, key)` (`src/lib/numbering.ts`); never compute numbers
    in the UI.
 8. **Audit** meaningful writes with `audit(...)` (`src/lib/audit.ts`).
+9. **A mode hides, it never deletes.** What a company has switched on (`orgs.settings.modes`)
+   decides which screens, cards, help entries and assistant commands it is shown. Pages branch on
+   it; services do not, except where "no work orders" changes what a `make` item is (a recipe used
+   up on sale or shipment). A new screen goes into `NAV` in `src/lib/nav.ts` with the modes it
+   belongs to. Text that changes by trade comes from `labelsFor` / `typeLabel`, not from a page.
+10. **Sample data carries no dates in text.** Demo mode moves every date column forward to today
+    when it loads the image (`src/lib/db/demo-clock.ts`); a date or month name written into a
+    memo, description or note would stay behind. Sample companies must also stay in the black, in
+    cash and at or above zero on every shelf; `src/lib/db/seed-more.test.ts` checks it.
 
 ## Conventions
 
@@ -78,8 +91,8 @@ scripts/              demo snapshot builder
 
 ```
 npm run dev            # http://localhost:3000, embedded database in ./.data
-npm run db:seed        # sample company (owner@kitwise.demo / kitwise-demo); db:reset wipes ./.data first
-npm run test           # vitest: cost roll-up, quote-to-cash flow with books, importer
+npm run db:seed        # four sample companies (owner@kitwise.demo / kitwise-demo); db:reset wipes ./.data first
+npm run test           # vitest: cost roll-up, quote-to-cash with books, importer, projects, counter sales, the sample companies
 npm run typecheck && npm run lint && npm run build
 npm run db:generate    # after editing src/lib/db/schema/*
 npm run demo:snapshot  # rebuild data/demo.tar.gz, the database image used by demo mode
@@ -90,8 +103,9 @@ npm run check          # everything CI runs
 
 Typecheck, lint, tests and build pass; a schema change ships with a migration; a new business
 event has a posting rule, a service function, a test in `flow.test.ts` or a module test, and an
-audit entry; any new detail page validates its id; the sample company (`src/lib/db/seed.ts`) still
-seeds. Never edit a shipped migration; add a new one.
+audit entry; any new detail page validates its id; the sample companies (`src/lib/db/seed.ts`,
+`seed-more.ts`) still seed; a walkthrough step or guide names only buttons and screens that exist
+for that kind of business. Never edit a shipped migration; add a new one.
 
 ## Assistant
 
@@ -106,4 +120,5 @@ free-text fallback knows it exists.
 
 Row-level security policies (tenancy is enforced in the application layer and by tests), email
 in and out, bank feeds, accounting exports, EDI, carrier labels, customer and vendor portals,
-finite scheduling, multi-currency, sales-tax services, payroll. See `docs/specs/roadmap.md`.
+finite scheduling, multi-currency, sales-tax services, payroll, unit conversions, a till. See
+`docs/specs/roadmap.md`.

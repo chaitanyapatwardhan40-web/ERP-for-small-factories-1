@@ -176,6 +176,8 @@ export const invoices = pgTable(
     freight: money("freight").notNull().default(0),
     termsDays: integer("terms_days"),
     memo: text("memo"),
+    /** Set when the invoice bills a project's time and expenses (no FK: projects depends on invoices). */
+    projectId: uuid("project_id"),
   },
   (t) => [uniqueIndex("invoices_org_number").on(t.orgId, t.number)],
 );

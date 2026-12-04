@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import Link from "@/components/ui/link";
-import { NAV } from "@/components/layout/sidebar";
+import { NAV } from "@/lib/nav";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

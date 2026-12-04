@@ -1,5 +1,19 @@
 # What changed
 
+## 2026-12-04 · Any business: four ways to run it
+
+- Say what kind of business you are when you sign up: you make things, you buy and resell, you sell your time, or you sell over the counter. The menu, Today, the item screens, Reports, Help and the assistant show what fits and leave out the rest. Any part can be switched on or off later under Settings, What you use; switching a part off hides its screens and keeps its data.
+- Projects and time, for contractors, agencies and repair: a quote becomes a project with a budget and tasks; hours by person and day, a timer, materials and other costs; fixed price billed in stages or time and materials billed in one click; hours against budget, cost and margin while the job is still running.
+- Counter sales, for cafés and shops: one entry per day from the till's end-of-day report. Each item sold takes its recipe off the shelf, the day's margin is worked out, and the till is checked against the count. Tax collected at the counter is in the sales tax report.
+- Backorders, for traders: confirmed order lines the shelf cannot fill, earliest promise first, each with the purchase order that will fill it and whether that order is late.
+- Recipes: outside a factory a bill of materials reads as a recipe, with ingredients picked from a list and the cost and margin of one beside it. Products list price, cost and margin side by side.
+- Four sample companies, each with its own customers, stock and books: a kitting shop, a restaurant supply wholesaler, an electrical contractor and a coffee shop. The sign-in page opens any of them in one click, and each has its own walkthrough.
+- "For your business": public pages that show how each kind of business uses Kitwise, the loop it runs, the screens it lives in and where the product stops today.
+- The demo no longer goes stale: sample data moves forward to today each time it loads, so yesterday's sales are yesterday's.
+- Reports fit the business: margin by project and unbilled work for a service firm, counter sales by item for a shop, margin by customer on goods shipped for a trader.
+- People carry a cost rate and a bill rate. More units to choose from (case, box, oz, g, L, ml).
+- Fixed: a quote line with no cost showed a 100% margin; it now shows a dash. A quote created by the assistant or an import takes the item's cost. The search box and Filter button on lists sit on one line. A stale browser tab after an update reloads itself once instead of showing an error. Sample payments are never dated in the future.
+
 ## 2026-12-03 · Trust
 
 - A public pricing page: one flat monthly price per company, unlimited users, every module and mode, a 30-day trial, migration included, and the "never extra" list.

@@ -1,7 +1,9 @@
 import { asc, desc, eq, sql, and, gte } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { employeeTrainings, employees, laborEntries } from "@/lib/db/schema";
+import { employeeTrainings, employees, laborEntries, timeEntries } from "@/lib/db/schema";
+import { orgModes } from "@/modules/platform/service";
+import { labelsFor } from "@/lib/modes";
 import { Card, PageHeader, Badge } from "@/components/ui/page";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input, Select } from "@/components/ui/fields";
@@ -16,13 +18,20 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const db = await getDb();
   const t = today();
   const since = new Date(`${addDays(t, -7)}T00:00:00`);
-  const [rows, hours, trainings] = await Promise.all([
+  const modes = await orgModes(db, ctx.orgId);
+  const title = labelsFor(modes).employees;
+  const [rows, hours, projectHours, trainings] = await Promise.all([
     db.select().from(employees).where(eq(employees.orgId, ctx.orgId)).orderBy(asc(employees.name)),
     db
       .select({ employeeId: laborEntries.employeeId, hours: sql<number>`coalesce(sum(${laborEntries.hours}), 0)`.mapWith(Number) })
       .from(laborEntries)
       .where(and(eq(laborEntries.orgId, ctx.orgId), gte(laborEntries.startedAt, since)))
       .groupBy(laborEntries.employeeId),
+    db
+      .select({ employeeId: timeEntries.employeeId, hours: sql<number>`coalesce(sum(${timeEntries.hours}), 0)`.mapWith(Number) })
+      .from(timeEntries)
+      .where(and(eq(timeEntries.orgId, ctx.orgId), gte(timeEntries.workDate, addDays(t, -7))))
+      .groupBy(timeEntries.employeeId),
     db.select().from(employeeTrainings).where(eq(employeeTrainings.orgId, ctx.orgId)).orderBy(desc(employeeTrainings.trainedAt)),
   ]);
   const editing = rows.find((e) => e.id === edit);
@@ -31,7 +40,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const latest = (employeeId: string, skill: string) => trainings.find((tr) => tr.employeeId === employeeId && tr.skill === skill);
   return (
     <>
-      <PageHeader title="Employees" description={`${rows.filter((e) => e.active).length} active · ${expiring.length} training records expiring within 60 days`} />
+      <PageHeader title={title} description={`${rows.filter((e) => e.active).length} active · ${expiring.length} training records expiring within 60 days`} />
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card padded={false}>
@@ -42,7 +51,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                   <th>Badge</th>
                   <th>Department</th>
                   <th>Shift</th>
-                  <th className="num">$ / hour</th>
+                  <th className="num">{modes.serve ? "Cost / hour" : "$ / hour"}</th>
+                  {modes.serve ? <th className="num">Bills at</th> : null}
                   <th className="num">Hours, 7 days</th>
                   <th>Skills</th>
                   <th></th>
@@ -61,15 +71,16 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                     <td>{e.department}</td>
                     <td>{e.shift}</td>
                     <td className="num">{fmtMoney(e.hourlyRate)}</td>
-                    <td className="num">{fmtQty(hours.find((h) => h.employeeId === e.id)?.hours ?? 0)}</td>
+                    {modes.serve ? <td className="num">{Number(e.billRate) > 0 ? fmtMoney(e.billRate) : <span className="text-ink-3">not billed</span>}</td> : null}
+                    <td className="num">{fmtQty((hours.find((h) => h.employeeId === e.id)?.hours ?? 0) + (projectHours.find((h) => h.employeeId === e.id)?.hours ?? 0))}</td>
                     <td className="text-xs">{e.skills.join(", ")}</td>
                     <td>{e.active ? null : <Badge tone="bad">inactive</Badge>}</td>
                   </tr>
                 ))}
                 {!rows.length ? (
                   <tr>
-                    <td colSpan={8} className="text-ink-3">
-                      No employees yet. Add the people who clock in.
+                    <td colSpan={9} className="text-ink-3">
+                      {modes.make ? "No employees yet. Add the people who clock in." : modes.serve ? "Nobody yet. Add the people who log time, with what an hour costs you and what you bill it at." : "Nobody yet. Add the people who work here."}
                     </td>
                   </tr>
                 ) : null}
@@ -193,7 +204,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
             </ActionForm>
           </Card>
         </div>
-        <Card title={editing ? `Edit ${editing.name}` : "Add employee"}>
+        <Card title={editing ? `Edit ${editing.name}` : modes.make ? "Add employee" : "Add a person"}>
           <ActionForm key={editing?.id ?? "new"} action={saveEmployeeAction} className="space-y-3">
             {editing ? <input type="hidden" name="id" value={editing.id} /> : null}
             <FormGrid cols={2}>
@@ -203,11 +214,16 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
               <Field label="Badge / short code">
                 <Input name="badge" placeholder="PAT" defaultValue={editing?.badge ?? ""} />
               </Field>
-              <Field label="Loaded $ / hour" hint="Wage plus burden; used for job cost">
+              <Field label={modes.serve && !modes.make ? "Cost / hour" : "Loaded $ / hour"} hint={modes.serve && !modes.make ? "Wage plus burden; what an hour costs you" : "Wage plus burden; used for job cost"}>
                 <Input name="hourlyRate" type="number" step="0.01" defaultValue={editing?.hourlyRate ?? 28} />
               </Field>
+              {modes.serve ? (
+                <Field label="Bill rate / hour" hint="What a customer pays for an hour; 0 if never billed">
+                  <Input name="billRate" type="number" step="0.01" min="0" defaultValue={editing?.billRate ?? 0} />
+                </Field>
+              ) : null}
               <Field label="Department">
-                <Input name="department" placeholder="Machining, assembly…" defaultValue={editing?.department ?? ""} />
+                <Input name="department" placeholder={modes.make ? "Machining, assembly…" : modes.serve ? "Field, office…" : "Front of house, warehouse…"} defaultValue={editing?.department ?? ""} />
               </Field>
               <Field label="Shift">
                 <Input name="shift" placeholder="Day, 2nd…" defaultValue={editing?.shift ?? ""} />
@@ -222,7 +238,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                 <Input name="email" type="email" defaultValue={editing?.email ?? ""} />
               </Field>
               <Field label="Skills (comma separated)" className="md:col-span-2">
-                <Input name="skills" placeholder="CNC mill, deburr, final inspection" defaultValue={editing?.skills.join(", ") ?? ""} />
+                <Input name="skills" placeholder={modes.make ? "CNC mill, deburr, final inspection" : modes.serve ? "Commercial, service calls, controls" : "Register, bar, ordering"} defaultValue={editing?.skills.join(", ") ?? ""} />
               </Field>
             </FormGrid>
             <label className="flex items-center gap-2 text-sm">

@@ -11,7 +11,44 @@ Every screen, what it holds, what the second build added, and what is still miss
 - Public pages (no sign-in): `/pricing` (one flat price from `src/lib/pricing.ts`, unlimited users, every module and mode, trial, the "never extra" list, the data promise, the go-live guarantee), `/status` (live application and database checks, version, mode), `/changelog` (rendered from `CHANGELOG.md`).
 - Export everything (Settings → Your data, owners): one zip with a CSV and a JSON file per company table plus the people with access, credentials excluded, logged in the audit trail (`/api/export/all`, `src/modules/platform/export.ts`).
 
+## Kinds of business
+
+- A company has a business type and a set of parts switched on (`orgs.settings.businessType`, `orgs.settings.modes`; `src/lib/modes.ts`): make, stock, serve (projects and services), retail (counter sales), sellOnline (reserved for web order intake). Chosen at sign-up and when adding a company; changed under Settings → What you use. A part switched off hides its screens, Today cards, help entries and assistant commands and keeps its data; a hidden screen opened by its address shows a notice with a link to Settings.
+- What follows the type: the menu (`src/lib/nav.ts`), Today, the item list, item page and item form, the order list and order page, People, Reports, Help entries, the walkthrough, and the assistant's suggestions and screens.
+- Words that change: items read as products, a bill of materials as a recipe with ingredients, employees as people, make / buy as made here / bought in.
+- Public guides (`/for`, `/for/manufacturing`, `/for/trading`, `/for/services`, `/for/cafe`; `src/content/business.ts`): who it is for, the loop the business runs, the screens it uses most, what is switched off, the first hour, the full walkthrough and where the product stops today; a table of other kinds of business and which set-up fits. In demo mode each opens its sample company.
+- Sample companies (`src/lib/db/seed.ts`, `seed-more.ts`): Northline Kitting & Assembly (manufacturer), Tidewater Restaurant Supply (wholesaler: 30 products, 12 customers, about 110 orders, two backorders, a late purchase order, a customer on credit hold, one overdue invoice), Brightline Electric (contractor: 7 people, 15 projects, eleven weeks of timesheets, one job over its hours, unbilled work, an overdue invoice), Second Street Coffee (café: 16 recipes, 9 bought-in products, 35 days of sales, supplier orders on their own cadence, machine upkeep). Each is profitable, never out of cash and never below zero on a shelf; `src/lib/db/seed-more.test.ts` checks it.
+- Demo: the sign-in page opens any sample company as its owner in one click; Today carries a line saying which sample this is with links to its walkthrough and guide. Sample data records the day it was generated and demo mode moves every date and timestamp forward to today when it loads (`src/lib/db/demo-clock.ts`); calendar periods are left alone.
+- Not yet: purchase and sales units that differ from the stock unit (buy by the case, use by the each), a business type that mixes two starter sets at sign-up (switch the second part on in Settings), web order intake.
+
+## Projects (service firms)
+
+### Projects (`/projects`, `/projects/new`, `/projects/[id]`)
+- Fields: number, name, customer, status (planned, active, on hold, complete, cancelled), billing (fixed price or time and materials), bill rate override, budget amount, budget hours, expense markup %, customer PO, quote it came from, start, due, notes; tasks (name, estimated hours, done).
+- Figures per project: hours, labor cost at each person's cost rate, expenses, billed, unbilled (time and materials) or left to bill (fixed price), earned, margin; hours and money each against their own budget. Earned on an open fixed-price job is the share of the price the hours worked represent, so a deposit does not read as a loss and an overrun shows as a shrinking margin.
+- Actions: create, or accept a quote into a project (quote total becomes the budget, each line a task, the lead is won); start, put on hold, mark complete, reopen; add, tick and remove tasks; log time; start and stop a timer; add and remove expenses; invoice everything unbilled up to a date (one line per person and rate, expenses at cost plus markup) or bill a stage of a fixed price; delete while nothing has been logged or billed. Voiding a project invoice puts its hours and expenses back on the unbilled list.
+- Not yet: recurring invoices and retainers, change orders as their own document, a schedule or dispatch board, purchase orders linked to a project, approval of timesheets.
+
+### Time and expenses (`/time`)
+- The week's timesheet: totals by day, a grid of people by day when everyone is shown, every entry with project, notes and whether it has been billed; previous and next week; one person or everyone (whoever runs the jobs sees everyone first, someone logging their own time sees their own).
+- Log time (project, person, date, hours, notes, billable), start a timer (one per person; starting another stops the first; rounds to six minutes), stop a running timer, remove an unbilled entry; everything ready to invoice by project.
+- Each entry keeps the bill rate and cost rate of the day it was logged. Time and expenses do not post to the ledger; the invoice does.
+- Not yet: weekly submit and approve, overtime rules, a phone app (the screens work in a phone browser), work in progress on the balance sheet.
+
+## Counter sales (cafés and shops)
+
+### Daily sales (`/sales`, `/sales/new`, `/sales/[id]`)
+- One entry per day: date, quantity sold per product (every active product with a price, grouped by category), sales tax %, cash, card and other tender, notes, the location stock comes from. The form adds up what should be in the till as quantities are typed.
+- Posting a day: a product with a recipe uses up its ingredients, a bought-in product uses up itself, one stock movement per ingredient for the day at average cost; revenue, sales tax collected, cost of what was used and cash over or short post to the ledger. Voiding reverses the entries and puts the stock back.
+- Screens: the last 30 days as bars, days listed with sales, tax, stock used, margin, till over or short and the day's note; best sellers with margin; a day's page with what sold, what each used, the money taken and its ledger entries.
+- Not yet: it is not a till (no payments, receipts or tabs); import of the till's report file; options and extras on a product; tips; several tills or shifts in one day; waste as its own entry (use an inventory adjustment with a reason).
+
 ## Sell
+
+### Backorders (`/orders/backorders`)
+- Confirmed order lines the shelf cannot fill, earliest promise first: open quantity, what can ship now, what is short, and the purchase orders (or work orders) already raised for the item with their dates, late ones in red. By item: short, on order, still to buy. Stock is promised to the earliest date first.
+- In the menu for businesses that keep stock and do not make or sell over the counter; Today carries the first lines for a trader; the assistant answers "what's on backorder".
+- Not yet: reserving stock for one order ahead of an earlier promise, drop-ship purchase orders from an order line, expected dates pushed back to the customer.
 
 ### Customers (`/customers`, `/customers/[id]`, `/customers/[id]/edit`)
 - Fields: code, name, email, phone, website, industry, sales rep, ship via, terms (days), credit limit, credit hold, standard discount %, tax exempt + certificate number, billing address, default shipping address, notes, active.
@@ -30,13 +67,15 @@ Every screen, what it holds, what the second build added, and what is still miss
 - Fields: customer, attention, RFQ number, quote date, valid until, quote discount %, revision, status, terms and conditions, notes; per line: item or custom description, qty, material/labour/outside/overhead cost, margin %, unit price (derived or typed), line discount %, lead time.
 - Actions: create, edit (sent quotes get a new revision), mark sent, mark lost with reason, accept into a sales order (carries discounts and lead times), print, automatic expiry of sent quotes past their date, status filter, search, CSV export.
 - Added: attention, terms, discounts, edit with revisions, expiry, filters, link to the lead it answers; the line editor applies quantity breaks from the price lists as the quantity changes (a typed price stays); delete for quotes that were not accepted.
+- Added for other trades: where projects are switched on, a quote can be accepted into a project instead of a sales order; a line with no cost shows a dash rather than a 100% margin, and a quote created without costs (the assistant, an import) takes each item's own cost; lead time is left out for a business with nothing to ship.
 - Not yet: quote-to-order line mapping for custom lines (create the item first), alternates/options on a quote, emailing from the app.
 
 ### Sales orders (`/orders`, `/orders/new`, `/orders/[id]`, `/orders/[id]/edit`, acknowledgement print)
 - Fields: customer, customer PO, program, order date, requested date, promised date, terms, ship via, ship-to address, freight to invoice, order discount %, sales rep, notes, internal notes, hold reason; per line: item, description, qty, unit price (from the price list when blank), line discount %, promised date, notes, shipped/invoiced/cancelled quantities.
 - Actions: confirm (credit hold and credit limit checks; owner override), edit while draft, logged header changes after confirmation, change a line (qty, price, discount, date) with a reason, add a line, cancel the open quantity of a line, cancel the order, create work orders, pack a shipment, ship in full and invoice, attachments, print acknowledgement with bill-to and ship-to, search and export.
 - Added: requested date, terms, ship via, ship-to, freight, discounts, rep, internal notes, hold/credit logic, draft edit, header edit, add/cancel lines, attachments; the Work orders card shows each job's completion, operations done and due date with a progress bar; delete for orders nothing has happened on.
-- Not yet: blanket orders with releases, backorder allocation rules, commissions, EDI.
+- Outside a factory: no work orders card, no program field or column, no "in production" filter; a new order is confirmed as it is created unless "Confirm immediately" is unticked; shipping a product made from a recipe uses up its ingredients (a catering order of lattes takes beans, milk and cups off the shelf).
+- Not yet: blanket orders with releases, reserving stock for a chosen order, commissions, EDI; a credit memo that restocks a recipe product puts the product back, not its ingredients.
 
 ## Make
 
@@ -45,7 +84,8 @@ Every screen, what it holds, what the second build added, and what is still miss
 - Related: BOM revisions with lines (component, qty per, scrap %, reference/position, notes), routing operations (sequence, work center, setup, run per unit, outside vendor and cost, instructions), cost roll-up, where used, stock by location and lot, vendors with part numbers and last costs, documents.
 - Actions: add/remove BOM lines and operations, new BOM revision, recalculate cost, adjust/count, raise PO to the preferred vendor, export.
 - Added: safety stock, min order, shelf life, weight, category, barcode, reference designators, vendor price card.
-- Not yet: BOM alternates, effectivity dates on lines, engineering change orders, item images.
+- Outside a factory (`/items` reads Products, Menu & stock or Products & services): the list shows name, code, category, kind (bought in, made here, service), price, cost, margin, on hand with its unit and the reorder point, things that are sold first; the page shows a recipe (ingredient picked from a list, how much, waste %) with what one costs and its margin at the price, no routing, no revisions and no work-order button; a product made from a recipe keeps no stock of its own; the form asks for a code, a kind, cost and price and leaves out revision and drawing number. Units now include case, box, oz, g, L and ml.
+- Not yet: BOM alternates, effectivity dates on lines, engineering change orders, item images; a purchase unit different from the stock unit; costs below a hundredth of a cent per unit (cost milk by the litre, not the millilitre).
 
 ### Work orders (`/work-orders`, `/work-orders/[id]`, traveler print)
 - Fields: item, quantity, priority, due date, scheduled start and end, status, notes, scrap reason, costs (material, labour, outside, overhead), link to the sales order line, BOM and routing used.
@@ -105,20 +145,21 @@ Every screen, what it holds, what the second build added, and what is still miss
 - Trial balance, journal with reversal, manual entries, chart of accounts, posting rules by event (missing rules fall back to the defaults and are stored), periods with locks.
 - Not yet: account hierarchies, departments or classes, multi-currency.
 
-### Recurring (`/books/recurring`) — new
+### Recurring (`/books/recurring`)
 - Templates with name, memo, frequency, next date and balanced lines; post on a date and the next date rolls forward; due templates appear on the close checklist.
 
-### Bank (`/books/bank`) — new
+### Bank (`/books/bank`)
 - Import a statement CSV (date, description, amount or debit/credit, reference; duplicates skipped), automatic match to customer and vendor payments by amount within seven days, manual match from candidates, undo, post unmatched lines (fees, interest) to an account, summary of cash per books vs statement lines.
 - Not yet: bank feeds, statement ending-balance reconciliation report, rules that auto-categorise recurring descriptions.
 
-### Budgets (`/books/budgets`) — new
+### Budgets (`/books/budgets`)
 - Yearly amount spread over twelve months per revenue or expense account; budget vs actual YTD with variance and percentage.
 - Not yet: monthly entry grid, department budgets, forecast.
 
 ### Reports (`/books/reports`)
 - Profit and loss, balance sheet, receivables and payables aging, job and customer margins, on-time delivery, inventory value tie, cash flow (indirect, simplified), close checklist (unreconciled bank lines, received-not-billed, overdue AR/AP, open WIP, templates due), sales tax by month, 1099 vendor totals, journal CSV export for the accountant.
-- Not yet: comparative periods, departmental P&L, fixed-asset depreciation schedules, QuickBooks sync.
+- By kind of business: margin by project (hours, earned, cost, margin) and by customer across projects, with unbilled work as a headline figure and on the close checklist, for a service firm; counter sales by item with margin for a shop; margin by customer on goods shipped (invoiced against what the goods cost) for a trader; work-order job margins only for a manufacturer. Sales tax counts tax collected at the counter as well as on invoices.
+- Not yet: comparative periods, departmental P&L, fixed-asset depreciation schedules, QuickBooks sync, hours logged but not invoiced as work in progress on the balance sheet.
 
 ## Quality
 
@@ -134,7 +175,8 @@ Every screen, what it holds, what the second build added, and what is still miss
 - Employees: name, badge, loaded rate, department, shift, hire date, email, phone, skills, active; training records (skill, trained on, expires, trainer, notes) that drive a skills matrix with expiry colouring; hours in the last seven days; edit in place.
 - Machines: name, work center, serial, manufacturer, model, location, purchase date, status, 30-day uptime from downtime logs; preventive tasks with intervals and completion; downtime log with back-up.
 - Added: department/shift/hire/contact, trainings and matrix, machine make/model/location, uptime.
-- Not yet: time-off and attendance, payroll export file, meter-based maintenance, spare-parts lists per machine.
+- For a service firm: a bill rate beside the cost rate on each person; hours in the last seven days count project time as well as shop-floor time. Today lists cleaning and service due in the next three days for any business with machines.
+- Not yet: time-off and attendance, payroll export file, meter-based maintenance, spare-parts lists per machine, a rota.
 
 ## Admin
 

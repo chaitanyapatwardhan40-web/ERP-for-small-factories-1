@@ -35,6 +35,9 @@ const CAPS: Record<string, Role[]> = {
   "settings.edit": ["owner"],
   "crm.edit": ["owner", "office"],
   "maintenance.edit": ["owner", "office", "shop"],
+  "projects.edit": ["owner", "office"],
+  "time.log": ["owner", "office", "shop"],
+  "retail.edit": ["owner", "office", "shop"],
 };
 
 export function can(role: Role, cap: keyof typeof CAPS | string): boolean {

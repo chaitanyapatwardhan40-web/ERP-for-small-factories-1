@@ -3,29 +3,46 @@ import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input, Select, Textarea } from "@/components/ui/fields";
 import { LinkButton } from "@/components/ui/button";
 import { saveItemAction } from "@/modules/items/actions";
+import { DEFAULT_MODES, keepsStock, type Modes } from "@/lib/modes";
 
-export function ItemForm({ item, vendorList, units }: { item?: typeof items.$inferSelect; vendorList: Pick<typeof vendors.$inferSelect, "id" | "name">[]; units: string[] }) {
+export function ItemForm({ item, vendorList, units, modes = DEFAULT_MODES }: { item?: typeof items.$inferSelect; vendorList: Pick<typeof vendors.$inferSelect, "id" | "name">[]; units: string[]; modes?: Modes }) {
+  const factory = modes.make;
+  const stocked = keepsStock(modes);
+  // A unit already on the item stays selectable even if it is not in the company's list.
+  const unitList = item?.uom && !units.includes(item.uom) ? [item.uom, ...units] : units;
   return (
     <ActionForm action={saveItemAction} className="space-y-4">
       {item ? <input type="hidden" name="id" value={item.id} /> : null}
       <FormGrid cols={3}>
-        <Field label="SKU / part number">
+        <Field label={factory ? "SKU / part number" : "Code"} hint={factory ? undefined : "Short and unique: what you would write on a shelf label"}>
           <Input name="sku" required defaultValue={item?.sku ?? ""} />
         </Field>
         <Field label="Name" className="md:col-span-2">
           <Input name="name" required defaultValue={item?.name ?? ""} />
         </Field>
-        <Field label="Type" hint="Make: built here. Buy: purchased. Phantom: a grouping that explodes into its parts. Service: labour or outside work.">
-          <Select name="type" defaultValue={item?.type ?? "buy"}>
-            <option value="make">Make</option>
-            <option value="buy">Buy</option>
-            <option value="phantom">Phantom</option>
-            <option value="service">Service</option>
-          </Select>
-        </Field>
+        {factory ? (
+          <Field label="Type" hint="Make: built here. Buy: purchased. Phantom: a grouping that explodes into its parts. Service: labour or outside work.">
+            <Select name="type" defaultValue={item?.type ?? "buy"}>
+              <option value="make">Make</option>
+              <option value="buy">Buy</option>
+              <option value="phantom">Phantom</option>
+              <option value="service">Service</option>
+            </Select>
+          </Field>
+        ) : (
+          <Field label="Kind" hint={stocked ? "Bought in: kept on the shelf. Made here: put together from a recipe when it sells. Service: labour, a fee, a call-out." : "Service: labour, a fee, a call-out. Bought in: a part or product you resell."}>
+            <Select name="type" defaultValue={item?.type ?? (stocked ? "buy" : "service")}>
+              <option value="buy">Bought in</option>
+              {stocked ? <option value="make">Made here, from a recipe</option> : null}
+              <option value="service">Service</option>
+              {item?.type === "phantom" ? <option value="phantom">Bundle</option> : null}
+              {!stocked && item?.type === "make" ? <option value="make">Made here, from a recipe</option> : null}
+            </Select>
+          </Field>
+        )}
         <Field label="Unit of measure">
           <Select name="uom" defaultValue={item?.uom ?? "ea"}>
-            {units.map((u) => (
+            {unitList.map((u) => (
               <option key={u} value={u}>
                 {u}
               </option>
@@ -38,7 +55,7 @@ export function ItemForm({ item, vendorList, units }: { item?: typeof items.$inf
             <option value="obsolete">Obsolete</option>
           </Select>
         </Field>
-        <Field label="Standard cost" hint="Buy items: purchase cost. Make items: rolled up from BOM and routing.">
+        <Field label={factory ? "Standard cost" : "Cost"} hint={factory ? "Buy items: purchase cost. Make items: rolled up from BOM and routing." : "What one costs you. For something made from a recipe, add the recipe and press Recalculate."}>
           <Input name="standardCost" type="number" step="0.0001" defaultValue={item?.standardCost ?? 0} />
         </Field>
         <Field label="Sales price">
@@ -63,14 +80,23 @@ export function ItemForm({ item, vendorList, units }: { item?: typeof items.$inf
             ))}
           </Select>
         </Field>
-        <Field label="Revision">
-          <Input name="revision" defaultValue={item?.revision ?? "A"} />
-        </Field>
-        <Field label="Drawing number">
-          <Input name="drawingNumber" defaultValue={item?.drawingNumber ?? ""} />
-        </Field>
+        {factory ? (
+          <>
+            <Field label="Revision">
+              <Input name="revision" defaultValue={item?.revision ?? "A"} />
+            </Field>
+            <Field label="Drawing number">
+              <Input name="drawingNumber" defaultValue={item?.drawingNumber ?? ""} />
+            </Field>
+          </>
+        ) : (
+          <>
+            <input type="hidden" name="revision" value={item?.revision ?? "A"} />
+            <input type="hidden" name="drawingNumber" value={item?.drawingNumber ?? ""} />
+          </>
+        )}
         <Field label="Category">
-          <Input name="category" defaultValue={item?.category ?? ""} placeholder="Hardware, raw stock, kits…" />
+          <Input name="category" defaultValue={item?.category ?? ""} placeholder={factory ? "Hardware, raw stock, kits…" : modes.retail ? "Coffee, bakery, ingredients…" : stocked ? "Disposables, glassware, cleaning…" : "Services, parts…"} />
         </Field>
         <Field label="Barcode / UPC">
           <Input name="barcode" defaultValue={item?.barcode ?? ""} />
@@ -95,7 +121,7 @@ export function ItemForm({ item, vendorList, units }: { item?: typeof items.$inf
         <Textarea name="description" defaultValue={item?.description ?? ""} />
       </Field>
       <div className="flex gap-2">
-        <SubmitButton>{item ? "Save changes" : "Create item"}</SubmitButton>
+        <SubmitButton>{item ? "Save changes" : factory ? "Create item" : "Create product"}</SubmitButton>
         <LinkButton href={item ? `/items/${item.id}` : "/items"} variant="secondary">
           Cancel
         </LinkButton>

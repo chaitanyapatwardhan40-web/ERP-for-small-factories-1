@@ -1,25 +1,44 @@
 # Kitwise
 
-Quotes, sales orders, work orders, purchasing, inventory, shipping, invoicing, quality and the
-books, in one application for small discrete manufacturers and kitting shops. Every stock
-movement and every invoice, bill, payment, issue, completion and shipment posts a balanced journal
-entry in the same database transaction, so the ledger always agrees with the floor.
+One system for a small business: quotes, orders, purchasing, stock, projects and time, counter
+sales, shipping, invoicing, payments and the books. Every stock movement and every invoice, bill,
+payment, issue, completion, shipment and day of sales posts a balanced journal entry in the same
+database transaction, so the ledger always agrees with what happened.
 
-Built for 5–50 person shops. One Next.js app, one Postgres database.
+Built for 5–50 person companies. One Next.js app, one Postgres database.
+
+## Kinds of business
+
+A company says what it does when it signs up, and the menu, Today, item screens, Reports, Help and
+the assistant follow. The parts can be switched on and off later (Settings → What you use);
+switching one off hides its screens and keeps its data.
+
+| You | Parts switched on | What that adds | Sample company |
+| --- | --- | --- | --- |
+| make or assemble things | make, stock | BOMs, routings, work orders, shop floor, schedule, quality, machines | Northline Kitting & Assembly |
+| buy and resell | stock | products with price, cost and margin, backorders, purchasing | Tidewater Restaurant Supply |
+| sell your time | serve | projects, timesheets and timers, expenses, fixed-price and time-and-materials billing | Brightline Electric |
+| sell over the counter | stock, retail | daily sales from the till, recipes that use up ingredients, till over and short | Second Street Coffee |
+
+`src/lib/modes.ts` defines the parts, `src/lib/nav.ts` the menu, `src/content/business.ts` the
+guide for each kind of business (also the public `/for` pages) and `src/content/walkthrough.ts`
+one full cycle for each on its sample company.
 
 ## Modules
 
 | Area | Screens |
 | --- | --- |
-| Sell | Leads with follow-ups, customers with credit limits, price lists and ship-to addresses, quotes with cost build-up, discounts, terms and revisions, sales orders with requested/promised dates, holds, line and order discounts and a change log, acknowledgement print |
+| Sell | Backorders (confirmed lines the shelf cannot fill, with what is coming), leads with follow-ups, customers with credit limits, price lists and ship-to addresses, quotes with cost build-up, discounts, terms and revisions, sales orders with requested/promised dates, holds, line and order discounts and a change log, acknowledgement print |
 | Make | Items with multi-level BOMs and routings (cost roll-up), work orders, material issue, shop-floor clock in/out, schedule board by work center, printable traveler |
 | Buy & stock | Vendors with price lists, purchase orders with revisions, non-stock lines, terms, ship-to, freight and tax, receiving with lots, locations and tolerance, receiving log, close short, shortage report → POs (safety stock, minimum order), inventory at weighted-average cost, counts/adjust/move |
 | Ship & bill | Pack and ship with packages, weight and freight, pack list and certificate of conformance, invoices with discounts and freight, credit memos, void, payments across several invoices with unapplied credit, customer statements, vendor bills with three-way match, void and payment, AR/AP aging |
 | Books | Chart of accounts, posting rules, periods with locks, journal, recurring entries, bank statement import and reconciliation, budgets vs actual, trial balance, P&L, balance sheet, cash flow, close checklist, sales tax and 1099 reports, job and customer margins, on-time delivery, journal export |
 | Quality | Inspection plans and records, NCRs with dispositions, root cause, containment and cost, CAPAs with preventive actions and effectiveness checks, gauges with calibration history and certificates, vendor rating |
 | People & machines | Employees with loaded rates, departments, shifts, training records and a skills matrix, machines with make, model, location and uptime, preventive maintenance, downtime log |
+| Projects | Projects from a quote or on their own, budget amount and hours, tasks, time by person and day with a timer, expenses with markup, fixed-price progress invoices and time-and-materials invoices, hours, cost, earned and margin per project |
+| Counter sales | One entry per day: quantity sold per product, cash and card against what the till should hold, recipes that use up ingredients, margin by day and by item, void and re-enter |
 | Admin | Documents and drawings with revisions, roles (owner / office / shop / accountant / read-only), audit log, company settings and document text, spreadsheet import, CSV export of every list |
-| Walkthrough | One job from lead to cash on the sample company, step by step, with what to click and what each step posts to the books. |
+| Walkthrough | One full cycle per kind of business on its sample company, step by step, with what to click and what each step posts to the books. |
 | Help and trust | Searchable how-to entries in the app (the assistant answers "how do I…" from them), support with a one-business-day promise, a public pricing page with the "never extra" list and the data promise, Export everything (every table as CSV and JSON) from Settings, a public status page and changelog. |
 | Assistant | Ctrl/Cmd+K on any screen: open records by number, ask about late orders, stock, shortages, receivables or the schedule, and run common actions (receive a PO, ship and invoice, create POs for shortages, make an item, clock someone in) after a one-click confirmation. Works offline; an optional API key adds free-form phrasing. |
 
@@ -27,12 +46,13 @@ Built for 5–50 person shops. One Next.js app, one Postgres database.
 
 ```bash
 npm install
-npm run db:seed      # sample company with 120 orders in every state
+npm run db:seed      # four sample companies, one per kind of business (about a minute)
 npm run dev          # http://localhost:3000
 ```
 
-Sign in as `owner@kitwise.demo` / `kitwise-demo` (also `office@` and `floor@`). No database to
-install: without `DATABASE_URL` the app runs on an embedded Postgres in `./.data`. `npm run
+Sign in as `owner@kitwise.demo` / `kitwise-demo` (also `office@` and `floor@`) and switch company
+from the top bar; in demo mode the sign-in page opens any sample company in one click. No database
+to install: without `DATABASE_URL` the app runs on an embedded Postgres in `./.data`. `npm run
 db:reset` wipes it and reseeds.
 
 ## Put a demo online
@@ -42,7 +62,7 @@ or by importing the GitHub repository at vercel.com with the default settings. B
 `.vercel.app` URL in a couple of minutes.
 
 **Without a database (quick look).** On Vercel with no database configured the app runs in demo
-mode: each server instance restores an in-memory copy of the sample company from
+mode: each server instance restores an in-memory copy of the sample companies from
 `data/demo.tar.gz`. Sign-in is a signed cookie, so it works on every instance, but instances do
 not share memory: a record created on one may not show on the next page, and everything resets
 on cold starts. Good for walking through the screens, not for trying a workflow end to end.
@@ -51,12 +71,14 @@ on cold starts. Good for walking through the screens, not for trying a workflow 
 **With a free database (persistent, shared).** In the Vercel project open *Storage → Create
 Database*, pick Neon or Supabase (free plans), connect it to the project (this sets `DATABASE_URL`
 or `POSTGRES_URL`), add the environment variable `KITWISE_SEED=demo`, and redeploy. On first
-start the app applies the migrations and loads the sample company (about 15 seconds), after which
+start the app applies the migrations and loads the sample companies (about half a minute), after which
 every change persists and every visitor sees the same data. Remove `KITWISE_SEED` once you no
-longer want the sample company created in an empty database.
+longer want the sample companies created in an empty database.
 
-`npm run demo:snapshot` rebuilds the demo-mode snapshot from the seed; the build refreshes it when
-it is more than a few days old.
+`npm run demo:snapshot` rebuilds the demo-mode snapshot from the seed. The snapshot records the
+day it was built, and demo mode moves every date forward to today when it loads it
+(`src/lib/db/demo-clock.ts`), so a deployment that sits for a month still shows yesterday's sales
+as yesterday's.
 
 ## Development
 

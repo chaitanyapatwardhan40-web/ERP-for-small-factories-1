@@ -77,6 +77,9 @@ async function createDb(): Promise<Db> {
     holder.client = client;
     const db = drizzle({ client, schema });
     await migrate(db, { migrationsFolder: MIGRATIONS });
+    // The image was built on some earlier day; bring its dates up to today.
+    const { rollForward } = await import("./demo-clock");
+    await rollForward(db as unknown as Db);
     return db as unknown as Db;
   }
 

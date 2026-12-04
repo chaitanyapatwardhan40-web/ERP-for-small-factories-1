@@ -10,3 +10,4 @@ export * from "./books";
 export * from "./quality";
 export * from "./crm";
 export * from "./maintenance";
+export * from "./projects";

@@ -8,6 +8,7 @@ import {
   items,
   leads,
   orderChanges,
+  orgs,
   quoteLines,
   quotes,
   salesOrderLines,
@@ -205,8 +206,20 @@ export async function updateQuote(
   await audit(db, { ...actor, action: "quote.update", entityType: "quote", entityId: quoteId, data: { revision } });
 }
 
-export async function replaceQuoteLines(db: DbOrTx, actor: Actor, quoteId: string, lines: QuoteLineInput[]) {
+export async function replaceQuoteLines(db: DbOrTx, actor: Actor, quoteId: string, input: QuoteLineInput[]) {
   await db.delete(quoteLines).where(and(eq(quoteLines.quoteId, quoteId), eq(quoteLines.orgId, actor.orgId)));
+  // A line that names an item but arrives with no cost at all (an import, the assistant, another program) takes the
+  // item's own cost build-up, so the margin on the quote is never a made-up 100%. The quote form sends its own figures.
+  const uncosted = (l: QuoteLineInput) => !!l.itemId && l.materialCost == null && l.laborCost == null && l.outsideCost == null && l.overheadCost == null;
+  const lines: QuoteLineInput[] = [];
+  if (input.some(uncosted)) {
+    const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, actor.orgId));
+    const overheadPct = Number(org?.settings.overheadPct ?? 0);
+    for (const l of input) {
+      if (!uncosted(l)) lines.push(l);
+      else lines.push({ ...l, ...(await estimateLine(db, actor.orgId, l.itemId as string, Number(l.qty), overheadPct).catch(() => ({}))) });
+    }
+  } else lines.push(...input);
   let subtotal = 0;
   const rows = lines.map((l, i) => {
     const unitPrice = l.unitPrice && l.unitPrice > 0 ? round4(l.unitPrice) : priceFromCost(l);

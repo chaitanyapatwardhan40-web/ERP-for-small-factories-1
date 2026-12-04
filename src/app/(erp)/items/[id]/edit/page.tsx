@@ -6,6 +6,8 @@ import { getDb } from "@/lib/db";
 import { items, units, vendors } from "@/lib/db/schema";
 import { Card, PageHeader } from "@/components/ui/page";
 import { ItemForm } from "@/components/forms/item-form";
+import { orgModes } from "@/modules/platform/service";
+import { labelsFor } from "@/lib/modes";
 
 export default async function EditItemPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -18,11 +20,12 @@ export default async function EditItemPage({ params }: { params: Promise<{ id: s
     db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.orgId, ctx.orgId)).orderBy(asc(vendors.name)),
     db.select().from(units).where(eq(units.orgId, ctx.orgId)),
   ]);
+  const modes = await orgModes(db, ctx.orgId);
   return (
     <>
-      <PageHeader title={`Edit ${item.sku}`} crumbs={[{ href: "/items", label: "Items" }, { href: `/items/${item.id}`, label: item.sku }]} />
+      <PageHeader title={`Edit ${modes.make ? item.sku : item.name}`} crumbs={[{ href: "/items", label: labelsFor(modes).items }, { href: `/items/${item.id}`, label: modes.make ? item.sku : item.name }]} />
       <Card>
-        <ItemForm item={item} vendorList={vendorList} units={unitRows.map((u) => u.code)} />
+        <ItemForm item={item} vendorList={vendorList} units={unitRows.map((u) => u.code)} modes={modes} />
       </Card>
     </>
   );

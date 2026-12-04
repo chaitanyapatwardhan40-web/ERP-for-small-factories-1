@@ -2,6 +2,7 @@ import Link from "@/components/ui/link";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { listOrders } from "@/modules/sales/service";
+import { orgModes } from "@/modules/platform/service";
 import { Card, EmptyState, PageHeader, StatusBadge } from "@/components/ui/page";
 import { LinkButton } from "@/components/ui/button";
 import { ListToolbar } from "@/components/ui/list-toolbar";
@@ -25,12 +26,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const ctx = await requireOrg();
   const db = await getDb();
   const rows = await listOrders(db, ctx.orgId, { status: status || undefined, q: sp.q, program: sp.program, customerId: sp.customerId });
+  const modes = await orgModes(db, ctx.orgId);
+  const filters = FILTERS.filter(([v]) => modes.make || v !== "in_production");
   const t = today();
   return (
     <>
       <PageHeader title="Sales orders" description={`${rows.length} orders`} actions={<LinkButton href="/orders/new">New order</LinkButton>} />
       <div className="mb-3 flex flex-wrap gap-1">
-        {FILTERS.map(([v, label]) => (
+        {filters.map(([v, label]) => (
           <Link key={v} href={v ? `/orders?status=${v}` : "/orders"} className={`rounded-full border px-3 py-1 text-xs ${(status ?? "") === v ? "border-brand bg-brand-soft text-brand-dark" : "border-line bg-white text-ink-2"}`}>
             {label}
           </Link>
@@ -45,7 +48,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                 <th>Order</th>
                 <th>Customer</th>
                 <th>Customer PO</th>
-                <th>Program</th>
+                {modes.make ? <th>Program</th> : null}
                 <th>Ordered</th>
                 <th>Promised</th>
                 <th>Status</th>
@@ -63,7 +66,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   </td>
                   <td>{o.customerName}</td>
                   <td>{o.customerPo}</td>
-                  <td>{o.program}</td>
+                  {modes.make ? <td>{o.program}</td> : null}
                   <td>{fmtDate(o.orderDate)}</td>
                   <td className={o.promisedDate && o.promisedDate < t && !["shipped", "invoiced", "closed", "cancelled"].includes(o.status) ? "font-medium text-bad" : ""}>{fmtDate(o.promisedDate)}</td>
                   <td>

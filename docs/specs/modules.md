@@ -8,6 +8,50 @@ audit log, per-org numbering, units, attachments (local disk or Vercel Blob). Ro
 `src/lib/tenancy.ts`. Onboarding creates the chart of accounts, posting rules, periods, four
 locations, units and one work center.
 
+## Kinds of business (`src/lib/modes.ts`, `src/lib/nav.ts`, `src/content`)
+`orgs.settings.modes` holds five switches (make, stock, serve, retail, sellOnline) and
+`businessType` the starter set they came from. `navFor(modes)` builds the menu; a `NavItem` with
+`modes` shows when any of them is on and one with `unless` is left out of the menu when any of
+those is on. `hiddenByModes(path, modes)` tells the layout to show the "switched off" notice and
+the assistant not to offer the screen. `labelsFor`, `typeLabel` and `keepsStock` supply the words
+and the tests pages use. A mode hides; it never deletes or blocks a service function. Pages read
+the modes with `orgModes` / `orgProfile` and branch in JSX; services stay mode-free, with two
+exceptions that follow from "no work orders": shipping a `make` item uses up its recipe, and such
+an item is never a backorder (counter sales always treat a `make` item as a recipe). Guides (`business.ts`), walkthrough paths
+(`walkthrough.ts`) and help entries (`help.ts`, tagged with `modes` and `path`) are data; a test
+checks that every screen a guide or a walkthrough step points at is in that trade's menu.
+
+## Projects (`src/modules/projects`)
+Project: planned → active → on_hold → complete, or cancelled; complete and cancelled refuse new
+time. Time entries freeze the bill rate (project override, else the person's) and the cost rate
+when logged; one running timer per person, rounded to tenths of an hour. Expenses carry a billable
+flag. Nothing posts to the ledger until `invoiceProject`: time and materials bills every unbilled
+billable hour (grouped by person and rate) and expense (cost plus markup) up to a date and marks
+them billed; fixed price bills an amount with a description. Both post `sales.invoice` (and
+`sales.tax`). `voidInvoice` un-bills what a project invoice carried. `summarize` gives hours, cost,
+billed, unbilled, earned and margin; earned on an open fixed-price job is price × min(1, hours ÷
+budget hours), on a closed one what was billed. `projectFromQuote` accepts the quote, sets the
+budget to its subtotal and makes a task per line.
+
+## Counter sales (`src/modules/retail`)
+Daily sale: draft → posted → void. `recordDailySale` stores quantities per product and the tender;
+`postDailySale` explodes each `make` product through its active BOM and takes each `buy` product
+as itself, moves stock once per ingredient for the whole day (type `ship`, negative stock allowed
+so a late delivery entry does not block the till), and posts `retail.sale`, `retail.tax`,
+`retail.cogs` and `retail.cash_short` / `retail.cash_over`. `voidDailySale` reverses the entries
+and returns the stock. `retailSummary` feeds Today, the list and Reports.
+
+## Backorders (`src/modules/sales/backorders.ts`)
+A read model, no tables: open lines of confirmed orders in promise order, stock on hand handed out
+in that order, and what is left short, joined to open purchase-order lines (and open work orders)
+for the same item with their dates.
+
+## Demo clock (`src/lib/db/demo-clock.ts`)
+The seed stamps `settings.demoBuiltOn` on the sample companies. In demo mode, after the image is
+restored, `rollForward` adds the number of days since that stamp to every `date` and `timestamp`
+column of every table except `periods`, then moves the stamp. Because the dates move, sample data
+must not write a date or a month name into text (memos, descriptions, notes).
+
 ## Items, BOMs, routings (`src/modules/items`)
 BOM revisions (draft/active/obsolete); new revision copies lines and obsoletes the old one. Routing
 operations with work center, setup hours, run hours per unit, optional outside vendor and cost.
@@ -16,7 +60,8 @@ flattens phantoms and merges duplicates. Where-used is a query.
 
 ## Sales (`src/modules/sales`)
 Quote: draft → sent → accepted | lost | expired. Accepting creates the order (every line needs an
-item). Order: draft → confirmed → in_production → partially_shipped → shipped → invoiced → closed,
+item), or a project where projects are switched on. A line that names an item and arrives with no
+cost figures takes the item's cost build-up. Order: draft → confirmed → in_production → partially_shipped → shipped → invoiced → closed,
 or cancelled (not after shipping). Line changes after confirmation are logged in `order_changes`.
 Status is recomputed from line quantities.
 
@@ -40,8 +85,9 @@ loaded rate. Completion applies overhead, splits cost between good and scrapped 
 units to stock at actual unit cost, and marks the sales order line's order status.
 
 ## Shipping and billing (`src/modules/shipping`)
-Shipment: draft → shipped (stock out at average cost, COGS). Invoice from a shipment at order prices
-(+ tax unless customer is exempt): issued → paid | void. Payments post cash/AR. Vendor payments post
+Shipment: draft → shipped (stock out at average cost, COGS). Where work orders are switched off a
+`make` item is a recipe: shipping it moves its ingredients out instead of the item itself.
+Invoice from a shipment at order prices (+ tax unless customer is exempt): issued → paid | void. Payments post cash/AR. Vendor payments post
 AP/cash. AR/AP aging in 30-day buckets.
 
 ## Books (`src/modules/books`)

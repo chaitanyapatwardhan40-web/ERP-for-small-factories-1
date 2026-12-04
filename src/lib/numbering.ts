@@ -19,6 +19,8 @@ const PREFIX: Record<string, string> = {
   capa: "CAPA",
   customer: "C",
   vendor: "V",
+  project: "PRJ",
+  sale: "DS",
 };
 
 /**

@@ -15,6 +15,7 @@ import { onHand, stockByLocation } from "@/modules/inventory/service";
 import { addBomLineAction, addOperationAction, newBomRevisionAction, recostItemAction, removeBomLineAction, removeOperationAction } from "@/modules/items/actions";
 import { AttachmentsCard } from "@/components/forms/attachments";
 import { vendorsForItem } from "@/modules/purchasing/service";
+import { keepsStock, labelsFor, modesOf, typeLabel } from "@/lib/modes";
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -25,11 +26,16 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   if (!item) notFound();
   const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
   const overheadPct = org?.settings.overheadPct ?? 0;
+  const modes = modesOf(org?.settings);
+  const words = labelsFor(modes);
+  // Outside a factory a "make" item is a recipe: put together when it sells, never built ahead on a work order.
+  const recipe = !modes.make;
+  const shelved = keepsStock(modes) && item.type !== "service" && !(recipe && item.type === "make");
 
   const bom = await activeBom(db, ctx.orgId, item.id);
   const lines = bom
     ? await db
-        .select({ line: bomLines, sku: items.sku, name: items.name, type: items.type, standardCost: items.standardCost, componentId: items.id })
+        .select({ line: bomLines, sku: items.sku, name: items.name, type: items.type, uom: items.uom, standardCost: items.standardCost, componentId: items.id })
         .from(bomLines)
         .innerJoin(items, eq(items.id, bomLines.componentItemId))
         .where(eq(bomLines.bomRevisionId, bom.id))
@@ -55,6 +61,9 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
     db.select().from(bomRevisions).where(and(eq(bomRevisions.orgId, ctx.orgId), eq(bomRevisions.itemId, item.id))).orderBy(asc(bomRevisions.createdAt)),
     vendorsForItem(db, ctx.orgId, item.id),
   ]);
+  // In a recipe, ingredients are picked from a list rather than typed as part numbers.
+  const ingredients = recipe && item.type === "make" ? await db.select({ sku: items.sku, name: items.name, uom: items.uom }).from(items).where(and(eq(items.orgId, ctx.orgId), eq(items.type, "buy"), eq(items.status, "active"))).orderBy(asc(items.name)) : [];
+  const fmtCost = (n: unknown) => (Math.abs(Number(n ?? 0)) > 0 && Math.abs(Number(n)) < 1 ? `$${Number(n).toFixed(3)}` : fmtMoney(Number(n ?? 0)));
   let cost = { material: 0, labor: 0, outside: 0, overhead: 0, total: 0 };
   try {
     cost = await rollUpCost(db, ctx.orgId, item.id, { overheadPct });
@@ -62,34 +71,43 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
     /* loop or missing */
   }
 
+  // What one costs: its recipe if it has one, otherwise what was paid.
+  const unitCost = item.type === "make" ? cost.total : Number(item.avgCost) || Number(item.standardCost);
+
   return (
     <>
       <PageHeader
         title={
-          <span>
-            {item.sku} <span className="font-normal text-ink-2">· {item.name}</span>
-          </span>
+          recipe ? (
+            <span>
+              {item.name} <span className="font-normal text-ink-2">· {item.sku}</span>
+            </span>
+          ) : (
+            <span>
+              {item.sku} <span className="font-normal text-ink-2">· {item.name}</span>
+            </span>
+          )
         }
         description={
           <span className="flex items-center gap-2">
-            <Badge tone={item.type === "make" ? "info" : "neutral"}>{item.type}</Badge>
-            <span>Rev {item.revision}</span>
-            {item.drawingNumber ? <span>· Drawing {item.drawingNumber}</span> : null}
+            <Badge tone={item.type === "make" ? "info" : "neutral"}>{typeLabel(item.type, modes)}</Badge>
+            {recipe ? item.category ? <span>{item.category}</span> : null : <span>Rev {item.revision}</span>}
+            {!recipe && item.drawingNumber ? <span>· Drawing {item.drawingNumber}</span> : null}
             {item.status === "obsolete" ? <Badge tone="bad">obsolete</Badge> : null}
           </span>
         }
-        crumbs={[{ href: "/items", label: "Items" }]}
+        crumbs={[{ href: "/items", label: words.items }]}
         actions={
           <>
-            {item.type === "make" ? (
+            {item.type === "make" && modes.make ? (
               <LinkButton href={`/work-orders/new?itemId=${item.id}`} variant="secondary">
                 New work order
               </LinkButton>
-            ) : (
+            ) : item.type === "buy" ? (
               <LinkButton href={`/purchasing/new?itemId=${item.id}`} variant="secondary">
                 New PO
               </LinkButton>
-            )}
+            ) : null}
             <LinkButton href={`/items/${item.id}/edit`}>Edit</LinkButton>
           </>
         }
@@ -98,14 +116,16 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         <div className="space-y-4 lg:col-span-2">
           {item.type === "make" || item.type === "phantom" ? (
             <Card
-              title={`Bill of materials ${bom ? `· rev ${bom.rev}` : ""}`}
+              title={recipe ? "Recipe: what one uses" : `Bill of materials ${bom ? `· rev ${bom.rev}` : ""}`}
               actions={
-                <form action={newBomRevisionAction}>
-                  <input type="hidden" name="itemId" value={item.id} />
-                  <Button variant="ghost" size="sm" type="submit">
-                    New revision
-                  </Button>
-                </form>
+                recipe ? null : (
+                  <form action={newBomRevisionAction}>
+                    <input type="hidden" name="itemId" value={item.id} />
+                    <Button variant="ghost" size="sm" type="submit">
+                      New revision
+                    </Button>
+                  </form>
+                )
               }
               padded={false}
             >
@@ -113,10 +133,10 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
                 <thead>
                   <tr>
                     <th>#</th>
-                    <th>Component</th>
-                    <th>Type</th>
+                    <th>{words.component}</th>
+                    <th>{recipe ? "Unit" : "Type"}</th>
                     <th className="num">Qty per</th>
-                    <th className="num">Scrap %</th>
+                    <th className="num">{recipe ? "Waste %" : "Scrap %"}</th>
                     <th className="num">Unit cost</th>
                     <th className="num">Extended</th>
                     <th></th>
@@ -128,15 +148,13 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
                       <td className="text-ink-3">{i + 1}</td>
                       <td>
                         <Link href={`/items/${l.componentId}`} className="font-medium text-brand hover:underline">
-                          {l.sku}
+                          {recipe ? l.name : l.sku}
                         </Link>{" "}
-                        <span className="text-ink-3">{l.name}</span>
+                        <span className="text-ink-3">{recipe ? "" : l.name}</span>
                         {l.line.refDes ? <div className="text-xs text-ink-3">{l.line.refDes}</div> : null}
                         {l.line.notes ? <div className="text-xs text-ink-3">{l.line.notes}</div> : null}
                       </td>
-                      <td>
-                        <Badge tone={l.type === "make" ? "info" : "neutral"}>{l.type}</Badge>
-                      </td>
+                      <td>{recipe ? <span className="text-ink-2">{l.uom}</span> : <Badge tone={l.type === "make" ? "info" : "neutral"}>{l.type}</Badge>}</td>
                       <td className="num">{fmtQty(l.line.qty)}</td>
                       <td className="num">{Number(l.line.scrapPct).toFixed(1)}</td>
                       <td className="num">{fmtMoney(l.standardCost)}</td>
@@ -155,7 +173,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
                   {!lines.length ? (
                     <tr>
                       <td colSpan={8} className="text-ink-3">
-                        No components yet. Add the first one below.
+                        {recipe ? "Nothing in the recipe yet. Add what one of these uses: selling it will take that much off the shelf." : "No components yet. Add the first one below."}
                       </td>
                     </tr>
                   ) : null}
@@ -164,35 +182,53 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
               <div className="border-t border-line p-3">
                 <ActionForm action={addBomLineAction} className="flex flex-wrap items-end gap-2">
                   <input type="hidden" name="itemId" value={item.id} />
-                  <div className="w-44">
-                    <span className="mb-1 block text-xs text-ink-2">Component SKU</span>
-                    <Input name="componentSku" required placeholder="PLATE-001" />
-                  </div>
+                  {recipe ? (
+                    <div className="w-64">
+                      <span className="mb-1 block text-xs text-ink-2">Ingredient</span>
+                      <Select name="componentSku" required defaultValue="">
+                        <option value="" disabled>
+                          Pick one
+                        </option>
+                        {ingredients.map((g) => (
+                          <option key={g.sku} value={g.sku}>
+                            {g.name} ({g.uom})
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ) : (
+                    <div className="w-44">
+                      <span className="mb-1 block text-xs text-ink-2">Component SKU</span>
+                      <Input name="componentSku" required placeholder="PLATE-001" />
+                    </div>
+                  )}
                   <div className="w-24">
-                    <span className="mb-1 block text-xs text-ink-2">Qty per</span>
+                    <span className="mb-1 block text-xs text-ink-2">{recipe ? "How much" : "Qty per"}</span>
                     <Input name="qty" type="number" step="0.0001" defaultValue={1} required />
                   </div>
                   <div className="w-24">
-                    <span className="mb-1 block text-xs text-ink-2">Scrap %</span>
+                    <span className="mb-1 block text-xs text-ink-2">{recipe ? "Waste %" : "Scrap %"}</span>
                     <Input name="scrapPct" type="number" step="0.1" defaultValue={0} />
                   </div>
-                  <div className="w-32">
-                    <span className="mb-1 block text-xs text-ink-2">Ref / position</span>
-                    <Input name="refDes" placeholder="R1, left bracket…" />
-                  </div>
+                  {recipe ? null : (
+                    <div className="w-32">
+                      <span className="mb-1 block text-xs text-ink-2">Ref / position</span>
+                      <Input name="refDes" placeholder="R1, left bracket…" />
+                    </div>
+                  )}
                   <div className="flex-1">
                     <span className="mb-1 block text-xs text-ink-2">Note</span>
-                    <Input name="notes" />
+                    <Input name="notes" placeholder={recipe ? "Double shot, steamed…" : undefined} />
                   </div>
                   <SubmitButton size="md" variant="secondary">
-                    Add component
+                    {recipe ? "Add to recipe" : "Add component"}
                   </SubmitButton>
                 </ActionForm>
               </div>
             </Card>
           ) : null}
 
-          {item.type === "make" ? (
+          {item.type === "make" && modes.make ? (
             <Card title={`Routing ${routing ? `· rev ${routing.rev}` : ""}`} padded={false}>
               <table className="data">
                 <thead>
@@ -310,7 +346,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
                 ))}
                 {!used.length ? (
                   <tr>
-                    <td className="text-ink-3">Not used in any BOM.</td>
+                    <td className="text-ink-3">{recipe ? "Not used in any recipe." : "Not used in any BOM."}</td>
                   </tr>
                 ) : null}
               </tbody>
@@ -330,21 +366,43 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
               </form>
             }
           >
-            <DL
-              rows={[
-                ["Material", fmtMoney(cost.material)],
-                ["Labour", fmtMoney(cost.labor)],
-                ["Outside", fmtMoney(cost.outside)],
-                [`Overhead (${overheadPct}% of labour)`, fmtMoney(cost.overhead)],
-                ["Rolled-up cost", <strong key="t">{fmtMoney(cost.total)}</strong>],
-                ["Stored standard", fmtMoney(item.standardCost)],
-                ["Average cost (stock)", fmtMoney(item.avgCost)],
-                ["Last purchase cost", fmtMoney(item.lastCost)],
-                ["Sales price", fmtMoney(item.salesPrice)],
-                ["Margin at price", item.salesPrice ? `${(((Number(item.salesPrice) - cost.total) / Number(item.salesPrice)) * 100).toFixed(1)}%` : "—"],
-              ]}
-            />
+            {recipe ? (
+              <DL
+                rows={[
+                  ...(item.type === "make"
+                    ? ([["Recipe cost", <strong key="t">{fmtCost(cost.total)}</strong>]] as [string, React.ReactNode][])
+                    : ([
+                        ["Cost", <strong key="t">{fmtCost(unitCost)}</strong>],
+                        ["Average paid (stock)", fmtCost(item.avgCost)],
+                        ["Last paid", fmtCost(item.lastCost)],
+                      ] as [string, React.ReactNode][])),
+                  ["Price", Number(item.salesPrice) > 0 ? fmtMoney(item.salesPrice) : "not sold on its own"],
+                  ["Margin at price", Number(item.salesPrice) > 0 ? `${fmtMoney(Number(item.salesPrice) - unitCost)} · ${(((Number(item.salesPrice) - unitCost) / Number(item.salesPrice)) * 100).toFixed(0)}%` : "—"],
+                ]}
+              />
+            ) : (
+              <DL
+                rows={[
+                  ["Material", fmtMoney(cost.material)],
+                  ["Labour", fmtMoney(cost.labor)],
+                  ["Outside", fmtMoney(cost.outside)],
+                  [`Overhead (${overheadPct}% of labour)`, fmtMoney(cost.overhead)],
+                  ["Rolled-up cost", <strong key="t">{fmtMoney(cost.total)}</strong>],
+                  ["Stored standard", fmtMoney(item.standardCost)],
+                  ["Average cost (stock)", fmtMoney(item.avgCost)],
+                  ["Last purchase cost", fmtMoney(item.lastCost)],
+                  ["Sales price", fmtMoney(item.salesPrice)],
+                  ["Margin at price", item.salesPrice ? `${(((Number(item.salesPrice) - cost.total) / Number(item.salesPrice)) * 100).toFixed(1)}%` : "—"],
+                ]}
+              />
+            )}
           </Card>
+          {recipe && item.type === "make" ? (
+            <Card title="Made when it sells">
+              <p className="text-sm text-ink-2">Nothing is kept on the shelf. Each one sold in Daily sales takes its recipe out of stock and posts that as the cost of the sale.</p>
+            </Card>
+          ) : null}
+          {shelved ? (
           <Card title={`Stock · ${fmtQty(total)} ${item.uom}`}>
             {stock.length ? (
               <table className="data">
@@ -370,7 +428,9 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
               </LinkButton>
             </div>
           </Card>
-          <Card title="Planning">
+          ) : null}
+          {shelved ? (
+          <Card title={recipe ? "Reordering" : "Planning"}>
             <DL
               rows={[
                 ["Reorder point", fmtQty(item.reorderPoint)],
@@ -383,10 +443,11 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
                 ["Weight", Number(item.weight) ? `${fmtQty(item.weight)} lb` : "—"],
                 ["Category", item.category],
                 ["Barcode", item.barcode],
-                ["BOM revisions", revs.map((r) => `${r.rev} (${r.status})`).join(", ") || "—"],
+                ...(recipe ? [] : ([["BOM revisions", revs.map((r) => `${r.rev} (${r.status})`).join(", ") || "—"]] as [string, React.ReactNode][])),
               ]}
             />
           </Card>
+          ) : null}
           {item.type === "buy" ? (
             <Card title="Vendors" padded={false}>
               <table className="data">
@@ -428,7 +489,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
               </div>
             </Card>
           ) : null}
-          <AttachmentsCard entityType="item" entityId={item.id} rows={docs} />
+          <AttachmentsCard entityType="item" entityId={item.id} rows={docs} plain={recipe} />
         </div>
       </div>
     </>

@@ -32,6 +32,8 @@ export const employees = pgTable("employees", {
   name: text("name").notNull(),
   userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
   hourlyRate: money("hourly_rate").notNull().default(0),
+  /** What a customer is charged per hour of this person's time on projects. */
+  billRate: money("bill_rate").notNull().default(0),
   /** Short code typed on the shop-floor tablet. */
   badge: text("badge"),
   skills: jsonb("skills").$type<string[]>().notNull().default([]),

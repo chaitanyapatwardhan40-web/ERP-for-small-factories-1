@@ -4,11 +4,13 @@ import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { customers, items, leads, quoteLines, quotes } from "@/lib/db/schema";
+import { customers, items, leads, projects, quoteLines, quotes } from "@/lib/db/schema";
+import { orgModes } from "@/modules/platform/service";
+import { projectFromQuoteAction } from "@/modules/projects/actions";
 import { Card, DL, PageHeader, StatusBadge } from "@/components/ui/page";
 import { Button, LinkButton } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
-import { Input } from "@/components/ui/fields";
+import { Input, Select } from "@/components/ui/fields";
 import { acceptQuoteAction, deleteQuoteAction, quoteStatusAction } from "@/modules/sales/actions";
 import { DeleteCard } from "@/components/forms/delete-card";
 import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
@@ -35,6 +37,9 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const cost = lines.reduce((s, { l }) => s + Number(l.qty) * (Number(l.materialCost) + Number(l.laborCost) + Number(l.outsideCost) + Number(l.overheadCost)), 0);
   const margin = Number(q.subtotal) - cost;
   const editable = q.status === "draft" || q.status === "sent";
+  const modes = await orgModes(db, ctx.orgId);
+  const goods = modes.make || modes.stock || modes.sellOnline || modes.retail;
+  const [project] = await db.select({ id: projects.id, number: projects.number }).from(projects).where(and(eq(projects.orgId, ctx.orgId), eq(projects.quoteId, q.id))).limit(1);
   return (
     <>
       <PageHeader
@@ -88,7 +93,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                   <th className="num">Margin</th>
                   <th className="num">Unit price</th>
                   <th className="num">Ext.</th>
-                  <th className="num">Lead</th>
+                  {goods ? <th className="num">Lead</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -100,13 +105,13 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                       <td>{l.itemId ? <Link href={`/items/${l.itemId}`} className="text-brand hover:underline">{sku}</Link> : <span className="text-ink-3">custom</span>}</td>
                       <td>{l.description}</td>
                       <td className="num">{fmtQty(l.qty)}</td>
-                      <td className="num" title={`M ${fmtMoney(l.materialCost)} · L ${fmtMoney(l.laborCost)} · O ${fmtMoney(l.outsideCost)} · OH ${fmtMoney(l.overheadCost)}`}>
-                        {fmtMoney(unitCost)}
+                      <td className="num" title={unitCost ? `M ${fmtMoney(l.materialCost)} · L ${fmtMoney(l.laborCost)} · O ${fmtMoney(l.outsideCost)} · OH ${fmtMoney(l.overheadCost)}` : "No cost entered on this line"}>
+                        {unitCost ? fmtMoney(unitCost) : <span className="text-ink-3">—</span>}
                       </td>
-                      <td className="num">{Number(l.unitPrice) ? `${(((Number(l.unitPrice) - unitCost) / Number(l.unitPrice)) * 100).toFixed(0)}%` : "—"}</td>
+                      <td className="num">{unitCost && Number(l.unitPrice) ? `${(((Number(l.unitPrice) - unitCost) / Number(l.unitPrice)) * 100).toFixed(0)}%` : <span className="text-ink-3">—</span>}</td>
                       <td className="num">{fmtMoney(l.unitPrice)}</td>
                       <td className="num">{fmtMoney(Number(l.qty) * Number(l.unitPrice) * (1 - Number(l.discountPct) / 100))}{Number(l.discountPct) ? <span className="ml-1 text-xs text-ink-3">−{Number(l.discountPct)}%</span> : null}</td>
-                      <td className="num">{l.leadTimeDays} d</td>
+                      {goods ? <td className="num">{l.leadTimeDays} d</td> : null}
                     </tr>
                   );
                 })}
@@ -117,7 +122,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                     Total
                   </td>
                   <td className="num font-semibold">{fmtMoney(q.subtotal)}</td>
-                  <td></td>
+                  {goods ? <td></td> : null}
                 </tr>
               </tfoot>
             </table>
@@ -134,9 +139,10 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               rows={[
                 ["Customer", <Link key="c" href={`/customers/${customer.id}`} className="text-brand hover:underline">{customer.name}</Link>],
                 ["RFQ", q.customerRfq],
+                ["Project", project ? <Link key="p" href={`/projects/${project.id}`} className="text-brand hover:underline">{project.number}</Link> : null],
                 ["Lead", lead ? <Link key="l" href={`/crm/${lead.id}`} className="text-brand hover:underline">{lead.company} · {lead.stage}</Link> : null],
-                ["Estimated cost", fmtMoney(cost)],
-                ["Gross margin", `${fmtMoney(margin)} (${q.subtotal ? ((margin / Number(q.subtotal)) * 100).toFixed(0) : 0}%)`],
+                ["Estimated cost", cost > 0 ? fmtMoney(cost) : "not costed"],
+                ["Gross margin", cost > 0 ? `${fmtMoney(margin)} (${q.subtotal ? ((margin / Number(q.subtotal)) * 100).toFixed(0) : 0}%)` : null],
                 ["Revision", q.revision],
                 ["Attention", q.contactName],
                 ["Quote discount", Number(q.discountPct) ? `${Number(q.discountPct)}%` : null],
@@ -144,8 +150,24 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               ]}
             />
           </Card>
+          {editable && modes.serve ? (
+            <Card title={goods ? "Won it as a project?" : "Won it?"}>
+              <ActionForm action={projectFromQuoteAction} className="space-y-2">
+                <input type="hidden" name="id" value={q.id} />
+                <Select name="billing" defaultValue="fixed">
+                  <option value="fixed">Fixed price: bill the quoted total in stages</option>
+                  <option value="tm">Time & materials: bill hours and expenses</option>
+                </Select>
+                <Input name="customerPo" placeholder="Customer PO number (optional)" />
+                <Input name="dueDate" type="date" />
+                <SubmitButton className="w-full">Accept and start a project</SubmitButton>
+              </ActionForm>
+              <p className="mt-2 text-xs text-ink-3">The quote total becomes the budget and each line becomes a task.</p>
+            </Card>
+          ) : null}
           {editable ? (
             <>
+              {goods ? (
               <Card title="Won it?">
                 <ActionForm action={acceptQuoteAction} className="space-y-2">
                   <input type="hidden" name="id" value={q.id} />
@@ -154,6 +176,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                 </ActionForm>
                 <p className="mt-2 text-xs text-ink-3">Each line needs an item before the quote can be converted.</p>
               </Card>
+              ) : null}
               <Card title="Lost it?">
                 <form action={quoteStatusAction} className="flex gap-2">
                   <input type="hidden" name="id" value={q.id} />

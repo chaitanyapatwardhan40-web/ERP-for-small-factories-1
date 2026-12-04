@@ -1,8 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { locations, memberships, orgs, units, users, workCenters } from "@/lib/db/schema";
 import { hashPassword } from "@/lib/auth/password";
 import { seedBooks } from "@/modules/books/service";
+import { BUSINESS_TYPES, businessTypeOf, modesOf, type BusinessType, type Modes } from "@/lib/modes";
 
 export class PlatformError extends Error {}
 
@@ -27,7 +28,9 @@ export async function registerUser(db: DbOrTx, input: { email: string; name: str
 }
 
 /** Create a factory with the defaults a shop needs on day one. */
-export async function createOrg(db: DbOrTx, input: { name: string; ownerUserId: string; overheadPct?: number; taxRatePct?: number }) {
+export async function createOrg(db: DbOrTx, input: { name: string; ownerUserId: string; overheadPct?: number; taxRatePct?: number; businessType?: BusinessType; modes?: Partial<Modes> }) {
+  const type = BUSINESS_TYPES.find((t) => t.id === (input.businessType ?? "manufacturer")) ?? BUSINESS_TYPES[0];
+  const modes: Modes = { ...type.modes, ...(input.modes ?? {}) };
   let slug = slugify(input.name);
   const [taken] = await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.slug, slug));
   if (taken) slug = `${slug}-${Math.random().toString(36).slice(2, 6)}`;
@@ -43,6 +46,8 @@ export async function createOrg(db: DbOrTx, input: { name: string; ownerUserId: 
         defaultTaxRatePct: input.taxRatePct ?? 0,
         overheadPct: input.overheadPct ?? 25,
         defaultMarginPct: 30,
+        businessType: type.id,
+        modes,
       },
     })
     .returning();
@@ -57,12 +62,18 @@ export async function createOrg(db: DbOrTx, input: { name: string; ownerUserId: 
   await db.insert(units).values(
     [
       ["ea", "Each"],
+      ["case", "Case"],
+      ["box", "Box"],
       ["ft", "Feet"],
       ["in", "Inches"],
-      ["lb", "Pounds"],
-      ["kg", "Kilograms"],
-      ["hr", "Hours"],
       ["sqft", "Square feet"],
+      ["lb", "Pounds"],
+      ["oz", "Ounces"],
+      ["kg", "Kilograms"],
+      ["g", "Grams"],
+      ["L", "Liters"],
+      ["ml", "Milliliters"],
+      ["hr", "Hours"],
     ].map(([code, name]) => ({ orgId: org.id, code, name })),
   );
   await db.insert(workCenters).values({ orgId: org.id, code: "ASM", name: "Assembly", hourlyRate: 45, capacityHoursPerDay: 8 });
@@ -86,5 +97,19 @@ export async function orgsForUser(db: DbOrTx, userId: string) {
     .select({ id: orgs.id, name: orgs.name, slug: orgs.slug, role: memberships.role })
     .from(memberships)
     .innerJoin(orgs, eq(orgs.id, memberships.orgId))
-    .where(eq(memberships.userId, userId));
+    .where(eq(memberships.userId, userId))
+    // Oldest first, so signing in always lands in the same company.
+    .orderBy(asc(orgs.createdAt), asc(orgs.name));
+}
+
+/** The parts of the system a company has switched on. */
+export async function orgModes(db: DbOrTx, orgId: string): Promise<Modes> {
+  const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, orgId));
+  return modesOf(org?.settings);
+}
+
+/** What kind of business a company is and which parts it has switched on. */
+export async function orgProfile(db: DbOrTx, orgId: string): Promise<{ name: string; modes: Modes; businessType: BusinessType; sample: boolean }> {
+  const [org] = await db.select({ name: orgs.name, settings: orgs.settings }).from(orgs).where(eq(orgs.id, orgId));
+  return { name: org?.name ?? "", modes: modesOf(org?.settings), businessType: businessTypeOf(org?.settings), sample: !!org?.settings.demoBuiltOn };
 }

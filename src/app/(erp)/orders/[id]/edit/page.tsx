@@ -8,6 +8,7 @@ import { pickCustomers, pickItems } from "@/lib/pick";
 import { PageHeader } from "@/components/ui/page";
 import { OrderForm } from "@/components/forms/order-form";
 import { priceHintsFor } from "@/modules/sales/service";
+import { orgModes } from "@/modules/platform/service";
 
 export const metadata = { title: "Edit sales order" };
 
@@ -25,6 +26,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ id: 
     pickItems(db, ctx.orgId),
     priceHintsFor(db, ctx.orgId, o.customerId, o.orderDate),
   ]);
+  const modes = await orgModes(db, ctx.orgId);
   return (
     <>
       <PageHeader
@@ -34,7 +36,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ id: 
           { href: `/orders/${o.id}`, label: o.number },
         ]}
       />
-      <OrderForm customers={customerList} items={itemList} order={o} lines={lines} priceHints={hints} />
+      <OrderForm customers={customerList} items={itemList} order={o} lines={lines} priceHints={hints} programs={modes.make} />
     </>
   );
 }

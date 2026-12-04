@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from "drizzle-or
 import type { DbOrTx } from "@/lib/db";
 import {
   customers,
+  inventoryTransactions,
   invoices,
   items,
   laborEntries,
@@ -171,5 +172,40 @@ export async function customerMargins(db: DbOrTx, orgId: string) {
   }
   return [...map.values()]
     .map((m) => ({ ...m, margin: round4(m.revenue - m.cost), marginPct: m.revenue ? round4(((m.revenue - m.cost) / m.revenue) * 100) : 0 }))
+    .sort((a, b) => b.revenue - a.revenue);
+}
+
+/**
+ * Margin by customer on goods, for a business with no work orders: what was
+ * invoiced for shipments in the period against what those goods cost at the
+ * stock's average cost. Project invoices are left to the project figures.
+ */
+export async function customerMarginsShipped(db: DbOrTx, orgId: string, from: string, to: string) {
+  const [names, invoiced, shipped] = await Promise.all([
+    db.select({ id: customers.id, name: customers.name }).from(customers).where(eq(customers.orgId, orgId)),
+    db
+      .select({
+        customerId: invoices.customerId,
+        n: sql<number>`count(*) filter (where ${invoices.kind} = 'invoice')::int`,
+        revenue: sql<number>`coalesce(sum(case when ${invoices.kind} = 'credit_memo' then -${invoices.subtotal} else ${invoices.subtotal} end), 0)`.mapWith(Number),
+      })
+      .from(invoices)
+      .where(and(eq(invoices.orgId, orgId), sql`${invoices.status} <> 'void'`, sql`${invoices.projectId} is null`, gte(invoices.issueDate, from), lte(invoices.issueDate, to)))
+      .groupBy(invoices.customerId),
+    db
+      .select({ customerId: shipments.customerId, cost: sql<number>`coalesce(sum(-${inventoryTransactions.qty} * ${inventoryTransactions.unitCost}), 0)`.mapWith(Number) })
+      .from(inventoryTransactions)
+      .innerJoin(shipments, eq(shipments.id, inventoryTransactions.refId))
+      .where(and(eq(inventoryTransactions.orgId, orgId), eq(inventoryTransactions.refType, "shipment"), eq(inventoryTransactions.type, "ship"), sql`${inventoryTransactions.postedAt}::date between ${from}::date and ${to}::date`))
+      .groupBy(shipments.customerId),
+  ]);
+  const ids = new Set([...invoiced.map((r) => r.customerId), ...shipped.map((r) => r.customerId)]);
+  return [...ids]
+    .map((id) => {
+      const inv = invoiced.find((r) => r.customerId === id);
+      const revenue = round4(inv?.revenue ?? 0);
+      const cost = round4(shipped.find((r) => r.customerId === id)?.cost ?? 0);
+      return { customerId: id, customer: names.find((n) => n.id === id)?.name ?? "—", invoices: inv?.n ?? 0, revenue, cost, margin: round4(revenue - cost), marginPct: revenue > 0 ? round4(((revenue - cost) / revenue) * 100) : null };
+    })
     .sort((a, b) => b.revenue - a.revenue);
 }

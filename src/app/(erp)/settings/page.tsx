@@ -1,3 +1,4 @@
+import Link from "@/components/ui/link";
 import { PRICING } from "@/lib/pricing";
 import { desc, eq } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
@@ -8,7 +9,8 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input, Select, Textarea } from "@/components/ui/fields";
 import { AddressFields } from "@/components/forms/address-fields";
-import { changePasswordAction, changeRoleAction, inviteMemberAction, removeMemberAction, updateSettingsAction } from "@/modules/platform/actions";
+import { changePasswordAction, changeRoleAction, inviteMemberAction, removeMemberAction, updateModesAction, updateSettingsAction } from "@/modules/platform/actions";
+import { businessTypeOf, modesOf } from "@/lib/modes";
 import { fmtDateTime } from "@/lib/money";
 
 export const metadata = { title: "Settings" };
@@ -22,6 +24,7 @@ export default async function SettingsPage() {
     db.select({ a: auditLog, who: users.name }).from(auditLog).leftJoin(users, eq(users.id, auditLog.userId)).where(eq(auditLog.orgId, ctx.orgId)).orderBy(desc(auditLog.createdAt)).limit(40),
   ]);
   const s = org.settings;
+  const modes = modesOf(s);
   return (
     <>
       <PageHeader title="Settings" description={org.name} />
@@ -180,6 +183,41 @@ export default async function SettingsPage() {
             </ActionForm>
             <p className="mt-2 text-xs text-ink-3">Creates the account if the email is new; they change the password after signing in. Owner: all. Office: sell, buy, make. Shop: floor and stock. Accountant: books. Read-only.</p>
           </Card>
+          <div id="modes">
+            <Card title="What you use">
+              <ActionForm action={updateModesAction} className="space-y-3">
+                <p className="text-sm text-ink-2">
+                  The menu, Today and the assistant follow what is switched on. Turning something off hides its screens; nothing is deleted.{" "}
+                  <Link href="/for" className="text-brand hover:underline">
+                    How each kind of business uses it
+                  </Link>
+                </p>
+                <div className="space-y-2">
+                  {(
+                    [
+                      ["make", "We make or assemble things", "Items with BOMs and routings, work orders, shop floor, schedule, quality, machines"],
+                      ["stock", "We keep stock and ship it", "Inventory, what to buy, sales orders, shipments"],
+                      ["serve", "We do projects or services", "Projects, time and expenses, progress billing"],
+                      ["retail", "We sell over the counter", "Daily sales from the till, recipes that use up stock"],
+                      ["sellOnline", "We sell online", "Sales orders and shipping; web-order intake when it arrives"],
+                    ] as const
+                  ).map(([key, label, hint]) => (
+                    <label key={key} className="flex items-start gap-2 text-sm">
+                      <input type="checkbox" name={key} defaultChecked={modes[key]} className="mt-1 accent-brand" />
+                      <span>
+                        <span className="block font-medium">{label}</span>
+                        <span className="block text-xs text-ink-3">{hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <input type="hidden" name="businessType" value={businessTypeOf(s)} />
+                <SubmitButton variant="secondary" className="w-full">
+                  Save
+                </SubmitButton>
+              </ActionForm>
+            </Card>
+          </div>
           <Card title="Your data">
             <p className="text-sm text-ink-2">Everything this company holds, as one zip: a CSV and a JSON file per table, plus the people with access. Credentials are never included. Every download is logged.</p>
             <ul className="mt-2 space-y-1 text-xs text-ink-3">

@@ -13,6 +13,7 @@ import { Input, Select, Textarea } from "@/components/ui/fields";
 import { AttachmentsCard } from "@/components/forms/attachments";
 import { AddressFields } from "@/components/forms/address-fields";
 import { addLineAction, cancelLineAction, cancelOrderAction, changeLineAction, confirmOrderFormAction, deleteOrderAction, updateOrderHeaderAction } from "@/modules/sales/actions";
+import { orgModes } from "@/modules/platform/service";
 import { DeleteCard } from "@/components/forms/delete-card";
 import { lineAmount, openReceivables } from "@/modules/sales/service";
 import { createWorkOrdersForOrderAction } from "@/modules/production/actions";
@@ -63,7 +64,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         .groupBy(workOrderOperations.workOrderId)
     : [];
   const open = !["draft", "cancelled", "closed", "shipped", "invoiced"].includes(o.status);
-  const makeLinesWithoutWo = lines.filter((l) => l.itemType === "make" && !wos.some((w) => w.w.salesOrderLineId === l.l.id) && Number(l.l.qty) - Number(l.l.qtyCancelled) > 0);
+  const modes = await orgModes(db, ctx.orgId);
+  // Work orders belong to companies that make things; everyone else ships from the shelf.
+  const makeLinesWithoutWo = modes.make ? lines.filter((l) => l.itemType === "make" && !wos.some((w) => w.w.salesOrderLineId === l.l.id) && Number(l.l.qty) - Number(l.l.qtyCancelled) > 0) : [];
   const openQty = (l: typeof salesOrderLines.$inferSelect) => Number(l.qty) - Number(l.qtyShipped) - Number(l.qtyCancelled);
   const anyToShip = lines.some((l) => openQty(l.l) > 0);
   const stockLocs = locs.filter((l) => l.type === "stock" || l.type === "shipping" || l.type === "staging");
@@ -185,7 +188,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               </tfoot>
             </table>
           </Card>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className={`grid gap-4 ${modes.make || wos.length ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
+            {modes.make || wos.length ? (
             <Card title="Work orders" padded={false}>
               <table className="data">
                 <tbody>
@@ -226,6 +230,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 </tbody>
               </table>
             </Card>
+            ) : null}
             <Card title="Shipments" padded={false}>
               <table className="data">
                 <tbody>
@@ -386,7 +391,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 <input type="hidden" name="orderId" value={o.id} />
                 <div className="grid grid-cols-2 gap-2">
                   <Input name="customerPo" placeholder="Customer PO" defaultValue={o.customerPo ?? ""} />
-                  <Input name="program" placeholder="Program" defaultValue={o.program ?? ""} />
+                  {modes.make ? <Input name="program" placeholder="Program" defaultValue={o.program ?? ""} /> : <input type="hidden" name="program" value={o.program ?? ""} />}
                   <Input name="requestedDate" type="date" defaultValue={o.requestedDate ?? ""} />
                   <Input name="promisedDate" type="date" defaultValue={o.promisedDate ?? ""} />
                   <Input name="shipVia" placeholder="Ship via" defaultValue={o.shipVia ?? ""} />
@@ -431,7 +436,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               </ActionForm>
             </Card>
           ) : null}
-          <AttachmentsCard entityType="order" entityId={o.id} rows={docs} returnTo={`/orders/${o.id}`} />
+          <AttachmentsCard entityType="order" entityId={o.id} rows={docs} returnTo={`/orders/${o.id}`} plain={!modes.make} />
           {!["partially_shipped", "shipped", "invoiced", "closed"].includes(o.status) && !shs.length && !invs.length && !wos.length ? <DeleteCard action={deleteOrderAction} id={o.id} label={o.number} /> : null}
         </div>
       </div>

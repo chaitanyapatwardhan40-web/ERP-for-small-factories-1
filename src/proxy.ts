@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/register", "/api/health", "/pricing", "/status", "/changelog"];
+const PUBLIC = ["/login", "/register", "/api/health", "/pricing", "/status", "/changelog", "/for"];
 
 /**
  * Optimistic check only: no cookie means straight to the login page. The
@@ -8,7 +8,7 @@ const PUBLIC = ["/login", "/register", "/api/health", "/pricing", "/status", "/c
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (PUBLIC.some((p) => pathname.startsWith(p))) return NextResponse.next();
+  if (PUBLIC.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return NextResponse.next();
   const hasSession = request.cookies.has("kw_session");
   if (!hasSession) {
     const url = request.nextUrl.clone();

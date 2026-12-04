@@ -25,15 +25,20 @@ export function ListToolbar({
     <div className="no-print mb-3 flex flex-wrap items-center gap-2">
       <form action={action} method="get" className="flex flex-wrap items-center gap-2">
         {filters?.map((f) => (
-          <Select key={f.name} name={f.name} defaultValue={f.value ?? ""} className="w-auto">
-            {f.options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
+          <div key={f.name}>
+            <Select name={f.name} defaultValue={f.value ?? ""}>
+              {f.options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </div>
         ))}
-        <Input name="q" defaultValue={q ?? ""} placeholder="Search" className="w-56" />
+        {/* The control is full width by design; the wrapper is what sizes it, so the button stays on the same line. */}
+        <div className="w-56">
+          <Input name="q" defaultValue={q ?? ""} placeholder="Search" />
+        </div>
         <Button type="submit" variant="secondary" size="sm">
           Filter
         </Button>

@@ -7,18 +7,20 @@ import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input } from "@/components/ui/fields";
 import { saveWorkCenterAction } from "@/modules/items/actions";
 import { fmtMoney, fmtQty } from "@/lib/money";
-import { ITEM_TABS } from "../tabs";
+import { itemTabs } from "../tabs";
+import { orgModes } from "@/modules/platform/service";
 
 export const metadata = { title: "Work centers" };
 
 export default async function WorkCentersPage() {
   const ctx = await requireOrg();
   const db = await getDb();
+  const modes = await orgModes(db, ctx.orgId);
   const rows = await db.select().from(workCenters).where(eq(workCenters.orgId, ctx.orgId)).orderBy(asc(workCenters.code));
   return (
     <>
       <PageHeader title="Work centers" />
-      <Tabs tabs={ITEM_TABS} current="/items/work-centers" />
+      <Tabs tabs={itemTabs(modes)} current="/items/work-centers" />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card padded={false} className="lg:col-span-2">
           <table className="data">

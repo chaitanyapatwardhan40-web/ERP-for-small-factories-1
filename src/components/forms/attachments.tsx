@@ -5,10 +5,10 @@ import { Input } from "@/components/ui/fields";
 import { deleteAttachmentAction, uploadAttachmentAction } from "@/modules/documents/actions";
 import { fmtDate } from "@/lib/money";
 
-export function AttachmentsCard({ entityType, entityId, rows, returnTo }: { entityType: string; entityId: string; rows: (typeof attachments.$inferSelect)[]; returnTo?: string }) {
+export function AttachmentsCard({ entityType, entityId, rows, returnTo, plain = false }: { entityType: string; entityId: string; rows: (typeof attachments.$inferSelect)[]; returnTo?: string; /** Outside a factory: photos and files, not drawings and revisions. */ plain?: boolean }) {
   const back = returnTo ?? `/${entityType}s/${entityId}`;
   return (
-    <Card title="Documents and drawings">
+    <Card title={plain ? "Photos and files" : "Documents and drawings"}>
       {rows.length ? (
         <ul className="mb-3 space-y-1.5 text-sm">
           {rows.map((a) => (
@@ -40,8 +40,8 @@ export function AttachmentsCard({ entityType, entityId, rows, returnTo }: { enti
         <input type="hidden" name="returnTo" value={back} />
         <input name="file" type="file" className="block w-full text-sm" required />
         <div className="flex gap-2">
-          <Input name="revision" placeholder="Rev" className="w-20" defaultValue="A" />
-          <select name="kind" className="rounded border border-line bg-white px-2 py-1.5 text-sm" defaultValue="drawing">
+          {plain ? <input type="hidden" name="revision" value="A" /> : <Input name="revision" placeholder="Rev" className="w-20" defaultValue="A" />}
+          <select name="kind" className="rounded border border-line bg-white px-2 py-1.5 text-sm" defaultValue={plain ? "photo" : "drawing"}>
             <option value="drawing">Drawing</option>
             <option value="spec">Spec</option>
             <option value="cert">Cert</option>

@@ -3,92 +3,16 @@
 import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { Mark } from "@/components/brand";
+import { DEFAULT_MODES, type Modes } from "@/lib/modes";
+import { navFor } from "@/lib/nav";
 
-export type NavGroup = { label: string; items: { href: string; label: string }[] };
-
-export const NAV: NavGroup[] = [
-  {
-    label: "",
-    items: [
-      { href: "/", label: "Today" },
-      { href: "/walkthrough", label: "Walkthrough" },
-      { href: "/help", label: "Help" },
-    ],
-  },
-  {
-    label: "Sell",
-    items: [
-      { href: "/crm", label: "Leads" },
-      { href: "/customers", label: "Customers" },
-      { href: "/quotes", label: "Quotes" },
-      { href: "/orders", label: "Sales orders" },
-    ],
-  },
-  {
-    label: "Make",
-    items: [
-      { href: "/items", label: "Items & BOMs" },
-      { href: "/work-orders", label: "Work orders" },
-      { href: "/schedule", label: "Schedule" },
-      { href: "/shop-floor", label: "Shop floor" },
-    ],
-  },
-  {
-    label: "Buy & stock",
-    items: [
-      { href: "/vendors", label: "Vendors" },
-      { href: "/purchasing", label: "Purchase orders" },
-      { href: "/purchasing/shortages", label: "What to buy" },
-      { href: "/inventory", label: "Inventory" },
-    ],
-  },
-  {
-    label: "Ship & bill",
-    items: [
-      { href: "/shipments", label: "Shipments" },
-      { href: "/invoices", label: "Invoices" },
-      { href: "/bills", label: "Vendor bills" },
-    ],
-  },
-  {
-    label: "Books",
-    items: [
-      { href: "/books", label: "Ledger" },
-      { href: "/books/reports", label: "Reports" },
-      { href: "/books/accounts", label: "Chart & rules" },
-    ],
-  },
-  {
-    label: "Quality",
-    items: [
-      { href: "/quality", label: "Inspections" },
-      { href: "/quality/ncrs", label: "NCRs & CAPAs" },
-      { href: "/quality/gauges", label: "Gauges" },
-    ],
-  },
-  {
-    label: "People & machines",
-    items: [
-      { href: "/people", label: "Employees" },
-      { href: "/maintenance", label: "Maintenance" },
-    ],
-  },
-  {
-    label: "Admin",
-    items: [
-      { href: "/documents", label: "Documents" },
-      { href: "/import", label: "Import data" },
-      { href: "/settings", label: "Settings" },
-    ],
-  },
-];
-
-export function Sidebar({ orgName }: { orgName: string }) {
+export function Sidebar({ orgName, modes = DEFAULT_MODES }: { orgName: string; modes?: Modes }) {
   const pathname = usePathname();
+  const nav = navFor(modes);
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";
     // Longest matching href wins so /purchasing/shortages doesn't light /purchasing.
-    const all = NAV.flatMap((g) => g.items.map((i) => i.href)).filter((h) => h !== "/" && pathname.startsWith(h));
+    const all = nav.flatMap((g) => g.items.map((i) => i.href)).filter((h) => h !== "/" && pathname.startsWith(h));
     const best = all.sort((a, b) => b.length - a.length)[0];
     return best === href;
   };
@@ -102,7 +26,7 @@ export function Sidebar({ orgName }: { orgName: string }) {
         </div>
       </div>
       <nav className="flex-1 overflow-y-auto px-2 pb-4 text-[13px]">
-        {NAV.map((g) => (
+        {nav.map((g) => (
           <div key={g.label} className="mb-1.5">
             {g.label ? <div className="px-2 pb-1 pt-3 text-[10.5px] font-medium uppercase tracking-[0.08em] text-side-muted">{g.label}</div> : null}
             {g.items.map((i) => (

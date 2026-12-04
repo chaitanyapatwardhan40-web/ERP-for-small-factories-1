@@ -5,6 +5,7 @@ import {
   bankTransactions,
   budgets,
   customerPayments,
+  dailySales,
   invoices,
   journalEntries,
   journalLines,
@@ -234,15 +235,27 @@ export async function cashFlow(db: DbOrTx, orgId: string, from: string, to: stri
   return { netIncome, arChange, inventoryChange, apChange, operating, investing, financing, cashChange: cash, unexplained: round4(cash - (operating + investing + financing)) };
 }
 
-/** Taxable sales and tax collected per month, from issued invoices. */
+/** Taxable sales and tax collected per month, from issued invoices and from days of counter sales. */
 export async function salesTaxReport(db: DbOrTx, orgId: string, from: string, to: string) {
-  const rows = await db
-    .select({ month: sql<string>`substr(${invoices.issueDate}::text, 1, 7)`, taxable: sql<number>`sum(case when ${invoices.tax} > 0 then ${invoices.subtotal} - ${invoices.freight} else 0 end)`.mapWith(Number), exempt: sql<number>`sum(case when ${invoices.tax} > 0 then 0 else ${invoices.subtotal} - ${invoices.freight} end)`.mapWith(Number), tax: sql<number>`sum(${invoices.tax})`.mapWith(Number) })
-    .from(invoices)
-    .where(and(eq(invoices.orgId, orgId), eq(invoices.kind, "invoice"), sql`${invoices.status} <> 'void'`, gte(invoices.issueDate, from), lte(invoices.issueDate, to)))
-    .groupBy(sql`substr(${invoices.issueDate}::text, 1, 7)`)
-    .orderBy(sql`substr(${invoices.issueDate}::text, 1, 7)`);
-  return rows.map((r) => ({ ...r, taxable: round4(r.taxable), exempt: round4(r.exempt), tax: round4(r.tax) }));
+  const month = (col: unknown) => sql<string>`substr(${col}::text, 1, 7)`;
+  const [billed, counter] = await Promise.all([
+    db
+      .select({ month: month(invoices.issueDate), taxable: sql<number>`sum(case when ${invoices.tax} > 0 then ${invoices.subtotal} - ${invoices.freight} else 0 end)`.mapWith(Number), exempt: sql<number>`sum(case when ${invoices.tax} > 0 then 0 else ${invoices.subtotal} - ${invoices.freight} end)`.mapWith(Number), tax: sql<number>`sum(${invoices.tax})`.mapWith(Number) })
+      .from(invoices)
+      .where(and(eq(invoices.orgId, orgId), eq(invoices.kind, "invoice"), sql`${invoices.status} <> 'void'`, gte(invoices.issueDate, from), lte(invoices.issueDate, to)))
+      .groupBy(month(invoices.issueDate)),
+    db
+      .select({ month: month(dailySales.saleDate), taxable: sql<number>`sum(case when ${dailySales.tax} > 0 then ${dailySales.subtotal} else 0 end)`.mapWith(Number), exempt: sql<number>`sum(case when ${dailySales.tax} > 0 then 0 else ${dailySales.subtotal} end)`.mapWith(Number), tax: sql<number>`sum(${dailySales.tax})`.mapWith(Number) })
+      .from(dailySales)
+      .where(and(eq(dailySales.orgId, orgId), eq(dailySales.status, "posted"), gte(dailySales.saleDate, from), lte(dailySales.saleDate, to)))
+      .groupBy(month(dailySales.saleDate)),
+  ]);
+  const by = new Map<string, { month: string; taxable: number; exempt: number; tax: number }>();
+  for (const r of [...billed, ...counter]) {
+    const m = by.get(r.month) ?? { month: r.month, taxable: 0, exempt: 0, tax: 0 };
+    by.set(r.month, { month: r.month, taxable: round4(m.taxable + r.taxable), exempt: round4(m.exempt + r.exempt), tax: round4(m.tax + r.tax) });
+  }
+  return [...by.values()].sort((a, b) => a.month.localeCompare(b.month));
 }
 
 /** Payments to 1099 vendors in a calendar year. */

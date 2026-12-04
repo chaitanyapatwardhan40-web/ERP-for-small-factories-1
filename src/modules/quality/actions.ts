@@ -63,7 +63,7 @@ export async function recordInspectionAction(_prev: ActionState, formData: FormD
         source: head.stage === "incoming" ? "incoming" : head.stage === "final" ? "final" : "in_process",
         itemId: head.itemId || null,
         qty: head.qtyRejected ?? 1,
-        description: `Failed ${head.stage} inspection: ${measurements.filter((m) => !m.pass).map((m) => m.name).join(", ") || "rejected"}${head.notes ? ` — ${head.notes}` : ""}`,
+        description: `Failed ${head.stage} inspection: ${measurements.filter((m) => !m.pass).map((m) => m.name).join(", ") || "rejected"}${head.notes ? `. ${head.notes}` : ""}`,
         openedBy: ctx.userId,
       });
     }

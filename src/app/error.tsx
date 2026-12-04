@@ -2,9 +2,17 @@
 
 import { useEffect } from "react";
 
+/** A tab still running an old build cannot load the next screen's files after an update. */
+const STALE = /ChunkLoadError|Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed/i;
+
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error(error);
+    if (STALE.test(`${error.name} ${error.message}`) && !window.location.search.includes("reloaded=1")) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("reloaded", "1");
+      window.location.replace(url.toString());
+    }
   }, [error]);
   return (
     <div className="flex min-h-screen items-center justify-center bg-paper px-4">

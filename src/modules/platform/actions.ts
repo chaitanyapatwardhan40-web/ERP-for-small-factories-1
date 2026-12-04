@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { memberships, orgs, users } from "@/lib/db/schema";
@@ -11,17 +11,21 @@ import { requireOrg, assertCan } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
 import { formObject, optNum, optStr, pickAddress, reqStr, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
+import { BUSINESS_TYPES, businessTypeOf, type BusinessType } from "@/lib/modes";
+import { DEMO_LOGIN, showsDemoLogin } from "@/lib/env";
+
+const BUSINESS_TYPE_IDS = BUSINESS_TYPES.map((t) => t.id) as [BusinessType, ...BusinessType[]];
 import { addMember, createOrg, orgsForUser, registerUser } from "./service";
 import { revalidatePath } from "next/cache";
 
 export async function registerAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const input = z
-      .object({ name: reqStr, email: z.string().email(), password: z.string().min(8), shopName: reqStr })
+      .object({ name: reqStr, email: z.string().email(), password: z.string().min(8), shopName: reqStr, businessType: z.enum(BUSINESS_TYPE_IDS).optional() })
       .parse(formObject(formData));
     const db = await getDb();
     const user = await registerUser(db, input);
-    const org = await createOrg(db, { name: input.shopName, ownerUserId: user.id });
+    const org = await createOrg(db, { name: input.shopName, ownerUserId: user.id, businessType: input.businessType });
     await createSession(user.id, org.id);
     redirect("/");
   });
@@ -41,6 +45,29 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
   });
 }
 
+/**
+ * Demo only: open one of the sample companies as its owner. The demo
+ * account's password is printed on the sign-in page anyway; this saves typing
+ * it and lands in the company that was picked.
+ */
+export async function demoEnterAction(formData: FormData) {
+  if (!showsDemoLogin()) redirect("/login");
+  const type = String(formData.get("type") ?? "");
+  const db = await getDb();
+  const [user] = await db.select().from(users).where(eq(users.email, DEMO_LOGIN.email));
+  if (!user) redirect("/login");
+  const mine = await db
+    .select({ id: orgs.id, settings: orgs.settings })
+    .from(memberships)
+    .innerJoin(orgs, eq(orgs.id, memberships.orgId))
+    .where(eq(memberships.userId, user.id))
+    .orderBy(asc(orgs.createdAt));
+  const samples = mine.filter((o) => o.settings.demoBuiltOn);
+  const target = samples.find((o) => businessTypeOf(o.settings) === type) ?? samples[0] ?? mine[0];
+  await createSession(user.id, target?.id ?? null);
+  redirect(target ? "/" : "/onboarding");
+}
+
 export async function logoutAction() {
   await destroySession();
   redirect("/login");
@@ -50,9 +77,9 @@ export async function createOrgAction(_prev: ActionState, formData: FormData): P
   return withFormErrors(async () => {
     const session = await getSession();
     if (!session) redirect("/login");
-    const input = z.object({ shopName: reqStr, overheadPct: optNum, taxRatePct: optNum }).parse(formObject(formData));
+    const input = z.object({ shopName: reqStr, overheadPct: optNum, taxRatePct: optNum, businessType: z.enum(BUSINESS_TYPE_IDS).optional() }).parse(formObject(formData));
     const db = await getDb();
-    const org = await createOrg(db, { name: input.shopName, ownerUserId: session.user.id, overheadPct: input.overheadPct, taxRatePct: input.taxRatePct });
+    const org = await createOrg(db, { name: input.shopName, ownerUserId: session.user.id, overheadPct: input.overheadPct, taxRatePct: input.taxRatePct, businessType: input.businessType });
     await switchSessionOrg(org.id);
     redirect("/");
   });
@@ -198,5 +225,32 @@ export async function inviteMemberAction(_prev: ActionState, formData: FormData)
     await audit(db, { orgId: ctx.orgId, userId: ctx.userId, action: "member.invite", entityType: "membership", entityId: ctx.orgId, data: { email: input.email, role: input.role } });
     revalidatePath("/settings");
     return { ok: existing ? `${input.email} added as ${input.role}.` : `Account created for ${input.email}; share the temporary password with them.` };
+  });
+}
+
+/** Which parts of the system the company uses. Turning a mode off hides screens; it never deletes data. */
+export async function updateModesAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return withFormErrors(async () => {
+    const ctx = await requireOrg();
+    assertCan(ctx, "settings.edit");
+    const raw = formObject(formData);
+    const businessType = z.enum(BUSINESS_TYPE_IDS).optional().parse(raw.businessType);
+    const modes = {
+      make: raw.make === "on",
+      stock: raw.stock === "on",
+      serve: raw.serve === "on",
+      retail: raw.retail === "on",
+      sellOnline: raw.sellOnline === "on",
+    };
+    if (!Object.values(modes).some(Boolean)) throw new Error("Keep at least one part of the system on.");
+    const db = await getDb();
+    const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
+    await db
+      .update(orgs)
+      .set({ settings: { ...org.settings, modes, businessType: (businessType ?? org.settings.businessType ?? "other") as typeof org.settings.businessType }, updatedAt: new Date() })
+      .where(eq(orgs.id, ctx.orgId));
+    await audit(db, { ...ctx, action: "org.modes", entityType: "org", entityId: ctx.orgId, data: { ...modes, businessType } });
+    revalidatePath("/", "layout");
+    return { ok: "Saved. The menu follows what you turned on." };
   });
 }

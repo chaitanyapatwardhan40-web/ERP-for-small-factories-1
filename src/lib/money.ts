@@ -3,7 +3,8 @@ export const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10_000) /
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export function fmtMoney(n: number | null | undefined, currency = "USD") {
-  const v = Number(n ?? 0);
+  // "|| 0" also turns a negative zero into zero, so a balance never prints as -$0.00.
+  const v = Number(n ?? 0) || 0;
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(v);
 }
 

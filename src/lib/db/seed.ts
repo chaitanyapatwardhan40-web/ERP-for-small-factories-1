@@ -1,7 +1,8 @@
 /**
  * The golden dataset: one kitting shop, three programs, about 120 sales
- * orders in every state, with the books posted from every event. Used by
- * demos, previews and tests. Run with `npm run db:seed`; `npm run demo:snapshot`
+ * orders in every state, with the books posted from every event, followed by
+ * a wholesaler, a service firm and a café (seed-more.ts). Used by demos,
+ * previews and tests. Run with `npm run db:seed`; `npm run demo:snapshot`
  * packs the result into data/demo.tar.gz for demo mode.
  *
  * Everything goes through the same services the app uses, so the ledger,
@@ -11,7 +12,7 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb, type DbOrTx } from "./index";
 import {
   assets,
@@ -42,6 +43,7 @@ import { completeWorkOrder, createWorkOrdersForOrder, issueAllMaterials, recordL
 import { createInvoiceFromShipment, recordCustomerPayment, shipOrderInFull } from "@/modules/shipping/service";
 import { refreshStandardCost } from "@/modules/items/service";
 import { addDays, today } from "@/lib/money";
+import { seedCafe, seedServices, seedWholesaler } from "./seed-more";
 
 // Deterministic pseudo-random so the demo looks the same every time.
 let seed = 42;
@@ -63,7 +65,7 @@ export async function seedDemo(target?: DbOrTx) {
   const owner = await registerUser(db, { email: "owner@kitwise.demo", name: "Maria Castellano", password: "kitwise-demo" });
   const office = await registerUser(db, { email: "office@kitwise.demo", name: "Dan Whitfield", password: "kitwise-demo" });
   const floor = await registerUser(db, { email: "floor@kitwise.demo", name: "Pat Nguyen", password: "kitwise-demo" });
-  const org = await createOrg(db, { name: "Northline Kitting & Assembly", ownerUserId: owner.id, overheadPct: 25, taxRatePct: 0 });
+  const org = await createOrg(db, { name: "Northline Kitting & Assembly", ownerUserId: owner.id, overheadPct: 25, taxRatePct: 0, businessType: "manufacturer" });
   const { memberships } = await import("./schema");
   await db.insert(memberships).values([
     { orgId: org.id, userId: office.id, role: "office" },
@@ -342,7 +344,10 @@ export async function seedDemo(target?: DbOrTx) {
       const sh = await shipOrderInFull(db, actor, order.id, main.id, { carrier: pick(["UPS", "FedEx", "Customer pickup"]), tracking: `1Z${between(100000, 999999)}`, shippedAt: new Date(`${shipDate}T15:00:00`) });
       const inv = await createInvoiceFromShipment(db, actor, { shipmentId: sh.id, issueDate: shipDate, taxRatePct: 0 });
       if (stage === "paid") {
-        await recordCustomerPayment(db, actor, { invoiceId: inv.id, amount: Number(inv.total), paidAt: addDays(shipDate, between(20, 45)), method: pick(["ach", "check"]), reference: `CHK ${between(1000, 9999)}` });
+        // Never dated after today: a payment cannot have arrived yet.
+        const due = addDays(shipDate, between(20, 45));
+        const paidAt = due < today() ? due : addDays(today(), -1);
+        await recordCustomerPayment(db, actor, { invoiceId: inv.id, amount: Number(inv.total), paidAt, method: pick(["ach", "check"]), reference: `CHK ${between(1000, 9999)}` });
         stats.paid++;
       } else stats.shipped++;
     }
@@ -420,6 +425,14 @@ export async function seedDemo(target?: DbOrTx) {
     .where(eq(orgsT.id, org.id));
 
   console.log(`Seeded ${n} program orders:`, stats);
+
+  // Three more companies, so the demo can be opened as other kinds of business.
+  const people = { owner, office, floor };
+  await seedWholesaler(db, people);
+  await seedServices(db, people);
+  await seedCafe(db, people);
+  // The day this data was generated, so demo mode can roll it forward when it loads (demo-clock.ts).
+  await db.execute(sql`update orgs set settings = jsonb_set(settings, '{demoBuiltOn}', to_jsonb(${today()}::text))`);
   console.log("Sign in: owner@kitwise.demo / kitwise-demo (also office@ and floor@ with the same password)");
 }
 

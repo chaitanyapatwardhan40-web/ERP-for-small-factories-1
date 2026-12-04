@@ -47,6 +47,11 @@ export type OrgSettings = {
   documents?: { quoteTerms?: string; poTerms?: string; invoiceTerms?: string; invoiceFooter?: string };
   /** Per-document number prefixes, e.g. { order: "SO", invoice: "INV" }. */
   numbering?: Record<string, string>;
+  /** Which parts of the system this company uses; see src/lib/modes.ts. */
+  modes?: { make?: boolean; stock?: boolean; serve?: boolean; retail?: boolean; sellOnline?: boolean };
+  businessType?: "manufacturer" | "wholesaler" | "services" | "cafe" | "online" | "other";
+  /** Sample companies only: the day their data was generated; see src/lib/db/demo-clock.ts. */
+  demoBuiltOn?: string;
 };
 
 export const users = pgTable("users", {
