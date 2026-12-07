@@ -55,8 +55,24 @@ for the same item with their dates.
 ## Demo clock (`src/lib/db/demo-clock.ts`)
 The seed stamps `settings.demoBuiltOn` on the sample companies. In demo mode, after the image is
 restored, `rollForward` adds the number of days since that stamp to every `date` and `timestamp`
-column of every table except `periods`, then moves the stamp. Because the dates move, sample data
-must not write a date or a month name into text (memos, descriptions, notes).
+column of every table except `periods`, then moves the stamp. Whole days keep the time of day, so
+`created_at` and `updated_at` are then pulled back together by however far the newest one is
+ahead of the clock: nothing is dated in the future and new work sorts above the sample's. Given a
+list of companies, it moves only their rows (a shared database where other companies hold real
+dates). Because the dates move, sample data must not write a date or a month name into text
+(memos, descriptions, notes).
+
+## Sample companies on a shared database (`src/lib/db/sample-image.ts`)
+With `KITWISE_SEED=demo` and a real database, an empty database gets the image's rows in bulk
+(`putBackSamples`, every table but sessions, parents first, about a hundred statements). Every
+instance asks at most every ten minutes (`keepSamplesFresh`, from `getDb`, and the morning cron):
+once a day after `PUT_BACK_HOUR` (07:00 server time), or straight away if a day was missed, the
+samples are put back as built, under the seed's advisory lock; otherwise, when the date has
+changed, their rows move forward in place. Putting back replaces every company a demo account
+belongs to: the samples by the image (their rows emptied children first, the company row kept so
+sessions stay valid), practice copies and extra companies removed, shared companies only lose the
+demo accounts. Demo people are matched by email, so a rebuilt image with new ids keeps them.
+`settings.demoResetOn` records the last put-back.
 
 ## Items, BOMs, routings (`src/modules/items`)
 BOM revisions (draft/active/obsolete); new revision copies lines and obsoletes the old one. Routing

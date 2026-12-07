@@ -208,6 +208,7 @@ export async function changePasswordAction(_prev: ActionState, formData: FormDat
     const db = await getDb();
     const { hashPassword } = await import("@/lib/auth/password");
     const [u] = await db.select().from(users).where(eq(users.id, ctx.userId));
+    if (u && showsDemoLogin() && u.email.endsWith("@kitwise.demo")) return { error: "The demo accounts keep their password, so everyone trying the demo can sign in." };
     if (!u || !(await verifyPassword(input.current, u.passwordHash))) return { error: "Current password is wrong" };
     await db.update(users).set({ passwordHash: await hashPassword(input.next), updatedAt: new Date() }).where(eq(users.id, u.id));
     await audit(db, { orgId: ctx.orgId, userId: ctx.userId, action: "user.password", entityType: "user", entityId: u.id });

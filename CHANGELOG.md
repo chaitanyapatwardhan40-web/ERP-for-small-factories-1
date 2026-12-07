@@ -1,5 +1,14 @@
 # What changed
 
+## 2026-12-06 · The demo on a shared database
+
+- A demo on Vercel with no database runs several copies of the app, each with its own sample data, so a record made on one could be missing on the next page ("Record not found" after creating a work order). The banner now says so. Connect a database and set `KITWISE_SEED=demo` to run whole workflows.
+- On a shared database the sample companies are copied from the demo image in a few seconds instead of being seeded row by row, which took minutes over the network. Their dates move forward with the calendar, and they are put back as built every night after 07:00 UTC; companies people sign up for are left alone. The banner and the walkthrough say the company is shared and when it resets, and the demo accounts' password cannot be changed.
+- Migrations run over the direct connection when the host gives one (`DATABASE_URL_UNPOOLED`), so their lock holds behind a connection pooler.
+- Sample records are no longer dated a few hours ahead of the clock after the dates move, so something made in the demo sorts above the sample's in the activity log and newest-first lists.
+- Someone whose company has gone (a removed practice copy) carries on in their first company instead of being asked to create one.
+- Uploads on Vercel without Blob storage go to the server's temporary folder instead of failing.
+
 ## 2026-12-05 · Did we make money: margins, saved views, email, card payments, the Monday digest
 
 - Did we make money: every sales order, work order and project shows its price against the estimated cost and the actual cost by material, labour, outside work and overhead, the margin, and one line saying where the difference came from ("labour $120 over: 14.5 h against 12 planned"). Reports gained Margin by order. Ask the assistant: what did we make on SO-00057.

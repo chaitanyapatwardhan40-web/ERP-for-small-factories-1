@@ -10,6 +10,17 @@ export function databaseUrl(): string | undefined {
 }
 
 /**
+ * The same database without the connection pooler, for migrations: their lock
+ * belongs to one connection, which a pooler does not keep. The Neon and
+ * Supabase integrations set it next to the pooled one; without it the pooled
+ * string is used.
+ */
+export function directDatabaseUrl(): string | undefined {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+  return process.env.POSTGRES_URL_NON_POOLING || databaseUrl();
+}
+
+/**
  * Demo mode runs the app on an in-memory database loaded from a bundled
  * snapshot of the sample company, so it can be deployed with no database at
  * all. It is on when KITWISE_DEMO=1, or automatically on Vercel when no
@@ -31,6 +42,15 @@ export function isDemo(): boolean {
 /** KITWISE_SEED=demo loads the sample company into an empty database on first start. */
 export function seedsSampleCompany(): boolean {
   return process.env.KITWISE_SEED === "demo";
+}
+
+/**
+ * A real database holding the sample companies for everyone trying the demo
+ * (KITWISE_SEED=demo with DATABASE_URL). They are put back as built every
+ * night, so the demo accounts keep their password and changes last a day.
+ */
+export function sharedSamples(): boolean {
+  return !!databaseUrl() && seedsSampleCompany();
 }
 
 /** Whether the login page should offer the sample company's accounts. */

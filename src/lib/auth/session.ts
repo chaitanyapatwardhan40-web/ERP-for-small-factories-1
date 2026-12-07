@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { and, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { isDemo } from "@/lib/env";
 import { memberships, orgs, sessions, users, type Role } from "@/lib/db/schema";
@@ -141,6 +141,21 @@ export async function getSession(): Promise<Session | null> {
       .from(memberships)
       .innerJoin(orgs, eq(orgs.id, memberships.orgId))
       .where(and(eq(memberships.userId, row.userId), eq(memberships.orgId, row.orgId)))
+      .limit(1);
+    if (m) {
+      org = { id: m.id, name: m.name, slug: m.slug };
+      role = m.role;
+    }
+  }
+  if (!org) {
+    // The company this session was in is gone (a removed practice copy, a
+    // sample company put back from a newer image): carry on in their first one.
+    const [m] = await db
+      .select({ role: memberships.role, id: orgs.id, name: orgs.name, slug: orgs.slug })
+      .from(memberships)
+      .innerJoin(orgs, eq(orgs.id, memberships.orgId))
+      .where(eq(memberships.userId, row.userId))
+      .orderBy(asc(orgs.createdAt))
       .limit(1);
     if (m) {
       org = { id: m.id, name: m.name, slug: m.slug };

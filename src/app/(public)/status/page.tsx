@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { isDemo } from "@/lib/env";
+import { isDemo, sharedSamples } from "@/lib/env";
 
 export const metadata = { title: "Status" };
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ export default async function StatusPage() {
   const rows: [string, React.ReactNode][] = [
     ["Application", <span key="a" className={db.ok ? "text-good" : "text-bad"}>{db.ok ? "Operational" : "Degraded"}</span>],
     ["Database", <span key="d" className={db.ok ? "text-good" : "text-bad"}>{db.ok ? `Reachable · ${db.ms} ms` : `Unreachable · ${db.error}`}</span>],
-    ["Mode", isDemo() ? "Demo workspace (sample company, resets)" : "Production"],
+    ["Mode", isDemo() ? "Demo workspace (sample company, resets)" : sharedSamples() ? "Demo on a shared database (sample companies put back every night)" : "Production"],
     ["Version", `${version}${sha ? ` · ${sha}` : ""}`],
     ["Checked", new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC"],
   ];

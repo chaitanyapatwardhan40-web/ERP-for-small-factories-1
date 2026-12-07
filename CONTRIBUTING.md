@@ -12,8 +12,8 @@ domain code and the relevant `docs/specs/*.md` before changing a module.
 - Drizzle ORM. PGlite (embedded Postgres) when no database URL is set (development, tests, demo
   mode); postgres-js against any Postgres in production. Migrations in `drizzle/` are generated
   with `npm run db:generate` and applied on start-up under an advisory lock (`src/lib/db/index.ts`),
-  or by hand with `npm run db:migrate`. `KITWISE_SEED=demo` loads the sample company into an
-  empty database.
+  or by hand with `npm run db:migrate`. `KITWISE_SEED=demo` copies the sample companies from the
+  demo image into an empty database and keeps them fresh (`src/lib/db/sample-image.ts`).
 - Vitest for domain tests; each test file gets its own in-memory database.
 
 ## Layout

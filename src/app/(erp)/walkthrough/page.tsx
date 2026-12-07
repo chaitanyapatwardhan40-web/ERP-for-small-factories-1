@@ -6,6 +6,7 @@ import { orgProfile } from "@/modules/platform/service";
 import { hiddenByModes } from "@/lib/nav";
 import { PATHS, pathFor } from "@/content/walkthrough";
 import { guideFor } from "@/content/business";
+import { sharedSamples } from "@/lib/env";
 
 export const metadata = { title: "Walkthrough" };
 
@@ -38,8 +39,10 @@ export default async function WalkthroughPage({ searchParams }: { searchParams: 
       <p className="mb-5 max-w-3xl text-sm text-ink-2">
         {onSample ? (
           <>
-            This workspace is the sample company {path.sample}, so the customers, prices and suppliers below already exist. About {path.minutes} minutes. Everything you do here is kept for a while and then reset,
-            so nothing can go wrong.
+            This workspace is the sample company {path.sample}, so the customers, prices and suppliers below already exist. About {path.minutes} minutes.{" "}
+            {sharedSamples()
+              ? "Everyone trying the demo uses this company, so a step may already be done today; it all goes back to how it started every night, so nothing can go wrong."
+              : "Everything you do here is kept for a while and then reset, so nothing can go wrong."}
           </>
         ) : other ? (
           <>

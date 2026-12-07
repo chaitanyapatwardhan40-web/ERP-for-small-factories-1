@@ -67,19 +67,26 @@ or by importing the GitHub repository at vercel.com with the default settings. B
 **Without a database (quick look).** On Vercel with no database configured the app runs in demo
 mode: each server instance restores an in-memory copy of the sample companies from
 `data/demo.tar.gz`. Sign-in is a signed cookie, so it works on every instance, but instances do
-not share memory: a record created on one may not show on the next page, and everything resets
-on cold starts. Good for walking through the screens, not for trying a workflow end to end.
-`KITWISE_DEMO=1` forces this mode anywhere; `KITWISE_DEMO=0` turns it off.
+not share memory: a record created on one may be missing on the next page ("Record not found"),
+and everything resets on cold starts. Good for walking through the screens, not for trying a
+workflow end to end; the banner says so. `KITWISE_DEMO=1` forces this mode anywhere;
+`KITWISE_DEMO=0` turns it off.
 
-**With a free database (persistent, shared).** In the Vercel project open *Storage → Create
-Database*, pick Neon or Supabase (free plans), connect it to the project (this sets `DATABASE_URL`
-or `POSTGRES_URL`), add the environment variable `KITWISE_SEED=demo`, and redeploy. On first
-start the app applies the migrations and loads the sample companies (about half a minute), after which
-every change persists and every visitor sees the same data. Remove `KITWISE_SEED` once you no
-longer want the sample companies created in an empty database.
+**With a free database (the demo to share).** In the Vercel project open *Storage → Create
+Database*, pick Neon (free plan, region Washington D.C. to sit next to the app), connect it to
+the project for all environments (this sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED`), add the
+environment variable `KITWISE_SEED=demo`, and redeploy. On first start the app applies the
+migrations over the direct connection and copies the sample companies from `data/demo.tar.gz`
+into the empty database in bulk (a few seconds). From then on every visitor sees the same data
+and every workflow runs end to end. The sample companies are shared by everyone trying the demo:
+their dates move forward when the day changes, and they are put back as built once a day after
+07:00 UTC (2 a.m. in New York), on the first request or the morning cron, whichever comes first.
+Anything the demo accounts made goes with them; companies people sign up for themselves stay. The
+demo accounts' password cannot be changed. Remove `KITWISE_SEED` once the database is for real
+data. Uploaded files need Vercel Blob (`BLOB_READ_WRITE_TOKEN`) to outlast a server instance.
 
-`npm run demo:snapshot` rebuilds the demo-mode snapshot from the seed. The snapshot records the
-day it was built, and demo mode moves every date forward to today when it loads it
+`npm run demo:snapshot` rebuilds `data/demo.tar.gz` from the seed. The image records the day it
+was built, and every date in it is moved forward to today when it is loaded
 (`src/lib/db/demo-clock.ts`), so a deployment that sits for a month still shows yesterday's sales
 as yesterday's.
 

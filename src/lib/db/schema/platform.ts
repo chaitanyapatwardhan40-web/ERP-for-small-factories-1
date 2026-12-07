@@ -52,6 +52,8 @@ export type OrgSettings = {
   businessType?: "manufacturer" | "wholesaler" | "services" | "cafe" | "online" | "other";
   /** Sample companies only: the day their data was generated; see src/lib/db/demo-clock.ts. */
   demoBuiltOn?: string;
+  /** Sample companies on a shared database: the day they were last put back as built; see src/lib/db/sample-image.ts. */
+  demoResetOn?: string;
   /** Set on a practice workspace: the company it is a copy of. */
   practiceOf?: string;
   /** The setup checklist on Today: hidden once the owner closes it. */

@@ -145,6 +145,11 @@ describe("demo clock", () => {
     expect((await db.select({ d: sql<string>`min(${periods.startDate})` }).from(periods))[0].d).toBe(before.period);
     const [o] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, org.counter));
     expect(o.settings.demoBuiltOn).toBe(addDays(T, 4));
+    // Creation and edit times come back behind the clock, so new work sorts first.
+    const [ahead] = rows<{ n: number }>(await db.execute(sql`select count(*)::int n from sales_orders where created_at > now() or updated_at > now()`));
+    expect(ahead.n).toBe(0);
+    const [audit] = rows<{ n: number }>(await db.execute(sql`select count(*)::int n from audit_log where created_at > now()`));
+    expect(audit.n).toBe(0);
     // Already current: a second start on the same day changes nothing.
     expect(await rollForward(db, addDays(T, 4))).toBe(0);
     // The books still balance after the move.

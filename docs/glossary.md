@@ -80,4 +80,5 @@ The words the code uses, in the sense a shop uses them.
 - **Backorder**: a confirmed order line the shelf cannot fill yet. Stock is promised to the
   earliest promise date first.
 - **Sample company**: one of the four demo companies. **Demo clock**: the step that moves a
-  sample company's dates forward to today when demo mode loads it.
+  sample company's dates forward to today when demo mode loads it. **Put back**: on a shared demo
+  database, the daily step that restores the sample companies as built.

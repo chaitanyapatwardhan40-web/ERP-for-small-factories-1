@@ -4,8 +4,9 @@ import { sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT, PgTransaction } from "drizzle-orm/pg-core";
 import type { ExtractTablesWithRelations } from "drizzle-orm";
 import type { PGlite } from "@electric-sql/pglite";
-import { databaseUrl, isDemo, seedsSampleCompany } from "@/lib/env";
+import { databaseUrl, directDatabaseUrl, isDemo, seedsSampleCompany, sharedSamples } from "@/lib/env";
 import * as schema from "./schema";
+import { DEMO_SNAPSHOT, MIGRATIONS } from "./files";
 
 export type Schema = typeof schema;
 /** Either driver (PGlite in dev/test, postgres-js in production). */
@@ -14,14 +15,14 @@ export type Tx = PgTransaction<PgQueryResultHKT, Schema, ExtractTablesWithRelati
 /** Anything that can run queries: the database or an open transaction. */
 export type DbOrTx = Db | Tx;
 
-const MIGRATIONS = path.join(process.cwd(), "drizzle");
-/** Database image of the sample company, built by `npm run demo:snapshot`. */
-export const DEMO_SNAPSHOT = path.join(process.cwd(), "data", "demo.tar.gz");
+export { DEMO_SNAPSHOT };
 /** Advisory lock keys so several instances starting at once do not race. */
 const LOCK_MIGRATE = 727271;
 const LOCK_SEED = 727272;
+/** How often each instance asks whether the shared sample companies need moving forward or putting back. */
+const SAMPLES_CHECK_MS = 10 * 60_000;
 
-type Holder = { db?: Db; client?: PGlite; ready?: Promise<Db> };
+type Holder = { db?: Db; client?: PGlite; ready?: Promise<Db>; samplesCheckedAt?: number; freshening?: Promise<void> };
 const holder: Holder = ((globalThis as unknown as { __kitwiseDb?: Holder }).__kitwiseDb ??= {});
 
 async function createPostgres(url: string): Promise<Db> {
@@ -29,9 +30,10 @@ async function createPostgres(url: string): Promise<Db> {
   const postgres = (await import("postgres")).default;
 
   if (process.env.KITWISE_AUTO_MIGRATE !== "0") {
-    // Apply pending migrations under a lock, on a dedicated connection.
+    // Apply pending migrations under a lock, on a dedicated connection that
+    // bypasses the pooler: the lock lives as long as that one connection.
     const { migrate } = await import("drizzle-orm/postgres-js/migrator");
-    const one = postgres(url, { max: 1, prepare: false });
+    const one = postgres(directDatabaseUrl() ?? url, { max: 1, prepare: false });
     try {
       await one`select pg_advisory_lock(${LOCK_MIGRATE})`;
       await migrate(drizzle({ client: one, schema }), { migrationsFolder: MIGRATIONS });
@@ -45,14 +47,19 @@ async function createPostgres(url: string): Promise<Db> {
   const db = drizzle({ client, schema }) as unknown as Db;
 
   if (seedsSampleCompany()) {
-    // Load the sample company into an empty database, once, atomically.
-    await db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_SEED})`);
-      const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.orgs);
-      if (n > 0) return;
-      const { seedDemo } = await import("./seed");
-      await seedDemo(tx);
-    });
+    // Load the sample companies into an empty database, once, atomically:
+    // copied from the bundled image in bulk, or seeded when there is none.
+    const companies = async (q: DbOrTx) => (await q.select({ n: sql<number>`count(*)::int` }).from(schema.orgs))[0].n;
+    if ((await companies(db)) === 0) {
+      const { hasImage, readImage, putBackSamples } = await import("./sample-image");
+      const image = hasImage() ? await readImage() : null;
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_SEED})`);
+        if ((await companies(tx)) > 0) return;
+        if (image) await putBackSamples(tx, image);
+        else await (await import("./seed")).seedDemo(tx);
+      });
+    }
   }
   return db;
 }
@@ -66,21 +73,13 @@ async function createDb(): Promise<Db> {
   const { migrate } = await import("drizzle-orm/pglite/migrator");
 
   if (isDemo()) {
-    // In-memory database restored from the bundled snapshot. Nothing is
-    // written to disk, so this runs on read-only, serverless filesystems.
-    if (!fs.existsSync(DEMO_SNAPSHOT)) {
-      throw new Error(`Demo snapshot missing at ${DEMO_SNAPSHOT}. Run: npm run demo:snapshot`);
-    }
-    const image = new Blob([fs.readFileSync(DEMO_SNAPSHOT)], { type: "application/gzip" });
-    const client = new PGlite({ loadDataDir: image });
-    await client.waitReady;
+    // In-memory database restored from the bundled snapshot, its dates moved
+    // to today. Nothing is written to disk, so this runs on read-only,
+    // serverless filesystems.
+    const { openImage } = await import("./sample-image");
+    const { client, db } = await openImage();
     holder.client = client;
-    const db = drizzle({ client, schema });
-    await migrate(db, { migrationsFolder: MIGRATIONS });
-    // The image was built on some earlier day; bring its dates up to today.
-    const { rollForward } = await import("./demo-clock");
-    await rollForward(db as unknown as Db);
-    return db as unknown as Db;
+    return db;
   }
 
   // Embedded Postgres on disk. Data lives in ./.data/pglite; tests use memory.
@@ -102,8 +101,32 @@ async function createDb(): Promise<Db> {
 }
 
 /** The application database. Cached across hot reloads. */
-export function getDb(): Promise<Db> {
-  if (holder.db) return Promise.resolve(holder.db);
+export async function getDb(): Promise<Db> {
+  const db = holder.db ?? (await connect());
+  if (sharedSamples() && Date.now() - (holder.samplesCheckedAt ?? 0) > SAMPLES_CHECK_MS) await freshen(db);
+  return db;
+}
+
+/**
+ * On a shared demo database, move the sample companies to today and put them
+ * back each night. A failure is logged and tried again on a later request.
+ */
+async function freshen(db: Db) {
+  holder.samplesCheckedAt = Date.now();
+  holder.freshening ??= (async () => {
+    try {
+      const { keepSamplesFresh } = await import("./sample-image");
+      await keepSamplesFresh(db);
+    } catch (e) {
+      console.error("Could not bring the sample companies up to date:", e);
+    } finally {
+      holder.freshening = undefined;
+    }
+  })();
+  await holder.freshening;
+}
+
+function connect(): Promise<Db> {
   holder.ready ??= createDb().then(
     (db) => {
       holder.db = db;

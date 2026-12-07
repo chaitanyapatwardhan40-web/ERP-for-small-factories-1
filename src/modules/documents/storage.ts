@@ -8,12 +8,15 @@ import { isDemo } from "@/lib/env";
 /**
  * File storage with two backends: Vercel Blob when BLOB_READ_WRITE_TOKEN is
  * set (production), a local folder otherwise: ./.data/uploads in development,
- * the system temp folder in demo mode (read-only app directory on serverless).
- * The attachment row stores only a storage key; the API route resolves it.
+ * the system temp folder in demo mode and on Vercel without Blob (the app
+ * directory is read-only there, and such files last only as long as the
+ * server instance). The attachment row stores only a storage key; the API
+ * route resolves it.
  */
 export type Stored = { key: string; size: number };
 
-const LOCAL_ROOT = process.env.KITWISE_UPLOAD_DIR ?? (isDemo() ? path.join(os.tmpdir(), "kitwise-uploads") : path.join(process.cwd(), ".data", "uploads"));
+const LOCAL_ROOT =
+  process.env.KITWISE_UPLOAD_DIR ?? (isDemo() || process.env.VERCEL ? path.join(os.tmpdir(), "kitwise-uploads") : path.join(process.cwd(), ".data", "uploads"));
 
 export async function storeFile(orgId: string, filename: string, data: Buffer, mime: string): Promise<Stored> {
   const safe = filename.replace(/[^\w.\-]+/g, "_").slice(0, 120);

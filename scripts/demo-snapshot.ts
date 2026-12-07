@@ -8,6 +8,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
+// Build on the servers' clock (UTC), so the day the seed calls today matches
+// the database's own current_date wherever the image is made.
+process.env.TZ = "UTC";
+
 const OUT = path.join(process.cwd(), "data", "demo.tar.gz");
 const MAX_AGE_DAYS = 3;
 

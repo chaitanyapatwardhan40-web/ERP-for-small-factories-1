@@ -1,7 +1,7 @@
 import { Sidebar } from "@/components/layout/sidebar";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { isDemo } from "@/lib/env";
+import { isDemo, sharedSamples } from "@/lib/env";
 import { eq } from "drizzle-orm";
 import { orgs } from "@/lib/db/schema";
 import { modesOf } from "@/lib/modes";
@@ -23,6 +23,7 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
   const [orgRow] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, ctx.orgId));
   const modes = modesOf(orgRow?.settings);
   const practiceSource = orgRow?.settings.practiceOf ? await practiceOf(db, ctx.orgId) : null;
+  const sharedSample = sharedSamples() && !!orgRow?.settings.demoBuiltOn;
   return (
     <div className="flex min-h-screen">
       <div className="no-print sticky top-0 h-screen">
@@ -48,9 +49,13 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
               </form>
             ) : null}
           </div>
-        ) : demo ? (
+        ) : demo || sharedSample ? (
           <div className="no-print border-b border-warn/20 bg-warn-soft px-5 py-1.5 text-xs text-warn">
-            Demo workspace. Sample data; changes are kept for a while and then reset.
+            {sharedSample
+              ? "Sample company, shared with everyone trying the demo. It goes back to how it started every night."
+              : process.env.VERCEL
+                ? "Demo without a database: a record you just made may be missing on the next page. Connect a database to try whole workflows."
+                : "Demo workspace. Sample data; changes are kept for a while and then reset."}
           </div>
         ) : null}
         <header className="no-print flex h-11 items-center justify-between border-b border-line bg-white px-5">
