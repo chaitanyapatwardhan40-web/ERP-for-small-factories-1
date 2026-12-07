@@ -20,6 +20,9 @@ import { createWorkOrdersForOrderAction } from "@/modules/production/actions";
 import { shipInFullAction } from "@/modules/shipping/actions";
 import { formatAddress } from "@/lib/forms";
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today } from "@/lib/money";
+import { MarginCard } from "@/components/margin-card";
+import { SendDocumentCard } from "@/components/forms/send-document";
+import { orderMargin } from "@/modules/reports/margin";
 
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -52,6 +55,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     pickItems(db, ctx.orgId),
     openReceivables(db, ctx.orgId, customer.id),
   ]);
+  const margin = await orderMargin(db, ctx.orgId, o.id);
   const opStats = wos.length
     ? await db
         .select({
@@ -330,6 +334,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               </Card>
             </div>
           ) : null}
+          {o.status !== "draft" && o.status !== "cancelled" ? <MarginCard m={margin} lines={margin.lines} note="Estimated cost is the quote's cost build-up where the order came from one, else the item's standard cost. Actual cost is what the work orders for it cost, or the average cost at shipping." /> : null}
           {changes.length ? (
             <Card title="Change log">
               <ul className="space-y-1 text-sm">
@@ -436,6 +441,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               </ActionForm>
             </Card>
           ) : null}
+          {o.status !== "draft" && o.status !== "cancelled" ? <SendDocumentCard orgId={ctx.orgId} kind="order" id={o.id} returnTo={`/orders/${o.id}`} title="Email the acknowledgement" /> : null}
           <AttachmentsCard entityType="order" entityId={o.id} rows={docs} returnTo={`/orders/${o.id}`} plain={!modes.make} />
           {!["partially_shipped", "shipped", "invoiced", "closed"].includes(o.status) && !shs.length && !invs.length && !wos.length ? <DeleteCard action={deleteOrderAction} id={o.id} label={o.number} /> : null}
         </div>

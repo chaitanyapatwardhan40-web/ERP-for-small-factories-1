@@ -44,6 +44,8 @@ import { arAging, apAging, createInvoiceFromShipment, recordCustomerPayment, shi
 import { acceptQuote, addOrderLine, confirmOrder, deleteOrder, deleteQuote, setQuoteStatus } from "@/modules/sales/service";
 import { clockIn, createWorkOrder, deleteWorkOrder, releaseWorkOrder, scheduleBoard } from "@/modules/production/service";
 import { balanceOfSubtype } from "@/modules/books/service";
+import { orderMargin, projectMargin, workOrderMargin } from "@/modules/reports/margin";
+import { documentSummary, sendDocument, type DocKind } from "@/modules/messages/service";
 
 /**
  * The assistant understands a fixed set of commands with plain-language
@@ -258,6 +260,32 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
       if (/^(delete|remove|trash)\b/.test(lower)) {
         return { type: "confirm", title: `Delete ${target.label}`, summary: ["Removes the project for good", "Only projects with no time, expenses or invoices can go"], action: { command: "delete_doc", args: { kind: "project", id: target.id } } };
       }
+    }
+    // --- Did we make money on it?
+    if (/\b(margin|make money|did we make|what did we make|profit|profitable|cost us)\b/.test(lower) && ["order", "wo", "project"].includes(target.kind)) {
+      const m = target.kind === "order" ? await orderMargin(db, orgId, target.id) : target.kind === "wo" ? await workOrderMargin(db, orgId, target.id) : await projectMargin(db, orgId, target.id);
+      const pct = m.marginPct === null ? "" : ` (${m.marginPct.toFixed(1)}%)`;
+      return {
+        type: "answer",
+        title: `${target.label}: ${money(m.margin)} margin${pct}`,
+        lines: [`Price ${money(m.price)}, ${m.actual ? "cost" : "estimated cost"} ${money(m.cost)}${m.actual ? `, estimated ${money(m.estimate.total)}` : ""}`, m.explain],
+        href: target.href,
+      };
+    }
+    // --- Email the document to its customer or vendor.
+    if (/^(email|e-mail|mail|send)\b/.test(lower) && ["quote", "order", "po", "invoice"].includes(target.kind)) {
+      const kind = target.kind as DocKind;
+      const doc = await documentSummary(db, orgId, kind, target.id);
+      if (!doc) return help("Document not found.");
+      const typed = text.match(/\bto\s+([^\s@]+@[^\s@]+\.[^\s@]+)/i)?.[1];
+      const to = typed ?? doc.partyEmail;
+      if (!to) return help(`${doc.partyName} has no email on file. Say where: email ${target.label} to someone@example.com.`);
+      return {
+        type: "confirm",
+        title: `Email ${doc.title.toLowerCase()} ${doc.number} to ${to}`,
+        summary: [`${doc.lines.length} line${doc.lines.length === 1 ? "" : "s"}, ${money(doc.total)}, with a link to view or print`, kind === "quote" ? "A draft quote becomes sent" : kind === "po" ? "A draft purchase order becomes sent" : "Delivery and opens show on the document"],
+        action: { command: "send_document", args: { kind, id: target.id, to } },
+      };
     }
     if (/^(delete|remove|trash)\b/.test(lower) && ["po", "order", "quote", "wo"].includes(target.kind)) {
       const what = { po: "purchase order", order: "sales order", quote: "quote", wo: "work order" }[target.kind as "po" | "order" | "quote" | "wo"];
@@ -572,8 +600,9 @@ function suggestionsFor(m: Modes): { label: string; text: string }[] {
   if (m.make || m.stock || m.sellOnline) out.push({ label: "Late orders", text: "late orders" });
   if ((m.stock || m.sellOnline) && !m.make) out.push({ label: "On backorder", text: "what's on backorder" });
   if (m.make || m.stock || m.retail || m.sellOnline) out.push({ label: "What to buy", text: "what to buy" });
+  out.push({ label: "Did we make money", text: m.serve && !m.make && !m.stock ? "what did we make on PRJ-00001" : "what did we make on SO-00057" });
   out.push({ label: "Who owes us", text: "who owes us" }, { label: "Bills due", text: "bills due" }, { label: "Cash", text: "cash" }, { label: "How do I…", text: m.serve ? "how do I invoice a project" : m.retail ? "how do I enter a day" : "how do I receive a delivery" });
-  return out.slice(0, 9);
+  return out.slice(0, 10);
 }
 
 function help(message = "Try one of these.", modes?: Modes): AssistantResult {
@@ -645,6 +674,12 @@ export async function execute(db: DbOrTx, ctx: Ctx, command: string, args: Recor
   const s = (k: string) => String(args[k] ?? "");
   const n = (k: string) => Number(args[k] ?? 0);
   switch (command) {
+    case "send_document": {
+      need(s("kind") === "po" ? "purchasing.edit" : "sales.edit");
+      const r = await sendDocument(db, ctx, s("kind") as DocKind, s("id"), { to: s("to") });
+      const hrefs: Record<string, string> = { quote: "/quotes", order: "/orders", po: "/purchasing", invoice: "/invoices" };
+      return { message: r.sent ? `Sent to ${r.to}.` : `Kept for ${r.to}; email is not set up yet (add RESEND_API_KEY).`, href: `${hrefs[s("kind")] ?? ""}/${s("id")}` };
+    }
     case "receive_po": {
       need("inventory.edit");
       const { purchaseOrderLines } = await import("@/lib/db/schema");

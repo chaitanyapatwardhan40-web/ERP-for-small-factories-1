@@ -13,6 +13,9 @@ import { Input, Select } from "@/components/ui/fields";
 import { applyCreditAction, creditMemoAction, customerPaymentAction, voidInvoiceAction } from "@/modules/shipping/actions";
 import { unappliedPayments } from "@/modules/shipping/service";
 import { fmtDate, fmtMoney, fmtQty, today } from "@/lib/money";
+import { SendDocumentCard } from "@/components/forms/send-document";
+import { createPayLinkAction } from "@/modules/messages/actions";
+import { stripeConfigured } from "@/modules/payments/stripe";
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -186,6 +189,29 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               ]}
             />
           </Card>
+          {!isCredit && inv.status === "issued" && open > 0 ? (
+            <Card title="Pay by card">
+              {inv.payLinkUrl ? (
+                <>
+                  <p className="text-sm text-ink-2">The customer can pay {fmtMoney(open)} at this link; it is on the print and in the email, and the payment records itself.</p>
+                  <a href={inv.payLinkUrl} className="mt-2 block break-all text-sm text-brand hover:underline" target="_blank" rel="noreferrer">
+                    {inv.payLinkUrl}
+                  </a>
+                </>
+              ) : stripeConfigured() ? (
+                <ActionForm action={createPayLinkAction}>
+                  <input type="hidden" name="id" value={inv.id} />
+                  <p className="mb-2 text-sm text-ink-2">A link to pay {fmtMoney(open)} by card or bank, for the print and the email. The payment records itself when it arrives.</p>
+                  <SubmitButton variant="secondary" className="w-full">
+                    Add a pay link
+                  </SubmitButton>
+                </ActionForm>
+              ) : (
+                <p className="text-sm text-ink-3">Card payments are not set up. Add STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET and a pay link can go on every invoice.</p>
+              )}
+            </Card>
+          ) : null}
+          {!isCredit && (inv.status === "issued" || inv.status === "paid") ? <SendDocumentCard orgId={ctx.orgId} kind="invoice" id={inv.id} returnTo={`/invoices/${inv.id}`} title="Email the invoice" /> : null}
           {!isCredit && inv.status === "issued" && open > 0 ? (
             <Card title="Record a payment">
               <ActionForm action={customerPaymentAction} className="space-y-2">

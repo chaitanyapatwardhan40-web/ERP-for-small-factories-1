@@ -43,8 +43,23 @@ The words the code uses, in the sense a shop uses them.
 - **Gauge**: a measuring tool with a calibration interval.
 - **Lot**: a traceable batch (heat number, PO receipt, work order number).
 - **Reactivation radar**: customers with no order in N months and what they used to buy.
-- **Implementer**: the import wizard that reads a shop's spreadsheets, recognises what they are,
-  maps the columns (header heuristics, or a language model when an API key is set) and loads them idempotently.
+- **Implementer**: the import wizard that reads a business's spreadsheets and the exports of
+  QuickBooks, Xero and Sage 100, recognises what they are, maps the columns (named layouts, header
+  heuristics, or a language model when an API key is set), shows what will happen, and loads them idempotently.
+- **Opening Balance Equity**: the equity account open invoices, open bills and the trial balance
+  post against when a company switches from another system; it nets out once everything is in.
+- **Merge**: fold a duplicate customer, vendor or item into the one to keep: every reference moves,
+  the duplicate is removed, the audit log records it.
+- **Practice workspace**: a copy of a company, every table, that its people can change and reset,
+  for training and for trying things.
+- **Estimated / actual cost**: what a job was expected to cost (the quote's build-up, the standard
+  cost, the budgeted hours) against what it did cost (work order cost, average cost at shipping,
+  hours and expenses logged). **Margin** is price less cost; the **variance** is actual less estimate.
+- **View**: a list's filters saved under a name; pinned to Today, emailed on a schedule.
+- **Message**: an email that left the app, with the provider's word on it: sent, delivered, opened,
+  bounced. **Pay link**: a card-payment link on an invoice whose payment records itself.
+- **Digest**: the Monday email of what is late, cash, what went out, what was quoted, trends and
+  pinned views.
 - **Mode**: a part of the system a company has switched on: make, stock, serve, retail,
   sellOnline. The **business type** is the starter set chosen at sign-up. A mode hides screens; it
   never removes data.

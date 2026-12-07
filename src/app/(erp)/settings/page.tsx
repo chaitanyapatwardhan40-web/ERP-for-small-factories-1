@@ -9,7 +9,11 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input, Select, Textarea } from "@/components/ui/fields";
 import { AddressFields } from "@/components/forms/address-fields";
-import { changePasswordAction, changeRoleAction, inviteMemberAction, removeMemberAction, updateModesAction, updateSettingsAction } from "@/modules/platform/actions";
+import { changePasswordAction, changeRoleAction, createPracticeAction, deletePracticeAction, inviteMemberAction, removeMemberAction, resetPracticeAction, updateModesAction, updateSettingsAction } from "@/modules/platform/actions";
+import { practiceFor, practiceOf } from "@/modules/platform/clone";
+import { saveEmailSettingsAction, sendDigestNowAction } from "@/modules/messages/actions";
+import { emailConfigured } from "@/modules/messages/provider";
+import { stripeConfigured } from "@/modules/payments/stripe";
 import { businessTypeOf, modesOf } from "@/lib/modes";
 import { fmtDateTime } from "@/lib/money";
 
@@ -25,6 +29,7 @@ export default async function SettingsPage() {
   ]);
   const s = org.settings;
   const modes = modesOf(s);
+  const [practice, source] = await Promise.all([s.practiceOf ? Promise.resolve(null) : practiceFor(db, ctx.orgId), s.practiceOf ? practiceOf(db, ctx.orgId) : Promise.resolve(null)]);
   return (
     <>
       <PageHeader title="Settings" description={org.name} />
@@ -127,6 +132,7 @@ export default async function SettingsPage() {
           </Card>
         </div>
         <div className="space-y-4">
+          <div id="people" />
           <Card title="People with access">
             <ul className="mb-3 space-y-1.5 text-sm">
               {members.map(({ m, name, email }) => (
@@ -218,6 +224,88 @@ export default async function SettingsPage() {
               </ActionForm>
             </Card>
           </div>
+          <Card title="Email and the weekly digest">
+            <p className="text-sm text-ink-2">
+              Quotes, acknowledgements, purchase orders, invoices and statements go out from their pages; each one shows delivered, opened or bounced.{" "}
+              {emailConfigured() ? <span className="text-good">Email is set up.</span> : <span className="text-warn">Email is not set up: add RESEND_API_KEY (and RESEND_WEBHOOK_SECRET for delivery status). Messages are kept until then.</span>}
+            </p>
+            <ActionForm action={saveEmailSettingsAction} className="mt-3 space-y-2">
+              <Input name="fromName" defaultValue={s.email?.fromName ?? ""} placeholder={`From name (${org.name})`} />
+              <Input name="fromEmail" type="email" defaultValue={s.email?.fromEmail ?? ""} placeholder="From address (a domain verified with the provider)" />
+              <Input name="replyTo" type="email" defaultValue={s.email?.replyTo ?? ""} placeholder="Reply-to (optional)" />
+              <Input name="digestTo" type="email" defaultValue={s.digest?.to ?? ""} placeholder="Monday digest to (blank = off)" />
+              <SubmitButton variant="secondary" className="w-full">
+                Save
+              </SubmitButton>
+            </ActionForm>
+            <ActionForm action={sendDigestNowAction} className="mt-2">
+              <input type="hidden" name="to" value={s.digest?.to ?? ""} />
+              <SubmitButton variant="ghost" size="sm" className="w-full">
+                Send this week&apos;s digest now
+              </SubmitButton>
+            </ActionForm>
+            <p className="mt-2 text-xs text-ink-3">The digest: what is late, cash and receivables, what shipped or was billed, what was quoted, the trends, and the views pinned to Today. Views can also be emailed daily or on Mondays from their list.</p>
+          </Card>
+          <Card title="Card payments">
+            {stripeConfigured() ? (
+              <p className="text-sm text-ink-2">
+                <span className="text-good">Stripe is set up.</span> Add a pay link on any open invoice; it prints and emails with the invoice, and the payment records itself when the customer pays.
+              </p>
+            ) : (
+              <p className="text-sm text-ink-2">Let customers pay an invoice by card or bank from a link on it. Add STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET (webhook: /api/webhooks/stripe, event checkout.session.completed) and the link appears on every open invoice.</p>
+            )}
+          </Card>
+          <Card title="Practice workspace">
+            {source ? (
+              <>
+                <p className="text-sm text-ink-2">This is the practice copy of {source.name}. Reset it to start from a fresh copy of the real company.</p>
+                {ctx.role === "owner" ? (
+                  <form action={resetPracticeAction} className="mt-3">
+                    <input type="hidden" name="id" value={ctx.orgId} />
+                    <Button type="submit" variant="secondary" className="w-full">
+                      Reset to a fresh copy
+                    </Button>
+                  </form>
+                ) : null}
+              </>
+            ) : practice ? (
+              <>
+                <p className="text-sm text-ink-2">
+                  <span className="font-medium">{practice.name}</span> is a copy of this company for training people and trying things. Everyone with access here has the same access there. Switch to it at the top of the page.
+                </p>
+                <p className="mt-1 text-xs text-ink-3">Last reset {fmtDateTime(practice.updatedAt)}.</p>
+                {ctx.role === "owner" ? (
+                  <div className="mt-3 flex gap-2">
+                    <form action={resetPracticeAction} className="flex-1">
+                      <input type="hidden" name="id" value={practice.id} />
+                      <Button type="submit" variant="secondary" className="w-full">
+                        Reset to a fresh copy
+                      </Button>
+                    </form>
+                    <form action={deletePracticeAction}>
+                      <input type="hidden" name="id" value={practice.id} />
+                      <Button type="submit" variant="ghost">
+                        Remove
+                      </Button>
+                    </form>
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-ink-2">A copy of this company, with everything in it, for training people and trying changes. Nothing done there touches the real company, and you can reset it to a fresh copy any time.</p>
+                {ctx.role === "owner" ? (
+                  <form action={createPracticeAction} className="mt-3">
+                    <Button type="submit" variant="secondary" className="w-full">
+                      Make a practice copy
+                    </Button>
+                  </form>
+                ) : (
+                  <p className="mt-3 text-xs text-ink-3">An owner can make one from here.</p>
+                )}
+              </>
+            )}
+          </Card>
           <Card title="Your data">
             <p className="text-sm text-ink-2">Everything this company holds, as one zip: a CSV and a JSON file per table, plus the people with access. Credentials are never included. Every download is logged.</p>
             <ul className="mt-2 space-y-1 text-xs text-ink-3">

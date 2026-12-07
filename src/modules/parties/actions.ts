@@ -9,8 +9,25 @@ import { activities, contacts, customers, vendors } from "@/lib/db/schema";
 import { requireOrg, assertCan } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
 import { nextNumber } from "@/lib/numbering";
-import { bool, formObject, optNum, optStr, pickAddress, reqStr, withFormErrors } from "@/lib/forms";
+import { bool, formObject, optNum, optStr, pickAddress, reqStr, typed, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
+import { findSimilarParties, mergeRecords, type RecordKind } from "./dedupe";
+
+/** The duplicate warning for a new customer or vendor, unless the form was sent with force=1. */
+async function duplicateWarning(db: Awaited<ReturnType<typeof getDb>>, orgId: string, kind: "customer" | "vendor", raw: Record<string, unknown>, addrPrefix: string): Promise<ActionState> {
+  if (raw.force === "1") return undefined;
+  const probe = { name: raw.name as string, email: raw.email as string | undefined, phone: raw.phone as string | undefined, line1: raw[`${addrPrefix}Line1`] as string | undefined, postalCode: raw[`${addrPrefix}PostalCode`] as string | undefined };
+  const matches = await findSimilarParties(db, orgId, kind, probe);
+  if (!matches.length) return undefined;
+  return {
+    warn: {
+      text: `This looks like a ${kind} you already have:`,
+      matches: matches.map((m) => ({ href: `/${kind}s/${m.id}`, label: `${m.code} ${m.name}`, detail: m.reason })),
+      proceed: `Create ${raw.name} anyway`,
+      values: typed(raw),
+    },
+  };
+}
 
 const customerSchema = z.object({
   id: optStr,
@@ -39,6 +56,10 @@ export async function saveCustomerAction(_prev: ActionState, formData: FormData)
     const raw = formObject(formData);
     const input = customerSchema.parse(raw);
     const db = await getDb();
+    if (!input.id) {
+      const warn = await duplicateWarning(db, ctx.orgId, "customer", raw, "bill");
+      if (warn) return warn;
+    }
     const values = {
       name: input.name,
       email: input.email ?? null,
@@ -98,6 +119,10 @@ export async function saveVendorAction(_prev: ActionState, formData: FormData): 
     const raw = formObject(formData);
     const input = vendorSchema.parse(raw);
     const db = await getDb();
+    if (!input.id) {
+      const warn = await duplicateWarning(db, ctx.orgId, "vendor", raw, "addr");
+      if (warn) return warn;
+    }
     const values = {
       name: input.name,
       email: input.email ?? null,
@@ -231,4 +256,20 @@ export async function completeActivityAction(formData: FormData) {
   const db = await getDb();
   await db.update(activities).set({ done: true, updatedAt: new Date() }).where(and(eq(activities.id, id), eq(activities.orgId, ctx.orgId)));
   revalidatePath(returnTo);
+}
+
+/** Merge one customer, vendor or item into another; every document moves, the duplicate goes. */
+export async function mergeRecordsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return withFormErrors(async () => {
+    const ctx = await requireOrg();
+    assertCan(ctx, "master.edit");
+    const input = z.object({ kind: z.enum(["customer", "vendor", "item"]), dropId: reqStr, keepId: reqStr, confirm: bool }).parse(formObject(formData));
+    if (!input.confirm) return { error: "Tick the box to confirm the merge." };
+    const db = await getDb();
+    const res = await db.transaction((tx) => mergeRecords(tx, ctx, input.kind as RecordKind, input.keepId, input.dropId));
+    const base = input.kind === "item" ? "/items" : `/${input.kind}s`;
+    revalidatePath(base);
+    revalidatePath(`${base}/${input.keepId}`);
+    redirect(`${base}/${input.keepId}?merged=${encodeURIComponent(res.drop.name)}`);
+  });
 }

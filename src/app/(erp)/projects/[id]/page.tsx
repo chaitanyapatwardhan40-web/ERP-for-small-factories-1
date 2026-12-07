@@ -28,6 +28,8 @@ import {
   toggleTaskAction,
 } from "@/modules/projects/actions";
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today } from "@/lib/money";
+import { MarginCard } from "@/components/margin-card";
+import { projectMargin } from "@/modules/reports/margin";
 
 export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,6 +43,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
     .where(and(eq(projects.id, id), eq(projects.orgId, ctx.orgId)));
   if (!row) notFound();
   const { p, customer } = row;
+  const margin = await projectMargin(db, ctx.orgId, p.id);
   const [s, u, tasks, time, expenses, invs, emps, customerList, quote] = await Promise.all([
     projectSummary(db, ctx.orgId, p.id),
     unbilled(db, ctx.orgId, p.id),
@@ -322,6 +325,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               <p className="p-4 text-sm text-ink-3">No expenses yet.</p>
             )}
           </Card>
+          <MarginCard m={margin} note={p.billing === "fixed" ? "Price is the fixed price. Estimated cost is the quote's cost build-up where the project came from one, else the budgeted hours at the cost rate logged so far. Actual is the hours logged at cost plus expenses." : "Price is what is billed plus what is waiting to be billed. Estimated cost is the quote's cost build-up where the project came from one, else the budgeted hours at the cost rate logged so far."} />
           {canEdit ? (
             <Card title="Details">
               <ProjectForm customers={customerList} project={{ ...p, hourlyRate: Number(p.hourlyRate), budgetAmount: Number(p.budgetAmount), budgetHours: Number(p.budgetHours), expenseMarkupPct: Number(p.expenseMarkupPct) }} />

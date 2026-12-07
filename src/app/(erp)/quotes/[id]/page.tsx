@@ -13,6 +13,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select } from "@/components/ui/fields";
 import { acceptQuoteAction, deleteQuoteAction, quoteStatusAction } from "@/modules/sales/actions";
 import { DeleteCard } from "@/components/forms/delete-card";
+import { SendDocumentCard } from "@/components/forms/send-document";
 import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
 
 export default async function QuotePage({ params }: { params: Promise<{ id: string }> }) {
@@ -189,6 +190,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               </Card>
             </>
           ) : null}
+          {q.status === "draft" || q.status === "sent" ? <SendDocumentCard orgId={ctx.orgId} kind="quote" id={q.id} returnTo={`/quotes/${q.id}`} title="Email the quote" /> : null}
           {q.status !== "accepted" ? <DeleteCard action={deleteQuoteAction} id={q.id} label={q.number} /> : null}
         </div>
       </div>

@@ -1,10 +1,20 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "./button";
 
-export type ActionState = { error?: string; ok?: string } | undefined;
+export type ActionState =
+  | {
+      error?: string;
+      ok?: string;
+      /**
+       * A warning the user can read and then go ahead anyway: the form resubmits with force=1.
+       * `values` is what was typed, put back into the fields, because a form is reset once its action answers.
+       */
+      warn?: { text: string; matches: { href: string; label: string; detail?: string }[]; proceed: string; values?: Record<string, string> };
+    }
+  | undefined;
 export type FormAction = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
 /**
@@ -23,13 +33,48 @@ export function ActionForm({
   initial?: ActionState;
 }) {
   const [state, formAction] = useActionState(action, initial);
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    // React resets a form once its action answers; a warning puts what was typed back so "anyway" sends it again.
+    const values = state?.warn?.values;
+    const form = ref.current;
+    if (!values || !form) return;
+    for (const [k, v] of Object.entries(values)) {
+      const el = form.elements.namedItem(k);
+      if (!el) continue;
+      if (el instanceof HTMLInputElement) {
+        if (el.type === "checkbox") el.checked = v === "on" || v === "true";
+        else if (el.type !== "hidden" && el.type !== "file") el.value = v;
+      } else if (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof RadioNodeList) el.value = v;
+    }
+  }, [state]);
   return (
-    <form action={formAction} className={className}>
+    <form action={formAction} className={className} ref={ref}>
       {state?.error ? (
         <div className="mb-4 rounded border border-bad/30 bg-bad-soft px-3 py-2 text-sm text-bad">{state.error}</div>
       ) : null}
       {state?.ok ? (
         <div className="mb-4 rounded border border-good/30 bg-good-soft px-3 py-2 text-sm text-good">{state.ok}</div>
+      ) : null}
+      {state?.warn ? (
+        <div className="mb-4 rounded border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn">
+          <div className="font-medium">{state.warn.text}</div>
+          <ul className="mt-1 space-y-0.5">
+            {state.warn.matches.map((m) => (
+              <li key={m.href}>
+                <a href={m.href} className="font-medium underline">
+                  {m.label}
+                </a>
+                {m.detail ? <span className="text-ink-2"> · {m.detail}</span> : null}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2">
+            <SubmitButton variant="secondary" size="sm" name="force" value="1">
+              {state.warn.proceed}
+            </SubmitButton>
+          </div>
+        </div>
       ) : null}
       {children}
     </form>

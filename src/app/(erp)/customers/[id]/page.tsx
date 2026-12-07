@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/fields";
 import { ActivityCard, ContactsCard } from "@/components/forms/party-side";
 import { AddressFields } from "@/components/forms/address-fields";
 import { CustomerPriceListCard } from "@/components/forms/price-list";
+import { MergeCard } from "@/components/forms/merge-card";
+import { SendDocumentCard } from "@/components/forms/send-document";
 import { deleteCustomerAddressAction, saveCustomerAddressAction } from "@/modules/parties/actions";
 import { pickItems } from "@/lib/pick";
 import { formatAddress } from "@/lib/forms";
@@ -22,8 +24,9 @@ function addr(a?: { line1?: string; city?: string; state?: string; postalCode?: 
   return [a.line1, [a.city, a.state].filter(Boolean).join(", "), a.postalCode].filter(Boolean).join(" · ");
 }
 
-export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CustomerPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ merged?: string }> }) {
   const { id } = await params;
+  const { merged } = await searchParams;
   uuidOr404(id);
   const ctx = await requireOrg();
   const db = await getDb();
@@ -70,6 +73,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           </>
         }
       />
+      {merged ? <div className="mb-4 rounded border border-good/30 bg-good-soft px-3 py-2 text-sm text-good">{merged} was merged into this customer.</div> : null}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card title="Details">
@@ -236,6 +240,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         <div className="space-y-4">
           <ContactsCard partyType="customer" partyId={c.id} rows={cts} />
           <ActivityCard partyType="customer" partyId={c.id} rows={acts} />
+          {openAr > 0 ? <SendDocumentCard orgId={ctx.orgId} kind="statement" id={c.id} returnTo={`/customers/${c.id}`} title="Email a statement" /> : null}
+          {ctx.role === "owner" || ctx.role === "office" ? <MergeCard db={db} orgId={ctx.orgId} kind="customer" record={c} /> : null}
         </div>
       </div>
     </>

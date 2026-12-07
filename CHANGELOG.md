@@ -1,5 +1,27 @@
 # What changed
 
+## 2026-12-05 · Did we make money: margins, saved views, email, card payments, the Monday digest
+
+- Did we make money: every sales order, work order and project shows its price against the estimated cost and the actual cost by material, labour, outside work and overhead, the margin, and one line saying where the difference came from ("labour $120 over: 14.5 h against 12 planned"). Reports gained Margin by order. Ask the assistant: what did we make on SO-00057.
+- Saved views: filter any list and save the filters under a name. Pin a view to Today, where it shows as a table with totals; have it emailed daily or on Mondays; email it now.
+- Four trends on Today, eight weeks each: on-time delivery, work in progress (the age of unbilled work for a service firm), inventory accuracy and quote win rate.
+- Email from the app: quotes, acknowledgements, purchase orders, invoices and statements go out from their pages with the lines, the total and a link to view or print, and the document shows delivered, opened or bounced. A draft quote or purchase order becomes sent. The assistant does it too: email INV-00042.
+- Pay by card: with Stripe set up, an open invoice gets a pay link that prints and emails with it; the payment records itself and posts to the books when the customer pays, and the link switches off when the invoice is paid.
+- The Monday digest: what is late, cash and receivables, what shipped or was billed, what was quoted, the trends and the pinned views, to the address in Settings. Send this week's digest now to check it.
+- Settings has who email goes out as, the digest address, and whether email and card payments are set up.
+
+## 2026-12-04 · Day one: start a trial, load what you have, practice safely
+
+- Start a trial from the pricing page: company name, what you do, and you are on Today with a checklist for the first hour (company details, first customer, first product, load what you have, first quote, first order, invite a colleague). It ticks itself as the work is done and goes away when everything is done.
+- Import what QuickBooks Online, QuickBooks Desktop, Xero and Sage 100 export: customer and vendor lists, products and items, open invoices, unpaid bills and the trial balance are recognised from their headers and mapped without guessing. A whole address in one column is split up; terms like "Net 30" are read; a contact name becomes a contact.
+- Open invoices and bills come in with their open amount, posted against Opening Balance Equity, so payments, statements and aging work from the first day. Lines with the same number are added up; a customer or vendor not on file is created by name.
+- The trial balance posts as one journal entry: each line is matched to an account by number, then name, or becomes a new account in the right part of the chart; receivables and payables are skipped when the documents already carry them; any difference goes to Opening Balance Equity. Every line's account can be changed before posting.
+- Price lists import too: product, customer (or everyone), quantity break, price.
+- Before any import, a check: how many rows are new, update a record, are skipped, cannot load, and which look like records already on file under another spelling. Nothing is written until the button is pressed.
+- A warning before a duplicate: creating a customer, vendor or item that looks like one you have (the same email, phone or address, or nearly the same name or SKU) shows the match with a link, and a button to create it anyway.
+- Merge two customers, vendors or items: everything on one moves to the other (orders, invoices, prices, contacts, notes, stock), the duplicate is removed, and the audit log records it.
+- A practice workspace: a copy of the company, everything included, for training people and trying changes. Everyone with access to the company has it there too; a banner says which one you are in; an owner resets it to a fresh copy or removes it.
+
 ## 2026-12-04 · Any business: four ways to run it
 
 - Say what kind of business you are when you sign up: you make things, you buy and resell, you sell your time, or you sell over the counter. The menu, Today, the item screens, Reports, Help and the assistant show what fits and leave out the rest. Any part can be switched on or off later under Settings, What you use; switching a part off hides its screens and keeps its data.

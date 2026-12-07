@@ -80,7 +80,7 @@ export default function LoginPage() {
         <p className="text-center text-sm text-ink-3">
           New here?{" "}
           <Link href="/register" className="text-brand hover:underline">
-            Create a workspace
+            Start a free trial
           </Link>
         </p>
         <p className="text-center text-xs text-ink-3">

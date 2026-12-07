@@ -16,6 +16,7 @@ import { DEMO_LOGIN, showsDemoLogin } from "@/lib/env";
 
 const BUSINESS_TYPE_IDS = BUSINESS_TYPES.map((t) => t.id) as [BusinessType, ...BusinessType[]];
 import { addMember, createOrg, orgsForUser, registerUser } from "./service";
+import { createPracticeOrg, deletePracticeOrg, resetPracticeOrg } from "./clone";
 import { revalidatePath } from "next/cache";
 
 export async function registerAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -92,6 +93,7 @@ export async function switchOrgAction(formData: FormData) {
   const db = await getDb();
   const mine = await orgsForUser(db, session.user.id);
   if (mine.some((o) => o.id === orgId)) await switchSessionOrg(orgId);
+  revalidatePath("/", "layout");
   redirect("/");
 }
 
@@ -253,4 +255,61 @@ export async function updateModesAction(_prev: ActionState, formData: FormData):
     revalidatePath("/", "layout");
     return { ok: "Saved. The menu follows what you turned on." };
   });
+}
+
+/** Hide the setup checklist on Today. */
+export async function dismissSetupAction() {
+  const ctx = await requireOrg();
+  assertCan(ctx, "settings.edit");
+  const db = await getDb();
+  const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
+  await db.update(orgs).set({ settings: { ...org.settings, setup: { dismissed: true } }, updatedAt: new Date() }).where(eq(orgs.id, ctx.orgId));
+  revalidatePath("/");
+  redirect("/");
+}
+
+/** Make the practice copy of this company and open it. */
+export async function createPracticeAction() {
+  const ctx = await requireOrg();
+  assertCan(ctx, "settings.edit");
+  const db = await getDb();
+  const { id } = await db.transaction((tx) => createPracticeOrg(tx, ctx));
+  await switchSessionOrg(id);
+  revalidatePath("/", "layout");
+  redirect("/?practice=new");
+}
+
+/** Throw away the practice copy's changes and copy the company again. */
+export async function resetPracticeAction(formData: FormData) {
+  const ctx = await requireOrg();
+  assertCan(ctx, "settings.edit");
+  const id = String(formData.get("id") ?? "");
+  const db = await getDb();
+  await db.transaction((tx) => resetPracticeOrg(tx, ctx, id));
+  revalidatePath("/", "layout");
+  redirect(ctx.orgId === id ? "/?practice=reset" : "/settings");
+}
+
+export async function deletePracticeAction(formData: FormData) {
+  const ctx = await requireOrg();
+  assertCan(ctx, "settings.edit");
+  const id = String(formData.get("id") ?? "");
+  const db = await getDb();
+  await db.transaction((tx) => deletePracticeOrg(tx, ctx, id));
+  revalidatePath("/", "layout");
+  redirect("/settings");
+}
+
+/** Leave the practice copy for the real company. */
+export async function leavePracticeAction() {
+  const ctx = await requireOrg();
+  const db = await getDb();
+  const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, ctx.orgId));
+  const source = org?.settings.practiceOf;
+  if (source) {
+    const mine = await orgsForUser(db, ctx.userId);
+    if (mine.some((o) => o.id === source)) await switchSessionOrg(source);
+  }
+  revalidatePath("/", "layout");
+  redirect("/");
 }

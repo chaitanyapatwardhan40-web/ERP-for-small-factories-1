@@ -52,6 +52,14 @@ export type OrgSettings = {
   businessType?: "manufacturer" | "wholesaler" | "services" | "cafe" | "online" | "other";
   /** Sample companies only: the day their data was generated; see src/lib/db/demo-clock.ts. */
   demoBuiltOn?: string;
+  /** Set on a practice workspace: the company it is a copy of. */
+  practiceOf?: string;
+  /** The setup checklist on Today: hidden once the owner closes it. */
+  setup?: { dismissed?: boolean };
+  /** Who documents go out as. The provider key lives in the environment, never here. */
+  email?: { fromName?: string; fromEmail?: string; replyTo?: string };
+  /** The Monday digest: where it goes; off when empty. */
+  digest?: { to?: string };
 };
 
 export const users = pgTable("users", {
@@ -157,4 +165,58 @@ export const attachments = pgTable(
     current: boolean("current").notNull().default(true),
   },
   (t) => [index("attachments_entity").on(t.orgId, t.entityType, t.entityId)],
+);
+
+export const VIEW_SCHEDULES = ["none", "weekly", "daily"] as const;
+
+/** A list screen's filters, saved under a name; pinned to Today, and emailed on a schedule. */
+export const views = pgTable(
+  "views",
+  {
+    ...base,
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** The list it belongs to: the export kind (orders, quotes, invoices, purchase-orders, work-orders, items, inventory, bills, customers, vendors). */
+    kind: text("kind").notNull(),
+    params: jsonb("params").$type<Record<string, string>>().notNull().default({}),
+    pinned: boolean("pinned").notNull().default(false),
+    schedule: text("schedule", { enum: VIEW_SCHEDULES }).notNull().default("none"),
+    emailTo: text("email_to"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    lastSentAt: ts("last_sent_at"),
+  },
+  (t) => [index("views_org_kind").on(t.orgId, t.kind)],
+);
+
+export const MESSAGE_STATUSES = ["unsent", "queued", "sent", "delivered", "opened", "bounced", "failed"] as const;
+export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
+
+/** An email that left the app: what it was about, who got it, and what the provider reported. */
+export const messages = pgTable(
+  "messages",
+  {
+    ...base,
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    /** quote, order, po, invoice, statement, digest, view, other */
+    kind: text("kind").notNull(),
+    entityType: text("entity_type"),
+    entityId: uuid("entity_id"),
+    to: text("to").notNull(),
+    cc: text("cc"),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    status: text("status", { enum: MESSAGE_STATUSES }).notNull().default("queued"),
+    providerId: text("provider_id"),
+    error: text("error"),
+    sentAt: ts("sent_at"),
+    deliveredAt: ts("delivered_at"),
+    openedAt: ts("opened_at"),
+    bouncedAt: ts("bounced_at"),
+    sentBy: uuid("sent_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [index("messages_entity").on(t.orgId, t.entityType, t.entityId), index("messages_provider").on(t.providerId)],
 );

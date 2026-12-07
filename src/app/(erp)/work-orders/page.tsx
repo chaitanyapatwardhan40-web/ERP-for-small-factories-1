@@ -17,7 +17,7 @@ const FILTERS: [string, string, string[]][] = [
   ["all", "All", []],
 ];
 
-export default async function WorkOrdersPage({ searchParams }: { searchParams: Promise<{ f?: string; q?: string }> }) {
+export default async function WorkOrdersPage({ searchParams }: { searchParams: Promise<{ f?: string; q?: string; view?: string }> }) {
   const sp = await searchParams;
   const { f } = sp;
   const ctx = await requireOrg();
@@ -35,7 +35,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
           </Link>
         ))}
       </div>
-      <ListToolbar action="/work-orders" q={sp.q} exportKind="work-orders" params={{ f: sp.f, q: sp.q }} />
+      <ListToolbar action="/work-orders" q={sp.q} exportKind="work-orders" params={{ f: sp.f, q: sp.q, view: sp.view }} />
       {rows.length ? (
         <Card padded={false}>
           <table className="data">

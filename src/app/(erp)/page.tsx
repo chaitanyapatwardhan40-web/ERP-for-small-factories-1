@@ -12,16 +12,35 @@ import { pathFor } from "@/content/walkthrough";
 import { listProjects, runningTimers, timesheet } from "@/modules/projects/service";
 import { retailSummary } from "@/modules/retail/service";
 import { completeActivityAction } from "@/modules/parties/actions";
+import { dismissSetupAction } from "@/modules/platform/actions";
+import { setupChecklist } from "@/modules/platform/setup";
+import { trends } from "@/modules/reports/trends";
+import { pinnedViews, renderView, viewHref } from "@/modules/views/service";
+import { TrendsCard } from "@/components/trends";
 import { Card, PageHeader, Stat, StatusBadge, EmptyState } from "@/components/ui/page";
 import { addDays, fmtDate, fmtDateTime, fmtMoney, fmtQty } from "@/lib/money";
 
 export const metadata = { title: "Today" };
 
-export default async function TodayPage() {
+const MONEY_COL = /value|total|subtotal|open|paid|amount|freight|tax|material|labour|outside|overhead|credit limit|cost|price/i;
+const cell = (c: string | number | null | undefined, col: string) => (typeof c === "number" ? (MONEY_COL.test(col) ? fmtMoney(c) : fmtQty(c)) : (c ?? ""));
+/** Up to six columns of a pinned view: the first few and the money ones, so the total is always in sight. */
+const pick = (columns: string[]) => {
+  const money = columns.map((c, i) => (MONEY_COL.test(c) ? i : -1)).filter((i) => i >= 0);
+  const keep = new Set<number>(money.slice(-2));
+  for (let i = 0; i < columns.length && keep.size < 6; i++) keep.add(i);
+  return [...keep].sort((a, b) => a - b);
+};
+
+export default async function TodayPage({ searchParams }: { searchParams: Promise<{ practice?: string }> }) {
+  const { practice } = await searchParams;
   const ctx = await requireOrg();
   const db = await getDb();
   const s = await todaySummary(db, ctx.orgId);
   const [orgRow] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, ctx.orgId));
+  const practiceOf = orgRow?.settings.practiceOf;
+  const setup = orgRow?.settings.demoBuiltOn || practiceOf ? null : await setupChecklist(db, ctx.orgId);
+  const showSetup = !!setup && !setup.complete && !setup.dismissed;
   const modes = modesOf(orgRow?.settings);
   // Sales orders are the business for a maker or a trader; for a shop with a till they are a sideline (catering, accounts).
   const goods = modes.make || modes.sellOnline || (modes.stock && !modes.retail);
@@ -62,6 +81,8 @@ export default async function TodayPage() {
           .where(and(eq(invoices.orgId, ctx.orgId), ne(invoices.status, "void"), gte(invoices.issueDate, addDays(s.date, -30))))
       : Promise.resolve([]),
   ]);
+  const [trendRows, pins] = await Promise.all([trends(db, ctx.orgId, modes, s.date), pinnedViews(db, ctx.orgId)]);
+  const pinned = (await Promise.all(pins.map(async (v) => ({ v, r: await renderView(db, ctx.orgId, v, 8) })))).filter((x) => x.r);
   const [latePos, followUps] = await Promise.all([
     latePoLines(db, ctx.orgId, s.date),
     db
@@ -87,6 +108,44 @@ export default async function TodayPage() {
           )
         }
       />
+      {practice === "new" ? <div className="no-print mb-4 rounded border border-good/30 bg-good-soft px-3 py-2 text-sm text-good">This is your practice workspace: a copy of your company, made just now. Try anything here; reset it from Settings when you want a fresh copy.</div> : null}
+      {practice === "reset" ? <div className="no-print mb-4 rounded border border-good/30 bg-good-soft px-3 py-2 text-sm text-good">The practice workspace is a fresh copy of your company again.</div> : null}
+      {showSetup && setup ? (
+        <div className="no-print mb-4 rounded border border-brand/30 bg-white p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <span className="font-medium">Set up in an hour</span>
+              <span className="ml-2 text-sm text-ink-3">
+                {setup.done} of {setup.total} done
+              </span>
+            </div>
+            {ctx.role === "owner" ? (
+              <form action={dismissSetupAction}>
+                <button type="submit" className="text-xs text-ink-3 hover:text-ink">
+                  Hide this
+                </button>
+              </form>
+            ) : null}
+          </div>
+          <ol className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+            {setup.items.map((i) => (
+              <li key={i.key} className="flex items-start gap-2">
+                <span className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${i.done ? "border-good bg-good text-white" : "border-line text-transparent"}`}>✓</span>
+                {i.done ? (
+                  <span className="text-ink-3 line-through">{i.label}</span>
+                ) : (
+                  <span>
+                    <Link href={i.href} className="text-brand hover:underline">
+                      {i.label}
+                    </Link>
+                    {i.hint ? <span className="block text-xs text-ink-3">{i.hint}</span> : null}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
       {sample ? (
         <div className="no-print mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded border border-line bg-white px-3 py-2 text-sm">
           <span className="text-ink-2">
@@ -134,6 +193,63 @@ export default async function TodayPage() {
         {goods || modes.retail ? <Stat label={modes.make ? "Inventory + WIP" : "Inventory"} value={fmtMoney(s.inventoryValue + s.wip)} hint={modes.make ? `${fmtMoney(s.wip)} in WIP` : "at average cost"} /> : null}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
+        <TrendsCard trends={trendRows} />
+        {pinned.map(({ v, r }) => (
+          <Card
+            key={v.id}
+            title={
+              <span>
+                {v.name} <span className="font-normal text-ink-3">· {r!.count}</span>
+              </span>
+            }
+            actions={
+              <Link href={`${viewHref(v)}${viewHref(v).includes("?") ? "&" : "?"}view=${v.id}`} className="text-xs text-brand hover:underline">
+                Open the list
+              </Link>
+            }
+            padded={false}
+          >
+            {r!.rows.length ? (
+              <div className="overflow-x-auto">
+                <table className="data">
+                  <thead>
+                    <tr>
+                      {pick(r!.columns).map((j) => (
+                        <th key={j} className={typeof r!.rows[0]?.[j] === "number" ? "num" : ""}>
+                          {r!.columns[j]}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r!.rows.map((row, i) => (
+                      <tr key={i}>
+                        {pick(r!.columns).map((j) => (
+                          <td key={j} className={typeof row[j] === "number" ? "num" : ""}>
+                            {cell(row[j], r!.columns[j])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      {pick(r!.columns).map((j, k) => (
+                        <td key={j} className={`font-medium ${k === 0 ? "" : "num"}`}>
+                          {k === 0 ? `${r!.count} rows` : r!.totals[j] === null ? "" : cell(r!.totals[j], r!.columns[j])}
+                        </td>
+                      ))}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            ) : (
+              <div className="p-4">
+                <EmptyState title="Nothing matches" hint="The view's filters match no rows right now." />
+              </div>
+            )}
+          </Card>
+        ))}
         {modes.retail && retail ? (
           <>
             <Card title="Sales this week" actions={<Link href="/sales/new" className="text-xs text-brand hover:underline">Enter a day</Link>}>

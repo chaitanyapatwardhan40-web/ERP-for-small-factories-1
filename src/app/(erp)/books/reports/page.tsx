@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { balanceSheet, profitAndLoss } from "@/modules/books/service";
 import { apAging, arAging } from "@/modules/shipping/service";
 import { customerMargins, customerMarginsShipped, jobMargins, onTimeDelivery } from "@/modules/reports/service";
+import { orderMargins } from "@/modules/reports/margin";
 import { orgModes } from "@/modules/platform/service";
 import { keepsStock } from "@/lib/modes";
 import { listProjects } from "@/modules/projects/service";
@@ -26,10 +27,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const year = Number(to.slice(0, 4));
   const modes = await orgModes(db, ctx.orgId);
   const stocked = keepsStock(modes);
-  const [byInvoice, projectRows, counter] = await Promise.all([
+  const [byInvoice, projectRows, counter, byOrder] = await Promise.all([
     stocked && !modes.make ? customerMarginsShipped(db, ctx.orgId, from, to) : Promise.resolve([]),
     modes.serve ? listProjects(db, ctx.orgId) : Promise.resolve([]),
     modes.retail ? retailSummary(db, ctx.orgId, 30, t) : Promise.resolve(null),
+    modes.make || modes.stock || modes.sellOnline ? orderMargins(db, ctx.orgId, from, to, 40) : Promise.resolve([]),
   ]);
   const unbilledWork = projectRows.filter((r) => r.p.billing === "tm" && !["complete", "cancelled"].includes(r.p.status)).reduce((n, r) => n + r.s.unbilled, 0);
   // For a service firm, a customer is worth what their projects earned against what they cost.
@@ -235,6 +237,56 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             </tbody>
           </table>
         </Card>
+        {byOrder.length ? (
+          <Card title={`Margin by order, ${fmtDate(from)} to ${fmtDate(to)}`} padded={false}>
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Customer</th>
+                  <th>Date</th>
+                  <th className="num">Price</th>
+                  <th className="num">Estimated</th>
+                  <th className="num">Actual</th>
+                  <th className="num">Margin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byOrder.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <Link href={`/orders/${r.id}`} className="text-brand hover:underline">
+                        {r.number}
+                      </Link>
+                    </td>
+                    <td>{r.customerName}</td>
+                    <td>{fmtDate(r.orderDate)}</td>
+                    <td className="num">{fmtMoney(r.price)}</td>
+                    <td className="num">{fmtMoney(r.estimate)}</td>
+                    <td className="num">{r.actual === null ? <span className="text-ink-3">—</span> : fmtMoney(r.actual)}</td>
+                    <td className={`num ${r.marginPct !== null && r.marginPct < 0 ? "text-bad" : ""}`}>
+                      {fmtMoney(r.margin)} {r.marginPct === null ? "" : `(${r.marginPct.toFixed(0)}%)`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={3} className="text-right font-medium">
+                    {byOrder.length} orders
+                  </td>
+                  <td className="num font-medium">{fmtMoney(byOrder.reduce((n, r) => n + r.price, 0))}</td>
+                  <td className="num font-medium">{fmtMoney(byOrder.reduce((n, r) => n + r.estimate, 0))}</td>
+                  <td className="num font-medium">{fmtMoney(byOrder.reduce((n, r) => n + (r.actual ?? r.estimate), 0))}</td>
+                  <td className="num font-medium">
+                    {fmtMoney(byOrder.reduce((n, r) => n + r.margin, 0))} ({((byOrder.reduce((n, r) => n + r.margin, 0) / Math.max(1, byOrder.reduce((n, r) => n + r.price, 0))) * 100).toFixed(0)}%)
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+            <p className="px-4 py-2 text-xs text-ink-3">Shipped, invoiced and closed orders by order date. Estimated is the quote&apos;s cost build-up or the standard cost; actual is what the work orders cost or the average cost at shipping. Open the order for the line-by-line and the reason.</p>
+          </Card>
+        ) : null}
         {modes.make ? (
           <>
           <Card title="Job margins (last 30 completed)" padded={false}>

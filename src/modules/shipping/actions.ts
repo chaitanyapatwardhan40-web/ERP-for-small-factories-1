@@ -113,6 +113,7 @@ export async function customerPaymentAction(_prev: ActionState, formData: FormDa
     const input = z.object({ invoiceId: reqStr, amount: z.coerce.number().positive(), paidAt: dateStr, method, reference: optStr, memo: optStr }).parse(formObject(formData));
     const db = await getDb();
     await db.transaction((tx) => recordCustomerPayment(tx, ctx, input));
+    await retirePayLinks(db, [input.invoiceId]);
     revalidatePath(`/invoices/${input.invoiceId}`);
     redirect(`/invoices/${input.invoiceId}`);
   });
@@ -129,6 +130,7 @@ export async function receivePaymentAction(_prev: ActionState, formData: FormDat
     const pay = await db.transaction((tx) =>
       recordCustomerPayment(tx, ctx, { ...head, applications: apps.filter((a) => (a.amount ?? 0) > 0).map((a) => ({ invoiceId: a.invoiceId, amount: a.amount! })) }),
     );
+    await retirePayLinks(db, apps.map((a) => a.invoiceId));
     redirect(`/invoices?paid=${pay.number}`);
   });
 }
@@ -171,6 +173,17 @@ export async function voidInvoiceAction(_prev: ActionState, formData: FormData):
     const input = z.object({ invoiceId: reqStr, reason: reqStr }).parse(formObject(formData));
     const db = await getDb();
     await db.transaction((tx) => voidInvoice(tx, ctx, input.invoiceId, input.reason));
+    await retirePayLinks(db, [input.invoiceId]);
     redirect(`/invoices/${input.invoiceId}`);
   });
+}
+
+/** After a payment or a void by hand: a card link on an invoice that is no longer open is switched off. */
+async function retirePayLinks(db: Awaited<ReturnType<typeof getDb>>, invoiceIds: string[]) {
+  const { deactivatePayLink } = await import("@/modules/payments/stripe");
+  const { invoices: inv } = await import("@/lib/db/schema");
+  const { and, inArray, isNotNull } = await import("drizzle-orm");
+  if (!invoiceIds.length) return;
+  const rows = await db.select({ id: inv.id, status: inv.status }).from(inv).where(and(inArray(inv.id, invoiceIds), isNotNull(inv.payLinkId)));
+  for (const r of rows) if (r.status !== "issued") await deactivatePayLink(db, r.id);
 }

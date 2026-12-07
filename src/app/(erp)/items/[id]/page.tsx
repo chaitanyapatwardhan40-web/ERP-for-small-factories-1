@@ -1,4 +1,5 @@
 import Link from "@/components/ui/link";
+import { MergeCard } from "@/components/forms/merge-card";
 import { uuidOr404 } from "@/lib/ids";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
@@ -17,8 +18,9 @@ import { AttachmentsCard } from "@/components/forms/attachments";
 import { vendorsForItem } from "@/modules/purchasing/service";
 import { keepsStock, labelsFor, modesOf, typeLabel } from "@/lib/modes";
 
-export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ItemPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ merged?: string }> }) {
   const { id } = await params;
+  const { merged } = await searchParams;
   uuidOr404(id);
   const ctx = await requireOrg();
   const db = await getDb();
@@ -112,6 +114,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
           </>
         }
       />
+      {merged ? <div className="mb-4 rounded border border-good/30 bg-good-soft px-3 py-2 text-sm text-good">{merged} was merged into this {words.item}.</div> : null}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           {item.type === "make" || item.type === "phantom" ? (
@@ -490,6 +493,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
             </Card>
           ) : null}
           <AttachmentsCard entityType="item" entityId={item.id} rows={docs} plain={recipe} />
+          {ctx.role === "owner" || ctx.role === "office" ? <MergeCard db={db} orgId={ctx.orgId} kind="item" record={{ id: item.id, code: item.sku, name: item.name }} /> : null}
         </div>
       </div>
     </>

@@ -27,6 +27,8 @@ Books → Chart, rules, periods. Rules point at account **subtypes**.
 | retail.cash_short | operating_expense | cash | postDailySale (till counted under) |
 | retail.cash_over | cash | revenue | postDailySale (till counted over) |
 | inventory.opening | inventory | owner_equity | imports, opening receipts |
+| opening.receivable | accounts_receivable | opening_balance | an open invoice brought in from the old system (importer) |
+| opening.payable | opening_balance | accounts_payable | an open bill brought in from the old system (importer) |
 | inventory.adjust_up | inventory | inventory_adjustment | counts / adjustments |
 | inventory.adjust_down | inventory_adjustment | inventory | counts / adjustments |
 | inventory.scrap | scrap_expense | inventory | scrap from stock |
@@ -47,3 +49,14 @@ logged on a project do not post: until they are invoiced they are figures on the
 the ledger. `src/modules/modes.test.ts` checks the retail postings and that the ledger balances
 after project invoices, voids and counter sales; `src/lib/db/seed-more.test.ts` checks the sample
 companies end to end.
+
+## Opening balances
+
+Switching from another system brings three things into the books, all dated the day of the switch:
+open invoices post `opening.receivable`, open bills post `opening.payable`, and the trial balance
+posts as one manual entry (`event = manual`, memo "Opening balances from …") with each line on the
+account it was matched to and any difference on the Opening Balance Equity account (subtype
+`opening_balance`, made on first use for companies set up before it existed). Receivables and
+payables lines of the trial balance are skipped when the documents are in, so nothing is counted
+twice. Opening Balance Equity should net to the old system's equity once everything is in; what is
+left is closed to Owner's Equity by hand.

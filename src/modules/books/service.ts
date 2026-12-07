@@ -41,6 +41,23 @@ export async function seedBooks(db: DbOrTx, orgId: string, year = new Date().get
   await db.insert(periods).values(months);
 }
 
+/** The account opening balances post against, made on first use for companies set up before it existed. */
+export async function ensureOpeningBalanceAccount(db: DbOrTx, orgId: string) {
+  const [existing] = await db
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.orgId, orgId), eq(accounts.subtype, "opening_balance"), eq(accounts.active, true)))
+    .limit(1);
+  if (existing) return existing;
+  const tpl = CHART_TEMPLATE.find((a) => a.subtype === "opening_balance")!;
+  const [taken] = await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.orgId, orgId), eq(accounts.code, tpl.code)));
+  const [created] = await db
+    .insert(accounts)
+    .values({ orgId, code: taken ? `${tpl.code}1` : tpl.code, name: tpl.name, type: tpl.type, subtype: tpl.subtype })
+    .returning();
+  return created;
+}
+
 async function accountBySubtype(db: DbOrTx, orgId: string, subtype: AccountSubtype) {
   const [acct] = await db
     .select()

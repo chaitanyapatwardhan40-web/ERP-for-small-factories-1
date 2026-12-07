@@ -9,13 +9,15 @@ import { Card, DL, PageHeader, StatusBadge } from "@/components/ui/page";
 import { LinkButton } from "@/components/ui/button";
 import { ActivityCard, ContactsCard } from "@/components/forms/party-side";
 import { VendorPriceListCard } from "@/components/forms/price-list";
+import { MergeCard } from "@/components/forms/merge-card";
 import { vendorPriceList, poTotal, PO_OPEN_STATUSES } from "@/modules/purchasing/service";
 import { pickItems } from "@/lib/pick";
 import { formatAddress } from "@/lib/forms";
 import { fmtDate, fmtMoney } from "@/lib/money";
 
-export default async function VendorPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function VendorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ merged?: string }> }) {
   const { id } = await params;
+  const { merged } = await searchParams;
   uuidOr404(id);
   const ctx = await requireOrg();
   const db = await getDb();
@@ -53,6 +55,7 @@ export default async function VendorPage({ params }: { params: Promise<{ id: str
           </>
         }
       />
+      {merged ? <div className="mb-4 rounded border border-good/30 bg-good-soft px-3 py-2 text-sm text-good">{merged} was merged into this vendor.</div> : null}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card title="Details">
@@ -162,6 +165,7 @@ export default async function VendorPage({ params }: { params: Promise<{ id: str
         <div className="space-y-4">
           <ContactsCard partyType="vendor" partyId={v.id} rows={cts} />
           <ActivityCard partyType="vendor" partyId={v.id} rows={acts} />
+          {ctx.role === "owner" || ctx.role === "office" ? <MergeCard db={db} orgId={ctx.orgId} kind="vendor" record={v} /> : null}
         </div>
       </div>
     </>

@@ -14,6 +14,7 @@ import { AttachmentsCard } from "@/components/forms/attachments";
 import { CopyBox } from "@/components/ui/copy-box";
 import { billPoAction, deletePoAction, poStatusAction, receivePoAction } from "@/modules/purchasing/actions";
 import { DeleteCard } from "@/components/forms/delete-card";
+import { SendDocumentCard } from "@/components/forms/send-document";
 import { poEmailText, poTotal } from "@/modules/purchasing/service";
 import { formatAddress } from "@/lib/forms";
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today } from "@/lib/money";
@@ -284,8 +285,9 @@ export default async function PoPage({ params }: { params: Promise<{ id: string 
               </table>
             </Card>
           ) : null}
+          {["draft", "sent", "confirmed"].includes(po.status) ? <SendDocumentCard orgId={ctx.orgId} kind="po" id={po.id} returnTo={`/purchasing/${po.id}`} title="Email the purchase order" /> : null}
           {["sent", "confirmed"].includes(po.status) ? (
-            <Card title="Send to vendor">
+            <Card title="Or copy it into your own mail">
               <CopyBox subject={email.subject} body={email.body} mailto={vendor.email ?? undefined} />
             </Card>
           ) : null}

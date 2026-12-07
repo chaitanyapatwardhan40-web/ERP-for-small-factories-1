@@ -6,12 +6,13 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
 
 1. **Row-level security.** Add `app.org_id` session setting + policies in a migration; wrap requests in
    `set local`. Tenancy is currently enforced in application code and tests.
-2. **Email in and out (Resend).** Quote, acknowledgement, PO, invoice, campaign sending; an inbox
-   address that turns forwarded RFQs, customer POs, vendor confirmations and invoices into draft
-   records (the inbox agent). Drafts land in a "proposed changes" list, never straight into the books.
-3. **Implementer v2.** QuickBooks exports (customers, vendors, items, open AR/AP, trial balance as
-   opening balances), drawings → items (part number read from the title block), old quotes →
-   price history. Keep every import idempotent.
+2. **Email in (Resend).** An inbox address that turns forwarded RFQs, customer POs, vendor
+   confirmations and invoices into draft records (the inbox agent). Drafts land in a "proposed
+   changes" list, never straight into the books. Sending (quotes, acknowledgements, POs, invoices,
+   statements, views, the digest) is built; campaigns still copy a draft.
+3. **Implementer v2.** Drawings → items (part number read from the title block), old quotes →
+   price history, the inventory valuation report as opening stock with lots. The QuickBooks, Xero
+   and Sage 100 exports (customers, vendors, items, open AR/AP, trial balance) load today.
 4. **QuickBooks Online sync** for shops that keep their accountant on QuickBooks during transition:
    invoices, bills, payments mirrored; a 90-day mirror before switching the ledger off.
 5. **Scheduling v2.** Finite capacity by day per work center, drag-and-drop sequence, machine downtime

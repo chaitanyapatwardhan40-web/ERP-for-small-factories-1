@@ -34,6 +34,7 @@ export const ACCOUNT_SUBTYPES = [
   "sales_tax_payable",
   "owner_equity",
   "retained_earnings",
+  "opening_balance",
   "revenue",
   "cogs",
   "labor_absorbed",
@@ -178,6 +179,9 @@ export const invoices = pgTable(
     memo: text("memo"),
     /** Set when the invoice bills a project's time and expenses (no FK: projects depends on invoices). */
     projectId: uuid("project_id"),
+    /** A card-payment link for the open amount, when card payments are set up. */
+    payLinkUrl: text("pay_link_url"),
+    payLinkId: text("pay_link_id"),
   },
   (t) => [uniqueIndex("invoices_org_number").on(t.orgId, t.number)],
 );

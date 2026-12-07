@@ -7,10 +7,15 @@ export function formObject(formData: FormData): Record<string, unknown> {
     if (k.startsWith("$")) continue; // next.js internals
     if (typeof v !== "string") continue;
     if (k.includes("[")) continue; // line arrays are parsed separately
+    // A later empty field never blanks a value already read (a warning echoes what was typed as hidden fields).
+    if (v === "" && out[k] !== undefined) continue;
     out[k] = v === "" ? undefined : v;
   }
   return out;
 }
+
+/** What was typed, to echo back with a warning (a form is reset once its action answers). */
+export const typed = (raw: Record<string, unknown>) => Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === "string")) as Record<string, string>;
 
 /**
  * Parse repeated line inputs named like lines[0][itemId], lines[0][qty] into

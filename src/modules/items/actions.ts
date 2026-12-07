@@ -8,9 +8,10 @@ import { getDb } from "@/lib/db";
 import { bomLines, bomRevisions, items, locations, orgs, routingOperations, routings, workCenters, ITEM_TYPES } from "@/lib/db/schema";
 import { requireOrg, assertCan } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
-import { bool, formObject, optNum, optStr, reqStr, withFormErrors } from "@/lib/forms";
+import { bool, formObject, optNum, optStr, reqStr, typed, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
 import { refreshStandardCost } from "./service";
+import { findSimilarItems } from "@/modules/parties/dedupe";
 
 const itemSchema = z.object({
   id: optStr,
@@ -41,8 +42,22 @@ export async function saveItemAction(_prev: ActionState, formData: FormData): Pr
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "master.edit");
-    const input = itemSchema.parse(formObject(formData));
+    const raw = formObject(formData);
+    const input = itemSchema.parse(raw);
     const db = await getDb();
+    if (!input.id && raw.force !== "1") {
+      const matches = await findSimilarItems(db, ctx.orgId, { sku: input.sku, name: input.name });
+      if (matches.length) {
+        return {
+          warn: {
+            text: "This looks like an item you already have:",
+            matches: matches.map((m) => ({ href: `/items/${m.id}`, label: `${m.code} ${m.name}`, detail: m.reason })),
+            proceed: `Create ${input.sku} anyway`,
+            values: typed(raw),
+          },
+        };
+      }
+    }
     const values = {
       sku: input.sku,
       name: input.name,

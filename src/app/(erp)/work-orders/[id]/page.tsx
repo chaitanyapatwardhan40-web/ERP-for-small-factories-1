@@ -15,6 +15,8 @@ import { cancelWorkOrderAction, completeWorkOrderAction, deleteWorkOrderAction, 
 import { AttachmentsCard } from "@/components/forms/attachments";
 import { DeleteCard } from "@/components/forms/delete-card";
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty } from "@/lib/money";
+import { MarginCard } from "@/components/margin-card";
+import { workOrderMargin } from "@/modules/reports/margin";
 
 export default async function WorkOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -38,6 +40,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const onFloor = ["released", "in_progress"].includes(wo.status);
   const stockLocs = locs.filter((l) => l.type !== "wip");
   const cost = Number(wo.materialCost) + Number(wo.laborCost) + Number(wo.outsideCost) + Number(wo.overheadCost);
+  const margin = wo.status === "cancelled" ? null : await workOrderMargin(db, ctx.orgId, wo.id);
   const plannedHours = ops.reduce((s, o) => s + Number(o.op.plannedSetupHours) + Number(o.op.plannedRunHours), 0);
   const actualHours = ops.reduce((s, o) => s + Number(o.op.actualHours), 0);
   const remaining = Number(wo.qty) - Number(wo.qtyComplete) - Number(wo.qtyScrap);
@@ -312,6 +315,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               </table>
             </Card>
           ) : null}
+          {margin ? <MarginCard m={margin} note={soLine ? "Price is the sales order line's. Estimated cost is the item's standard cost build-up for the quantity." : "Made for stock: price is the item's list price. Estimated cost is the item's standard cost build-up for the quantity."} /> : null}
         </div>
         <div className="space-y-4">
           <Card title="Job cost">

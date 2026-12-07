@@ -6,7 +6,13 @@ Each module: where it lives, its state machines, and the invariants a change mus
 Orgs, users, memberships with roles, sessions (random token, hashed in DB, 30-day cookie),
 audit log, per-org numbering, units, attachments (local disk or Vercel Blob). Roles → capabilities in
 `src/lib/tenancy.ts`. Onboarding creates the chart of accounts, posting rules, periods, four
-locations, units and one work center.
+locations, units and one work center. `setup.ts` reads the first-hour checklist off the data for
+Today. `clone.ts` copies a company into a practice workspace: every org table in foreign-key order
+(`cloneOrder`), new ids throughout, ids inside JSON remapped too; history, files and sessions are
+left out; `settings.practiceOf` marks the copy; reset wipes it children first and copies again.
+`src/modules/parties/dedupe.ts` finds look-alike customers, vendors and items (`src/lib/similar.ts`:
+normalized names, Dice similarity on bigrams, same email, phone or address) and merges two records
+by walking every org table for the columns that point at them.
 
 ## Kinds of business (`src/lib/modes.ts`, `src/lib/nav.ts`, `src/content`)
 `orgs.settings.modes` holds five switches (make, stock, serve, retail, sellOnline) and
@@ -104,6 +110,33 @@ email (delivery when Resend is wired). Assets, PM tasks by interval, downtime lo
 machine down. Employees with loaded rate and skills; hours feed job cost.
 
 ## Importer (`src/modules/importer`)
-Parse CSV/XLSX → find header row → guess entity → map columns (header heuristics; language model optional) →
-user confirms → `runImport` upserts by code/SKU/name; opening stock posts `inventory.opening`.
-Row errors are collected, never abort the batch.
+Parse CSV/XLSX → find the header row (title rows above it are kept as `preamble`) → recognise a
+QuickBooks, Xero or Sage 100 export from its headers (`SOURCES` in `mapping.ts`, exact mappings) or
+guess the entity and map columns (header heuristics; language model optional) → `validate.ts` says
+what will happen (new, update, skip, cannot load, duplicates in the file, look-alikes on file) →
+user confirms → `runImport` upserts by code/SKU/name/number; opening stock posts `inventory.opening`.
+Open invoices and bills (`collectOpenDocuments`: lines with one number added up, group-heading rows
+carry the party) post `opening.receivable` / `opening.payable`; the trial balance (`trial-balance.ts`)
+is matched to the chart line by line and posts as one manual entry with the difference to Opening
+Balance Equity. Row errors are collected, never abort the batch.
+
+## Did we make money (`src/modules/reports/margin.ts`, `trends.ts`)
+`workOrderMargin`, `orderMargin`, `projectMargin`: price, estimate (quote cost build-up → standard
+cost build-up → budgeted hours at the logged cost rate), actual (work order cost, average cost at
+shipping split like the estimate, hours at cost plus expenses) as material / labour / outside /
+overhead, margin on actual where known, and `explain`, one line from the parts that moved.
+`orderMargins` lists a period. `trends`: eight weekly points each for on-time delivery, WIP (ledger)
+or unbilled age (serve), inventory accuracy (adjustments against value on the shelf), quote win rate.
+
+## Views (`src/modules/views`)
+`views` table: a list's export kind plus its filters as JSON, pinned, schedule, address. Rendered
+through `exportRows`, so Today, the digest and the emailed table show exactly what the list shows.
+
+## Messages (`src/modules/messages`), payments (`src/modules/payments`), digest (`src/modules/digest`)
+`documentSummary` → `composeDocumentEmail` → `sendMessage` (Resend over HTTP, `messages` row,
+status queued/sent/unsent/failed) → webhook `applyProviderEvent` (delivered/opened/bounced, never
+backwards). Public links are HMAC tokens over org, kind and id (`/d/<token>`), rendering the same
+document components the print pages use (`src/components/documents`). Stripe: price + payment link
+per invoice, webhook `checkout.session.completed` → `recordCustomerPayment` (idempotent on the
+payment intent), link deactivated when the invoice closes. The digest and scheduled views run from
+`/api/cron/digest` under `CRON_SECRET`.
