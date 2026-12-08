@@ -45,6 +45,7 @@ import { refreshStandardCost } from "@/modules/items/service";
 import { addDays, today } from "@/lib/money";
 import { seedCafe, seedServices, seedWholesaler } from "./seed-more";
 import { seedFrontLine } from "./seed-frontline";
+import { seedSeams } from "./seed-seams";
 
 // Deterministic pseudo-random so the demo looks the same every time.
 let seed = 42;
@@ -450,9 +451,11 @@ export async function seedDemo(target?: DbOrTx) {
   await seedCafe(db, people);
   // PINs for the front line and a few weeks of cycle counts, in every company.
   await seedFrontLine(db, people);
+  // Labels, the portal, the order page and the accountant's login.
+  await seedSeams(db, people);
   // The day this data was generated, so demo mode can roll it forward when it loads (demo-clock.ts).
   await db.execute(sql`update orgs set settings = jsonb_set(settings, '{demoBuiltOn}', to_jsonb(${today()}::text))`);
-  console.log("Sign in: owner@kitwise.demo / kitwise-demo (also office@ and floor@ with the same password)");
+  console.log("Sign in: owner@kitwise.demo / kitwise-demo (also office@, floor@ and accountant@ with the same password)");
 }
 
 if (process.argv[1] && /seed\.ts$/.test(process.argv[1])) {

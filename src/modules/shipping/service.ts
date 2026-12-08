@@ -26,6 +26,7 @@ import { postEvent, reverseSource } from "@/modules/books/service";
 import { recomputeOrderStatus } from "@/modules/sales/service";
 import { explodeForWorkOrder } from "@/modules/items/service";
 import { modesOf } from "@/lib/modes";
+import { usableAddress } from "@/lib/forms";
 
 export class ShippingError extends Error {}
 type Actor = { orgId: string; userId: string };
@@ -70,7 +71,7 @@ export async function createShipment(
       packages: Math.max(1, Math.round(Number(input.packages ?? 1))),
       weight: round4(Number(input.weight ?? 0)),
       freightCharge: round4(Number(input.freightCharge ?? 0)),
-      shipTo: input.shipTo ?? order.shipTo ?? null,
+      shipTo: usableAddress(input.shipTo) ?? usableAddress(order.shipTo),
     })
     .returning();
   for (const l of lines) {

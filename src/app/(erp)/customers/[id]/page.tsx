@@ -13,6 +13,7 @@ import { ActivityCard, ContactsCard } from "@/components/forms/party-side";
 import { AddressFields } from "@/components/forms/address-fields";
 import { CustomerPriceListCard } from "@/components/forms/price-list";
 import { MergeCard } from "@/components/forms/merge-card";
+import { PortalCard } from "@/components/portal/portal-card";
 import { SendDocumentCard } from "@/components/forms/send-document";
 import { deleteCustomerAddressAction, saveCustomerAddressAction } from "@/modules/parties/actions";
 import { pickItems } from "@/lib/pick";
@@ -241,6 +242,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
           <ContactsCard partyType="customer" partyId={c.id} rows={cts} />
           <ActivityCard partyType="customer" partyId={c.id} rows={acts} />
           {openAr > 0 ? <SendDocumentCard orgId={ctx.orgId} kind="statement" id={c.id} returnTo={`/customers/${c.id}`} title="Email a statement" /> : null}
+          <PortalCard db={db} orgId={ctx.orgId} customerId={c.id} />
           {ctx.role === "owner" || ctx.role === "office" ? <MergeCard db={db} orgId={ctx.orgId} kind="customer" record={c} /> : null}
         </div>
       </div>

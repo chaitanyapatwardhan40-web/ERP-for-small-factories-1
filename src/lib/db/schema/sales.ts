@@ -15,6 +15,8 @@ import { items } from "./items";
 import { leads } from "./crm";
 
 export const QUOTE_STATUSES = ["draft", "sent", "accepted", "lost", "expired"] as const;
+export const ORDER_SOURCES = ["office", "web", "shopify", "portal", "api"] as const;
+export type OrderSource = (typeof ORDER_SOURCES)[number];
 export const ORDER_STATUSES = [
   "draft",
   "confirmed",
@@ -112,10 +114,15 @@ export const salesOrders = pgTable(
     termsDays: integer("terms_days"),
     salesRep: text("sales_rep"),
     holdReason: text("hold_reason"),
+    /** Where the order came from: typed in the office, the company's order page, Shopify, the customer portal, the API. */
+    source: text("source", { enum: ORDER_SOURCES }).notNull().default("office"),
+    /** The outside system's own id for it (a Shopify order id), so the same order never arrives twice. */
+    externalRef: text("external_ref"),
   },
   (t) => [
     uniqueIndex("sales_orders_org_number").on(t.orgId, t.number),
     index("sales_orders_status").on(t.orgId, t.status),
+    uniqueIndex("sales_orders_external").on(t.orgId, t.source, t.externalRef),
   ],
 );
 

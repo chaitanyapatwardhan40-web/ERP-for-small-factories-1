@@ -42,6 +42,7 @@ one full cycle for each on its sample company.
 | Work in process | Every line on the Work in Process account traced to its job, so the jobs add up to the account, each with its own ledger; unbilled hours and expenses by project at cost and at bill value |
 | Did we make money | Price against estimated and actual cost on every sales order, work order and project, with the variance explained in a line; margin by order on Reports; saved views pinned to Today or emailed on a schedule; four trends on Today (on-time delivery, work in progress or unbilled work, count accuracy, quote win rate); the Monday digest |
 | Email and payments | Quotes, acknowledgements, purchase orders, invoices and statements emailed from their pages with delivered, opened and bounced shown on the document (Resend); a card pay link on open invoices whose payment records itself (Stripe) |
+| Connections | Shipping labels from UPS, FedEx and USPS through EasyPost: prices, buy, print 4x6, tracking on the shipment and emailed to the customer, scans back on their own, cost to Shipping and Postage, void for a refund. A customer portal (orders, shipments with tracking, invoices with the pay link, statement, quotes, a PO sent as a file). An order page customers order from. Shopify orders in as drafts and stock levels back to the store. A read-only accountant login and the month's journal in QuickBooks Online's or Xero's import format. A REST API with keys, a limit per minute and a log of every call, signed webhooks when an order is confirmed, shipped, invoiced, received or paid, and a developer page with an OpenAPI file |
 | Day one | A trial from the pricing page with a setup checklist on Today; import of what QuickBooks, Xero and Sage 100 export (customers, vendors, items, open invoices, unpaid bills, trial balance) and of any spreadsheet (products, BOMs, price lists, stock counts, people), with a check of what will happen before anything is written; duplicate warnings on new customers, vendors and items, and a merge for the ones that slipped through |
 | Walkthrough | One full cycle per kind of business on its sample company, step by step, with what to click and what each step posts to the books. |
 | Help and trust | Searchable how-to entries in the app (the assistant answers "how do I…" from them), support with a one-business-day promise, a public pricing page with the "never extra" list and the data promise, Export everything (every table as CSV and JSON) from Settings, a public status page and changelog. |
@@ -55,7 +56,7 @@ npm run db:seed      # four sample companies, one per kind of business (about a 
 npm run dev          # http://localhost:3000
 ```
 
-Sign in as `owner@kitwise.demo` / `kitwise-demo` (also `office@` and `floor@`) and switch company
+Sign in as `owner@kitwise.demo` / `kitwise-demo` (also `office@`, `floor@` and `accountant@`) and switch company
 from the top bar; in demo mode the sign-in page opens any sample company in one click. No database
 to install: without `DATABASE_URL` the app runs on an embedded Postgres in `./.data`. `npm run
 db:reset` wipes it and reseeds.
@@ -92,6 +93,15 @@ data. Uploaded files need Vercel Blob (`BLOB_READ_WRITE_TOKEN`) to outlast a ser
 the phone up, and use a sample PIN (listed on the PIN pad: Grace Kim 2222 at Northline). The QR
 codes on printed travelers, pick lists and labels open the right screen; the camera needs the
 site on https, which Vercel gives.
+
+**Labels and Shopify.** Both need a database (not demo mode) and a company of its own: the sample
+companies buy sample labels marked SAMPLE and cannot connect. Sign up for a company, then in
+*Settings → Connections* paste an EasyPost API key (Account → API Keys; a test key makes labels
+that are not charged), and for Shopify the store address with the client ID and secret of an app
+made in the store owner's Dev Dashboard and installed on the store (scopes `read_orders`,
+`read_products`, `read_inventory`, `write_inventory`, `read_locations`), or the access token of an app made in the
+store admin before 2026. Tracking scans and new Shopify orders are sent to `APP_URL`, so they need
+the app on https. Set `KITWISE_SECRET_KEY` once: the keys are stored sealed under it.
 
 `npm run demo:snapshot` rebuilds `data/demo.tar.gz` from the seed. The image records the day it
 was built, and every date in it is moved forward to today when it is loaded

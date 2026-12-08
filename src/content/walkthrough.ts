@@ -111,11 +111,15 @@ export const STEPS: Step[] = [
     title: "Ship it",
     where: { href: "/orders", label: "Sales orders" },
     doing: [
-      "On the order: Ship in full from MAIN, carrier and tracking, with Invoice it too ticked. Or Pack a shipment for a partial.",
+      "On the order: Pack a shipment from MAIN. On the shipment, Shipping label: weigh the box, Get prices, pick UPS, FedEx or USPS and Buy label, then Print label.",
+      "Press Ship now. Or Ship in full from the order with carrier and tracking typed in, with Invoice it too ticked.",
       "Print the packing list and the certificate of conformance from the shipment.",
     ],
-    see: ["Stock drops by 30; the order moves to shipped; cost of goods is posted at the actual cost of the kits."],
-    ask: "ship this",
+    see: [
+      "Stock drops by 30; the order moves to shipped; cost of goods is posted at the actual cost of the kits.",
+      "The label's tracking number goes on the shipment and to Helix by email when it ships; its cost posts to Shipping and Postage. The sample company's labels are marked SAMPLE.",
+    ],
+    ask: "buy a label (on the shipment)",
   },
   {
     title: "Invoice it",
@@ -164,6 +168,17 @@ export const STEPS: Step[] = [
     see: ["Nobody did bookkeeping; the shop-floor events did it."],
     ask: "how are we doing",
   },
+  {
+    title: "Send the month to the accountant",
+    where: { href: "/books/accountant", label: "For your accountant" },
+    doing: [
+      "Pick last month and their software, QuickBooks Online or Xero, and press Download CSV: one journal for the month, ready for their import.",
+      "Name our accounts as theirs below once; every later month uses the names.",
+      "Their own login: sign in as accountant@kitwise.demo (password kitwise-demo). It sees every screen and changes only the books.",
+    ],
+    see: ["The file balances to the cent, and receivable and payable lines carry the customer or vendor, as QuickBooks wants."],
+    ask: "export last month for the accountant",
+  },
 ];
 
 /** Buy, stock, sell, deliver, collect: the sample wholesaler, Tidewater Restaurant Supply. */
@@ -180,6 +195,17 @@ const TRADING: Step[] = [
       "Estimated cost and gross margin on the right come from what the cases cost you.",
       "The Gantry Hotel has contract prices of its own: quote it wine glasses and the price is $46, not $52.",
     ],
+  },
+  {
+    title: "Orders from the web",
+    where: { href: "/settings/connections", label: "Connections" },
+    doing: [
+      "Today shows New orders from outside: two came in on Tidewater's order page overnight and one from Shopify.",
+      "Open the order page from Connections and order a few cases as a new restaurant: it arrives as a draft, with the customer added from the email.",
+      "Open a draft, check it and press Confirm.",
+    ],
+    see: ["Each order says where it came from. The page shows what is available, so nobody orders what is promised to someone else."],
+    ask: "web orders",
   },
   {
     title: "Take the order",
@@ -256,6 +282,7 @@ const TRADING: Step[] = [
     ],
     see: ["Cash is posted, the invoice is paid, and receivables aging on Reports goes down."],
     ask: "who owes us",
+    phone: ["Customers see their own invoices, statement and tracking in the portal. On a customer's page press See the portal as this customer."],
   },
   {
     title: "Pay the supplier",

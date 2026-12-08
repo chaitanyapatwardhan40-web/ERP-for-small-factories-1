@@ -21,31 +21,8 @@ export async function requireOrg(): Promise<Ctx> {
   return { orgId: session.org.id, userId: session.user.id, role: session.role, session };
 }
 
-/** Permission matrix. Keep it boring: five roles, a handful of capabilities. */
-const CAPS: Record<string, Role[]> = {
-  "master.edit": ["owner", "office"],
-  "sales.edit": ["owner", "office"],
-  "purchasing.edit": ["owner", "office"],
-  "inventory.edit": ["owner", "office", "shop"],
-  "inventory.post_counts": ["owner", "office"],
-  "production.edit": ["owner", "office", "shop"],
-  "shopfloor.clock": ["owner", "office", "shop"],
-  "quality.edit": ["owner", "office", "shop"],
-  "books.edit": ["owner", "accountant"],
-  "books.view": ["owner", "accountant", "office"],
-  "settings.edit": ["owner"],
-  "crm.edit": ["owner", "office"],
-  "maintenance.edit": ["owner", "office", "shop"],
-  "projects.edit": ["owner", "office"],
-  "time.log": ["owner", "office", "shop"],
-  "retail.edit": ["owner", "office", "shop"],
-};
-
-export function can(role: Role, cap: keyof typeof CAPS | string): boolean {
-  const allowed = CAPS[cap];
-  if (!allowed) return role === "owner";
-  return allowed.includes(role);
-}
+export { can, lookOnly } from "./roles";
+import { can } from "./roles";
 
 export class Forbidden extends Error {
   constructor(cap: string) {

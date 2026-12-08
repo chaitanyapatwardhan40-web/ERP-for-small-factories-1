@@ -18,6 +18,7 @@ export const CHART_TEMPLATE: AccountTemplate[] = [
   { code: "2050", name: "Accrued Purchases (received not billed)", type: "liability", subtype: "accrued_purchases" },
   { code: "2100", name: "Accrued Payroll", type: "liability", subtype: "accrued_payroll" },
   { code: "2200", name: "Sales Tax Payable", type: "liability", subtype: "sales_tax_payable" },
+  { code: "2300", name: "Postage to Pay", type: "liability", subtype: "postage_payable" },
   { code: "3000", name: "Owner's Equity", type: "equity", subtype: "owner_equity" },
   { code: "3100", name: "Opening Balance Equity", type: "equity", subtype: "opening_balance" },
   { code: "3900", name: "Retained Earnings", type: "equity", subtype: "retained_earnings" },
@@ -29,6 +30,7 @@ export const CHART_TEMPLATE: AccountTemplate[] = [
   { code: "5300", name: "Scrap", type: "expense", subtype: "scrap_expense" },
   { code: "6000", name: "Operating Expenses", type: "expense", subtype: "operating_expense" },
   { code: "6100", name: "Payroll Expense", type: "expense", subtype: "payroll_expense" },
+  { code: "6200", name: "Shipping and Postage", type: "expense", subtype: "freight_out" },
 ];
 
 export type PostingRuleTemplate = {
@@ -73,4 +75,5 @@ export const DEFAULT_RULES: PostingRuleTemplate[] = [
   { event: "inventory.adjust_up", debit: "inventory", credit: "inventory_adjustment", description: "Count found more than the book" },
   { event: "inventory.adjust_down", debit: "inventory_adjustment", credit: "inventory", description: "Count found less than the book" },
   { event: "inventory.scrap", debit: "scrap_expense", credit: "inventory", description: "Stock scrapped" },
+  { event: "shipping.label", debit: "freight_out", credit: "postage_payable", description: "Shipping label bought; the label service's charge clears Postage to Pay" },
 ];

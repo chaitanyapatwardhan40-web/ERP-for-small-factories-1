@@ -20,4 +20,7 @@ export async function audit(
     entityId: input.entityId ?? null,
     data: input.data ?? null,
   });
+  // Webhooks and web-shop stock levels follow the audited changes (src/modules/api/hooks.ts).
+  const { afterAudit } = await import("@/modules/api/hooks");
+  await afterAudit(db, input);
 }

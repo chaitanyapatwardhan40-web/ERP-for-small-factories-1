@@ -94,6 +94,8 @@ export const NAV: NavGroup[] = [
       { href: "/documents", label: "Documents" },
       { href: "/import", label: "Import data" },
       { href: "/go", label: "Front line (phones)" },
+      { href: "/settings/connections", label: "Connections" },
+      { href: "/settings/api", label: "API and webhooks" },
       { href: "/settings", label: "Settings" },
     ],
   },

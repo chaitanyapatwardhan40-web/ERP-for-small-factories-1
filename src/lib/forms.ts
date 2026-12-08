@@ -97,7 +97,12 @@ export function pickAddress(o: Record<string, unknown>, p: string) {
     postalCode: o[`${p}PostalCode`] as string | undefined,
     country: o[`${p}Country`] as string | undefined,
   };
-  return Object.values(a).some(Boolean) ? a : null;
+  return usableAddress(a);
+}
+
+/** An address with only a country (the form fills in US) is no address. */
+export function usableAddress<A extends { line1?: string | null; city?: string | null; postalCode?: string | null }>(a: A | null | undefined): A | null {
+  return a && [a.line1, a.city, a.postalCode].some((v) => typeof v === "string" && v.trim() !== "") ? a : null;
 }
 
 export function formatAddress(a: { line1?: string; line2?: string; city?: string; state?: string; postalCode?: string; country?: string } | null | undefined): string[] {

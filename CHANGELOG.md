@@ -1,5 +1,19 @@
 # What changed
 
+## 2026-12-08 · The seams: shipping labels, the accountant, a customer portal, orders from outside, an API
+
+- Shipping labels: connect an EasyPost account in Settings, Connections, and every shipment gets a Shipping label card. Weigh the box, get prices from UPS, FedEx and USPS, buy one and print the 4x6 label. The tracking number goes on the shipment and, when it ships, to the customer by email; the carrier's scans come back on their own and show on the shipment and in the portal. The label's cost posts to Shipping and Postage, and can be added to the customer's freight. A label the carrier has not scanned can be voided for a refund. The sample companies buy made-up labels marked SAMPLE.
+- For your accountant (Books): the month's journal, summed by account with customers and vendors on receivables and payables, as a file QuickBooks Online or Xero imports, or plain CSV. It balances to the cent. Each of our accounts can be given the name it has in their books. A new Accountant role sees everything and changes only the books; a banner says so and the buttons that would change anything else are gone.
+- Customer portal: a customer signs in with a link sent to their email (or one the office makes on the customer's page) and sees their orders, shipments with tracking, invoices with the pay link, their statement and quotes. They can send a purchase order as a file: it arrives as a draft order with the file attached. The office can open the portal as the customer sees it.
+- Your order page: a page at its own address where customers order the products you choose, with prices and, if you like, what is available. Orders arrive as drafts; someone new is added as a customer with a contact; they get a confirmation by email.
+- Shopify: connect a store with its app's client ID and secret (or an older app's access token). Products are matched by SKU. Each order placed in the store arrives as a draft order on its own, with the customer found by email or added, discounts and shipping, and stock levels go back to the store after each change and every morning.
+- Orders from outside are listed on Today and say where they came from; what can be promised counts the drafts waiting.
+- An API: keys made in Settings, API and webhooks; customers, products, stock, orders (placed by SKU, priced from the price list, once per reference), shipments, invoices and purchase orders; 120 calls a minute per key; every call logged. Webhooks when an order is confirmed, shipped, invoiced, received or paid, signed and retried. The developer page at /developers explains it, with an OpenAPI file. A practice copy is the sandbox: its keys start kw_test_.
+- Keys and secrets for outside services are stored sealed and never shown again. They are not copied into a practice copy or included in Export everything; the portal and the order page are off in a practice copy.
+- A ship-to with only the country filled in no longer counts as an address: the shipment, pack list and label go to the customer's address instead. The pack form starts from the same address.
+- The assistant: buy a label (on a shipment), track (on a shipment), web orders, export November for the accountant.
+- The sample companies: an accountant login (accountant@kitwise.demo) in all four, labels on the factory's recent shipments, the portal switched on, and at the wholesaler an order page with web and Shopify orders waiting. The wholesaler's customers have postal codes that match their towns.
+
 ## 2026-12-08 · A Back button
 
 - Back sits on the left of the top bar on every screen, and in the header of the phone screens. It goes to the page you came from in this tab, the same as the browser's back.

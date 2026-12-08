@@ -22,7 +22,9 @@ domain code and the relevant `docs/specs/*.md` before changing a module.
 src/app/(auth)        login, register, onboarding
 src/app/(erp)         every business screen; layout.tsx calls requireOrg()
 src/app/(erp)/print   printable documents (browser print to PDF)
-src/app/api           health, file streaming
+src/app/api           health, file streaming, the REST API (/api/v1), webhooks in (Resend, Stripe, EasyPost, Shopify), cron
+src/app/portal        the customer portal: its own sign-in cookie, no ERP layout
+src/app/order         the order page customers order from
 src/components/ui     Button, fields, ActionForm/SubmitButton, PageHeader/Card/Badge/Stat/Tabs/DL
 src/components/forms  shared form pieces (line editor, party forms, attachments, journal form)
 src/app/(public)      pages anyone can read: /for (how each kind of business uses it), pricing, status, changelog
@@ -75,6 +77,28 @@ scripts/              demo snapshot builder
 12. **The front line acts as somebody.** Actions under `/go` start with `requireGo()` and use its
     `actor` (a real user of the company) for posting and audit, and record the person
     (`employee.id`) on what they did: clock entries, count lines, notes.
+13. **The call out first, then one transaction.** A call to an outside service (buying a label,
+    a refund, Shopify) is never made inside a database transaction. Make the call, then write
+    the records in one transaction; if that fails, undo what was bought (`buyLabel` refunds the
+    label).
+14. **Events from outside are applied once.** A webhook route reads the raw body (`req.text()`),
+    checks the signature, and records the provider's event id in `inbound_events` (unique per
+    company and provider) in the same transaction that acts on it; a retry finds the row and does
+    nothing. Orders from outside also carry `source` and `externalRef`, unique per company.
+15. **Keys are sealed and shown once.** What a company gives for an outside service goes through
+    `saveIntegration` (`src/modules/integrations/service.ts`) and is stored sealed
+    (`src/lib/secrets.ts`); API keys are stored as a hash; webhook signing secrets are shown once.
+    None of them go into settings, audit details, the export (columns named like password,
+    token, secret or hash are dropped) or a practice copy. Sample and demo companies cannot
+    connect.
+16. **Roles are enforced on the server.** Every action calls `assertCan(ctx, cap)`
+    (`src/lib/roles.ts`). Hiding write controls from look-only roles (`main[data-look]` in
+    `globals.css`, `data-keep` for what they may still use) is a courtesy, not the check. The
+    accountant looks everywhere and changes only the books; read-only changes nothing.
+17. **Work for outside after the response.** `audit()` hands each write to `afterAudit`
+    (`src/modules/api/hooks.ts`), which queues webhook deliveries and a Shopify stock update to run
+    with `later()` after the response. Deliveries that fail are retried with backoff from the
+    (erp) layout and the morning cron.
 
 ## Conventions
 
@@ -126,6 +150,6 @@ free-text fallback knows it exists.
 ## Not in scope yet
 
 Row-level security policies (tenancy is enforced in the application layer and by tests), email
-in and out, bank feeds, accounting exports, EDI, carrier labels, customer and vendor portals,
+in, bank feeds, a live accounting sync (the export covers the month), EDI, a vendor portal,
 finite scheduling, multi-currency, sales-tax services, payroll, unit conversions, a till. See
 `docs/specs/roadmap.md`.

@@ -7,8 +7,16 @@ import { audit } from "@/lib/audit";
 import { orgTables } from "./export";
 import { slugify } from "./service";
 
-/** History and files stay with the real company; a practice copy starts without them. */
-const NOT_COPIED = new Set(["audit_log", "attachments", "memberships", "sessions", "messages"]);
+/**
+ * History and files stay with the real company; a practice copy starts without them. So do its
+ * connections and keys: a practice copy must never take Shopify's orders or answer the real API.
+ */
+const NOT_COPIED = new Set(["audit_log", "attachments", "memberships", "sessions", "messages", "integrations", "api_keys", "webhook_endpoints", "shop_links"]);
+
+/** The copy's settings: the source's, less what would make it face the outside (the order page, the portal). */
+function practiceSettings(settings: typeof orgs.$inferSelect.settings, sourceId: string) {
+  return { ...settings, practiceOf: sourceId, orderPage: { ...settings.orderPage, enabled: false, key: undefined }, portal: { enabled: false } };
+}
 
 type OrgTable = { name: string; table: PgTable; columns: string[] };
 
@@ -121,7 +129,7 @@ export async function createPracticeOrg(db: DbOrTx, actor: { orgId: string; user
   if (taken) slug = `${slug}-${Math.random().toString(36).slice(2, 6)}`;
   const [org] = await db
     .insert(orgs)
-    .values({ name: `${source.name} (practice)`, slug, settings: { ...source.settings, practiceOf: source.id } })
+    .values({ name: `${source.name} (practice)`, slug, settings: practiceSettings(source.settings, source.id) })
     .returning();
   const people = await db.select().from(memberships).where(eq(memberships.orgId, actor.orgId));
   if (people.length) await db.insert(memberships).values(people.map((m) => ({ orgId: org.id, userId: m.userId, role: m.role })));
@@ -139,7 +147,7 @@ export async function resetPracticeOrg(db: DbOrTx, actor: { orgId: string; userI
   const [source] = await db.select().from(orgs).where(eq(orgs.id, sourceId));
   if (!source) throw new Error("The company this copies no longer exists.");
   await wipeOrgData(db, practiceOrgId);
-  await db.update(orgs).set({ settings: { ...source.settings, practiceOf: source.id }, updatedAt: new Date() }).where(eq(orgs.id, practiceOrgId));
+  await db.update(orgs).set({ settings: practiceSettings(source.settings, source.id), updatedAt: new Date() }).where(eq(orgs.id, practiceOrgId));
   const counts = await copyOrgData(db, sourceId, practiceOrgId);
   await audit(db, { orgId: sourceId, userId: actor.userId, action: "org.practice_reset", entityType: "org", entityId: practiceOrgId, data: { rows: Object.values(counts).reduce((a, b) => a + b, 0) } });
   return counts;

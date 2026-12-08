@@ -43,6 +43,8 @@ export const ACCOUNT_SUBTYPES = [
   "scrap_expense",
   "operating_expense",
   "payroll_expense",
+  "freight_out",
+  "postage_payable",
   "other",
 ] as const;
 export type AccountSubtype = (typeof ACCOUNT_SUBTYPES)[number];

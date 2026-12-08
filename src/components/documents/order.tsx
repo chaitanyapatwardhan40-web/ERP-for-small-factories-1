@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { customers, items, orgs, salesOrderLines, salesOrders } from "@/lib/db/schema";
 import { PrintDoc } from "@/components/print";
-import { formatAddress } from "@/lib/forms";
+import { formatAddress, usableAddress } from "@/lib/forms";
 import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
 
 /** The printable document, rendered for the signed-in company or for a public link. */
@@ -13,7 +13,7 @@ export async function OrderDocument({ orgId, id }: { orgId: string; id: string }
   if (!row) notFound();
   const [org] = await db.select().from(orgs).where(eq(orgs.id, orgId));
   const lines = await db.select({ l: salesOrderLines, sku: items.sku }).from(salesOrderLines).innerJoin(items, eq(items.id, salesOrderLines.itemId)).where(eq(salesOrderLines.orderId, row.o.id)).orderBy(asc(salesOrderLines.lineNo));
-  const ship = row.o.shipTo ?? row.customer.shippingAddress ?? row.customer.billingAddress;
+  const ship = usableAddress(row.o.shipTo) ?? usableAddress(row.customer.shippingAddress) ?? usableAddress(row.customer.billingAddress);
   const bill = row.customer.billingAddress;
   return (
     <PrintDoc

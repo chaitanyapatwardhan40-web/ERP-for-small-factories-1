@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { attachments } from "@/lib/db/schema";
-import { requireOrg } from "@/lib/tenancy";
+import { assertCan, requireOrg } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
 import { formObject, optStr, reqStr, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
@@ -16,6 +16,7 @@ const MAX_BYTES = 25 * 1024 * 1024;
 export async function uploadAttachmentAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const ctx = await requireOrg();
+    assertCan(ctx, "documents.edit");
     const input = z
       .object({ entityType: reqStr, entityId: reqStr, kind: optStr, revision: optStr, note: optStr, returnTo: optStr })
       .parse(formObject(formData));
@@ -55,6 +56,7 @@ export async function uploadAttachmentAction(_prev: ActionState, formData: FormD
 
 export async function deleteAttachmentAction(formData: FormData) {
   const ctx = await requireOrg();
+  assertCan(ctx, "documents.edit");
   const id = String(formData.get("id") ?? "");
   const returnTo = String(formData.get("returnTo") ?? "/documents");
   const db = await getDb();

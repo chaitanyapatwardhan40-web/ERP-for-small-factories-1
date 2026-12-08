@@ -6,4 +6,5 @@ export const BOOKS_TABS = [
   { href: "/books/recurring", label: "Recurring" },
   { href: "/books/budgets", label: "Budgets" },
   { href: "/books/accounts", label: "Chart, rules, periods" },
+  { href: "/books/accountant", label: "For your accountant" },
 ];

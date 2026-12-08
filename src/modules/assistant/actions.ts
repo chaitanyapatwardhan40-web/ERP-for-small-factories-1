@@ -21,6 +21,8 @@ export async function askAssistantAction(_prev: AssistantState, formData: FormDa
   }
 }
 
+const CALLS_OUT = new Set(["buy_label", "send_document"]);
+
 export async function confirmAssistantAction(_prev: AssistantState, formData: FormData): Promise<AssistantState> {
   const command = String(formData.get("command") ?? "");
   let args: Record<string, unknown> = {};
@@ -33,7 +35,9 @@ export async function confirmAssistantAction(_prev: AssistantState, formData: Fo
   try {
     const ctx = await requireOrg();
     const db = await getDb();
-    done = await db.transaction((tx) => execute(tx, ctx, command, args));
+    // Buying a label and sending email call outside services: those manage their own writes, and
+    // no transaction is held open across the call.
+    done = CALLS_OUT.has(command) ? await execute(db, ctx, command, args) : await db.transaction((tx) => execute(tx, ctx, command, args));
   } catch (e) {
     return { error: errorMessage(e) };
   }

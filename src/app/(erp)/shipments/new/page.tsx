@@ -12,6 +12,7 @@ import { Field, FormGrid, Input, Select } from "@/components/ui/fields";
 import { AddressFields } from "@/components/forms/address-fields";
 import { createShipmentAction } from "@/modules/shipping/actions";
 import { fmtQty } from "@/lib/money";
+import { usableAddress } from "@/lib/forms";
 
 export const metadata = { title: "Pack a shipment" };
 
@@ -105,7 +106,7 @@ export default async function NewShipmentPage({ searchParams }: { searchParams: 
             </Field>
           </FormGrid>
           <div className="mt-3">
-            <AddressFields prefix="shipTo" value={row.o.shipTo ?? cust?.shippingAddress} title="Ship to" />
+            <AddressFields prefix="shipTo" value={usableAddress(row.o.shipTo) ?? usableAddress(cust?.shippingAddress) ?? usableAddress(cust?.billingAddress)} title="Ship to" />
           </div>
           <label className="mt-3 flex items-center gap-2 text-sm">
             <input type="checkbox" name="ship" defaultChecked /> Ship now (otherwise save as a packed draft)

@@ -7,6 +7,7 @@ import { customers, items, orgs, salesOrderLines, salesOrders, shipmentLines, sh
 import { PrintDoc } from "@/components/print";
 import { QrCode } from "@/components/qr";
 import { fmtDate, fmtQty } from "@/lib/money";
+import { usableAddress } from "@/lib/forms";
 
 export default async function PrintPackListPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -17,7 +18,7 @@ export default async function PrintPackListPage({ params }: { params: Promise<{ 
   if (!row) notFound();
   const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
   const lines = await db.select({ l: shipmentLines, sku: items.sku, description: salesOrderLines.description, ordered: salesOrderLines.qty }).from(shipmentLines).innerJoin(items, eq(items.id, shipmentLines.itemId)).innerJoin(salesOrderLines, eq(salesOrderLines.id, shipmentLines.orderLineId)).where(eq(shipmentLines.shipmentId, row.s.id));
-  const a = row.s.shipTo ?? row.customer.shippingAddress ?? row.customer.billingAddress;
+  const a = usableAddress(row.s.shipTo) ?? usableAddress(row.customer.shippingAddress) ?? usableAddress(row.customer.billingAddress);
   return (
     <PrintDoc
       title="Packing list"

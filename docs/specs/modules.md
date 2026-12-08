@@ -202,3 +202,69 @@ document components the print pages use (`src/components/documents`). Stripe: pr
 per invoice, webhook `checkout.session.completed` → `recordCustomerPayment` (idempotent on the
 payment intent), link deactivated when the invoice closes. The digest and scheduled views run from
 `/api/cron/digest` under `CRON_SECRET`.
+
+## Shipping labels (`src/modules/labels`)
+`labelMode`: `sample` on demo and sample companies (prices from `sampleRates` by weight and a zone
+from the two postal codes, made-up tracking numbers, an SVG label marked SAMPLE from
+`/api/labels/<id>`), `easypost` once a key is connected, else `off`. `labelSetup` gathers the
+return address (Settings, Company), the ship-to (the shipment's, else the customer's shipping,
+else billing; an address with only a country counts as none), the box (the company's usual box,
+weight from the products), the live label and the voided ones. `quoteLabel` creates an EasyPost
+shipment and returns its rates. `buyLabel` buys first, then in one transaction records the
+`shipment_labels` row, sets carrier, tracking and weight on the shipment, posts `shipping.label`
+(Shipping and Postage against Postage to Pay, both made on first use; nothing for a test key) and
+adds the cost to the freight when asked; if recording fails the label is refunded. `voidLabel`
+asks for a refund (refused once scanned), reverses the entry, takes the freight back off and
+clears the tracking. Scans arrive at `/api/webhooks/easypost/<hookKey>`, signed
+(`X-Hmac-Signature`: hex HMAC-SHA256 of the raw body under the NFKD webhook secret) and applied
+once per event id (`applyTracking`). `notifyShipped` emails the tracking once, after the shipment
+has shipped, when its label says to.
+
+## The accountant (`src/lib/roles.ts`, `src/modules/books/accountant.ts`)
+Role `accountant`: sees everything, changes only the books (`books.edit`), notes and saved views;
+`lookOnly` is `books` for it and `all` for read-only, and the layout hides write controls outside
+what each may change. `accountantExport`: the period's journal lines summed by account, and on
+receivables and payables by customer or vendor (`summarize`), in cents with any rounding cent on
+the largest line, written as QuickBooks Online's journal import (`quickbooksCsv`), Xero's manual
+journal import (`xeroCsv`: signed amounts, a tax rate on every line, day-first dates unless the
+currency is USD or CAD) or plain CSV. `settings.accountantExport.map` gives each of our accounts
+the name or code it has in their books.
+
+## Customer portal (`src/modules/portal`, `src/app/portal`)
+Sign-in links (`portal_links`: a hash of the token, the customer, the email, used once) last an
+hour when asked for on the portal (only for an address on the customer or one of its contacts,
+five an hour, only while the portal is on) and seven days when the office makes one. The link
+page signs in on a button press, so mail scanners do not use it up. The `kw_portal` cookie
+(`p1.<payload>.<hmac>`, 30 days) carries company, customer and email. `portalOverview` and
+`portalOrder` read orders, shipments with tracking, invoices with pay links, the statement and
+quotes. `submitPortalPo` makes a draft order with no lines (`source` portal, `externalRef`
+`po:<number>`) with the file attached as `customer-po`. The office opens a preview from the
+customer's page.
+
+## Orders from outside (`src/modules/webshop`)
+The order page (`/order/<key>`): `placeWebOrder` checks a hidden field bots fill, a nonce per page
+view (a second press makes nothing new) and five orders an hour per email; the customer is found
+by email on the customer or a contact, or added with a contact (`findOrCreateWebCustomer`); the
+draft carries `source` web; a confirmation goes to the customer. `availableToSell`: on hand in
+stock places less open confirmed lines and drafts from outside. Shopify (`shopify.ts`): a token
+from the client credentials (24 hours, cached sealed) or a legacy access token; GraphQL Admin
+2026-10. `connectShopify` reads the store and its locations and subscribes `ORDERS_CREATE` to
+`/api/webhooks/shopify/<hookKey>`; `matchShopifyProducts` links variants by SKU (`shop_links`);
+`syncShopifyStock` reads each level and sets `available` with `changeFromQuantity`, so a sale in
+the store in between is not overwritten; `receiveShopifyOrder` (signed with the client secret,
+once per event and per order) makes a draft (`source` shopify, `externalRef` the order id) with
+lines matched by variant then SKU, discounts taken off the price, shipping as freight, and what
+matched nothing in the internal note. Stock goes back after each change that moves it
+(`afterAudit`) and every morning.
+
+## API and webhooks (`src/modules/api`, `src/app/api/v1`)
+Keys `kw_live_…` (`kw_test_…` in a practice copy), read or write, stored as a SHA-256 hash.
+`handleApi`: bearer key, then 120 calls a minute per key (429 with `Retry-After`), then the route,
+then an `api_requests` row. Customers (list, get, create, update), items, stock by SKU, orders
+(list, get, create by SKU priced from the price list, once per `external_ref`, optionally
+confirmed; confirm), shipments, invoices, purchase orders; lists page by `cursor`, `limit` and
+`updated_since`; errors are `{ "error": { "code", "message" } }`. `/api/v1/openapi.json`
+describes it and `/developers` explains it. Webhooks (`webhook_endpoints`, https, a `whsec_`
+secret shown once) get `order.confirmed`, `shipment.shipped`, `invoice.created`,
+`receipt.created` and `payment.received`, signed (`Kitwise-Signature: t=<unix>,v1=<hex
+HMAC-SHA256 of "t.body">`), retried with backoff, each delivery listed with the answer.

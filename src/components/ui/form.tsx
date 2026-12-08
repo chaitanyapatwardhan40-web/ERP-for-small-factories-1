@@ -27,6 +27,7 @@ export function ActionForm({
   className = "",
   initial,
   large = false,
+  keep,
 }: {
   action: FormAction;
   children: ReactNode;
@@ -34,6 +35,8 @@ export function ActionForm({
   initial?: ActionState;
   /** Bigger messages and buttons, for phones and tablets on the front line. */
   large?: boolean;
+  /** Offered to look-only roles too: "all" for read-only and the accountant, "accountant" for the accountant alone. */
+  keep?: "all" | "accountant";
 }) {
   const [state, formAction] = useActionState(action, initial);
   const ref = useRef<HTMLFormElement>(null);
@@ -52,7 +55,7 @@ export function ActionForm({
     }
   }, [state]);
   return (
-    <form action={formAction} className={className} ref={ref}>
+    <form action={formAction} className={className} ref={ref} data-keep={keep}>
       {state?.error ? (
         <div role="alert" className={`mb-4 rounded border border-bad/30 bg-bad-soft px-3 py-2 text-bad ${large ? "text-base" : "text-sm"}`}>
           {state.error}

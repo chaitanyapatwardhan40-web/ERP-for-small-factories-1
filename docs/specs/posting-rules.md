@@ -32,6 +32,7 @@ Books → Chart, rules, periods. Rules point at account **subtypes**.
 | inventory.adjust_up | inventory | inventory_adjustment | counts / adjustments |
 | inventory.adjust_down | inventory_adjustment | inventory | counts / adjustments |
 | inventory.scrap | scrap_expense | inventory | scrap from stock |
+| shipping.label | freight_out | postage_payable | buyLabel (a carrier label; reversed by voidLabel; not posted for a test key) |
 
 Invariants (tested in `src/modules/flow.test.ts`):
 
@@ -60,3 +61,12 @@ account it was matched to and any difference on the Opening Balance Equity accou
 payables lines of the trial balance are skipped when the documents are in, so nothing is counted
 twice. Opening Balance Equity should net to the old system's equity once everything is in; what is
 left is closed to Owner's Equity by hand.
+
+## Shipping labels
+
+A label bought through EasyPost costs money the day it is bought, whether or not the customer is
+charged: `shipping.label` debits Shipping and Postage (6200, `freight_out`) and credits Postage to
+Pay (2300, `postage_payable`), both made on first use. EasyPost charges the card or balance on
+file, so the liability clears when that statement is entered as a bill or a payment against 2300.
+Adding the label to the customer's freight is separate: it raises the freight on the shipment,
+which the invoice bills as revenue. A void reverses the entry; a refused refund stays posted.

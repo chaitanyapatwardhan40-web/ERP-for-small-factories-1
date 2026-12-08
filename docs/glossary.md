@@ -96,3 +96,23 @@ The words the code uses, in the sense a shop uses them.
   matched the book (A exactly, B within 2%, C within 5%).
 - **Below zero**: when the book says the shelf cannot cover an issue, move or shipment; the app
   asks first and posts when told to go ahead, and the next count puts it right.
+- **Label**: a carrier's shipping label bought for a shipment through EasyPost, with a tracking
+  number. **Void**: asking for a label's refund before the carrier scans the package. A **sample
+  label** is made up, for the sample companies, and marked SAMPLE.
+- **Tracking**: the carrier's scans, sent back by EasyPost, in plain words on the shipment and in
+  the portal (label made, on its way, out for delivery, delivered).
+- **Accountant**: a role that sees everything and changes only the books. **Read-only**: sees
+  everything, changes nothing. **The accountant's export**: the month's journal summed by account
+  in the shape QuickBooks Online or Xero imports.
+- **Customer portal**: `/portal`, where a customer signs in with a link sent to their email and
+  sees their orders, shipments, invoices, statement and quotes, and sends a PO.
+- **Order page**: `/order/<key>`, a page customers order from without signing in.
+- **Order from outside**: a draft order that came from the order page, Shopify, the portal or the
+  API; its **source** says which, and its **external reference** (the Shopify order id, the PO
+  number) stops it arriving twice.
+- **Connection**: an outside account a company links in Settings, Connections (EasyPost,
+  Shopify). Its keys are **sealed**: stored encrypted, never shown again, not exported.
+- **API key**: what another system signs its calls to `/api/v1` with; `kw_live_` on the company,
+  `kw_test_` on its practice copy (the **sandbox**). **Webhook**: a call Kitwise makes to another
+  system's address when something happens (an order confirmed, shipped, invoiced, received or
+  paid), signed so the receiver can check it came from Kitwise.

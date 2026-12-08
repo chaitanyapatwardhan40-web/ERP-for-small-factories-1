@@ -5,7 +5,7 @@ import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { customers, inspections, items, orgs, salesOrderLines, salesOrders, shipmentLines, shipments, workOrders } from "@/lib/db/schema";
 import { PrintDoc } from "@/components/print";
-import { formatAddress } from "@/lib/forms";
+import { formatAddress, usableAddress } from "@/lib/forms";
 import { fmtDate, fmtQty } from "@/lib/money";
 
 /** Certificate of conformance for a shipment: items, lots, revisions and the final inspections behind them. */
@@ -25,7 +25,7 @@ export default async function PrintCocPage({ params }: { params: Promise<{ id: s
     .where(eq(shipmentLines.shipmentId, row.s.id));
   const wos = lines.length ? await db.select().from(workOrders).where(inArray(workOrders.salesOrderLineId, lines.map((l) => l.orderLineId))) : [];
   const finals = wos.length ? await db.select().from(inspections).where(and(eq(inspections.orgId, ctx.orgId), eq(inspections.stage, "final"), inArray(inspections.refId, wos.map((w) => w.id)))) : [];
-  const a = row.s.shipTo ?? row.customer.shippingAddress;
+  const a = usableAddress(row.s.shipTo) ?? usableAddress(row.customer.shippingAddress) ?? usableAddress(row.customer.billingAddress);
   return (
     <PrintDoc
       title="Certificate of conformance"

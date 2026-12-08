@@ -43,6 +43,13 @@
       "when": 1796655549211,
       "tag": "0005_frontline",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796757837010,
+      "tag": "0006_seams",
+      "breakpoints": true
     }
   ]
 }

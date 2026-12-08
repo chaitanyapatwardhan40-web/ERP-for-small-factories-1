@@ -96,3 +96,20 @@ textarea {
     background: white;
   }
 }
+
+/*
+ * Roles that look and do not change (src/lib/tenancy.ts lookOnly): the server
+ * refuses their changes, and the page stops offering them. Server-action forms
+ * render with a javascript: action once React has them, method="post" before.
+ * The accountant keeps the forms inside the books and any marked data-keep.
+ */
+main[data-look="all"] form[action^="javascript:"]:not([data-keep="all"]),
+main[data-look="all"] form[method="post" i]:not([data-keep="all"]),
+main[data-look="books"] form[action^="javascript:"]:not([data-keep]):not([data-area="books"] form),
+main[data-look="books"] form[method="post" i]:not([data-keep]):not([data-area="books"] form),
+main[data-look] a[href$="/new"],
+main[data-look] a[href*="/new?"],
+main[data-look] a[href$="/edit"],
+main[data-look] [data-write] {
+  display: none !important;
+}

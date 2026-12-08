@@ -12,6 +12,7 @@ import { pathFor } from "@/content/walkthrough";
 import { listProjects, runningTimers, timesheet } from "@/modules/projects/service";
 import { retailSummary } from "@/modules/retail/service";
 import { completeActivityAction } from "@/modules/parties/actions";
+import { ordersFromOutside, SOURCE_WORDS } from "@/modules/webshop/service";
 import { dismissSetupAction } from "@/modules/platform/actions";
 import { setupChecklist } from "@/modules/platform/setup";
 import { trends } from "@/modules/reports/trends";
@@ -83,6 +84,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   ]);
   const [trendRows, pins] = await Promise.all([trends(db, ctx.orgId, modes, s.date), pinnedViews(db, ctx.orgId)]);
   const pinned = (await Promise.all(pins.map(async (v) => ({ v, r: await renderView(db, ctx.orgId, v, 8) })))).filter((x) => x.r);
+  const outside = await ordersFromOutside(db, ctx.orgId);
   const [latePos, followUps] = await Promise.all([
     latePoLines(db, ctx.orgId, s.date),
     db
@@ -408,6 +410,37 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             </table>
           </Card>
         ) : null}
+        {outside.length ? (
+          <Card title="New orders from outside" actions={<Link href="/orders?status=draft" className="text-xs text-brand hover:underline">All drafts</Link>} padded={false}>
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Customer</th>
+                  <th>From</th>
+                  <th className="num">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {outside.slice(0, 8).map((o) => (
+                  <tr key={o.id}>
+                    <td>
+                      <Link href={`/orders/${o.id}`} className="text-brand hover:underline">
+                        {o.number}
+                      </Link>
+                    </td>
+                    <td>{o.customer}</td>
+                    <td className="text-xs text-ink-2">
+                      {SOURCE_WORDS[o.source] ?? o.source}
+                      {o.customerPo ? ` · ${o.customerPo}` : ""}
+                    </td>
+                    <td className="num">{Number(o.subtotal) ? fmtMoney(o.subtotal) : "lines to add"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        ) : null}
         {goods || s.openOrders.length ? (
           <Card title="Orders by promise date" actions={<Link href="/orders" className="text-xs text-brand hover:underline">All orders</Link>} padded={false}>
             {s.openOrders.length ? (
@@ -623,7 +656,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
                       <div className="text-xs">{a.summary}</div>
                     </td>
                     <td className="text-right">
-                      <form action={completeActivityAction}>
+                      <form action={completeActivityAction} data-keep="accountant">
                         <input type="hidden" name="id" value={a.id} />
                         <input type="hidden" name="returnTo" value="/" />
                         <button type="submit" className="text-xs text-brand hover:underline">

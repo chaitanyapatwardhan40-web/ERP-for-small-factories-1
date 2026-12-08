@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/register", "/api/health", "/pricing", "/status", "/changelog", "/for", "/d", "/paid", "/api/webhooks", "/api/cron", "/go", "/q"];
+const PUBLIC = ["/login", "/register", "/api/health", "/pricing", "/status", "/changelog", "/for", "/d", "/paid", "/api/webhooks", "/api/cron", "/go", "/q", "/portal", "/order", "/developers", "/api/v1"];
 
 /**
  * Optimistic check only: no cookie means straight to the login page. The
  * real session lookup happens in the (erp) layout via requireOrg(). The
  * front line (/go) and scanned codes (/q) sign in with a device and a PIN,
- * so they check for themselves.
+ * the customer portal with a link sent by email, the API with a key: each
+ * checks for itself. The order page and the developer page are public.
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

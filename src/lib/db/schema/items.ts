@@ -89,6 +89,8 @@ export const items = pgTable(
     safetyStock: qty("safety_stock").notNull().default(0),
     minOrderQty: qty("min_order_qty").notNull().default(0),
     shelfLifeDays: integer("shelf_life_days"),
+    /** Shown on the company's order page. */
+    soldOnline: boolean("sold_online").notNull().default(false),
     custom: jsonb("custom").$type<Record<string, unknown>>().notNull().default({}),
   },
   (t) => [uniqueIndex("items_org_sku").on(t.orgId, t.sku)],

@@ -48,6 +48,9 @@ import { accuracyByLocation, createCountSession, dueForCounting, type NewCount }
 import { wipByJob } from "@/modules/reports/wip";
 import { orderMargin, projectMargin, workOrderMargin } from "@/modules/reports/margin";
 import { documentSummary, sendDocument, type DocKind } from "@/modules/messages/service";
+import { buyLabel, labelMode, labelSetup, quoteLabel } from "@/modules/labels/service";
+import { TRACKING_WORDS } from "@/modules/labels/easypost";
+import { ordersFromOutside, SOURCE_WORDS } from "@/modules/webshop/service";
 
 /**
  * The assistant understands a fixed set of commands with plain-language
@@ -101,6 +104,9 @@ const SCREENS: [RegExp, string, string][] = [
   [/^documents?$/, "/documents", "Documents"],
   [/^import$/, "/import", "Import"],
   [/^settings$/, "/settings", "Settings"],
+  [/^(connections|easypost|shopify|labels? service|order page|customer portal|portal)$/, "/settings/connections", "Connections"],
+  [/^(api|api keys?|webhooks?|developers?|integrations?)$/, "/settings/api", "API and webhooks"],
+  [/^(accountant|for (the|my|our) accountant|accountant'?s? export|journal export|quickbooks export|xero export)$/, "/books/accountant", "For your accountant"],
   [/^(projects?|jobs?)$/, "/projects", "Projects"],
   [/^(time|timesheets?|time (and|&) expenses|hours)$/, "/time", "Time & expenses"],
   [/^(daily sales|counter sales|the till|till)$/, "/sales", "Daily sales"],
@@ -215,7 +221,10 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
   // --- Document numbers anywhere in the text: "open SO-00057", "SO 57".
   const numMatch = text.match(NUMBER_RE);
   const doc = numMatch ? await findByNumber(db, orgId, numMatch[1], numMatch[2]) : null;
-  const target = doc ?? (/(this|it|here|current)\b/.test(lower) && here ? { href: page.pathname, label: here.label, id: here.id, kind: here.kind } : null);
+  // "this" points at the record on screen; so does a request that only makes sense on one ("buy a label" on a shipment).
+  const onScreen = /(this|it|here|current)\b/.test(lower) || /^(buy (a )?label|print (a )?label|label|track|tracking)$/.test(lower);
+  const target = doc ?? (onScreen && here ? { href: page.pathname, label: here.label, id: here.id, kind: here.kind } : null);
+  if (!target && /^(buy (a )?label|print (a )?label)$/.test(lower)) return help("Open the shipment, then ask: buy a label.");
 
   // --- Actions on a document.
   if (target) {
@@ -224,6 +233,32 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     }
     if (/^(ship|ship in full|ship this|ship it|ship everything)\b/.test(lower) && target.kind === "order") {
       return shipConfirm(db, ctx, target.id, /\b(no invoice|without invoic)/.test(lower) ? false : true);
+    }
+    if (/^(buy (a )?label|label|print (a )?label)\b/.test(lower) && target.kind === "shipment") {
+      const mode = await labelMode(db, orgId);
+      if (mode === "off") return { type: "navigate", href: "/settings/connections", label: "Connect EasyPost first, in Connections" };
+      const setup = await labelSetup(db, orgId, target.id);
+      if (setup.live) return { type: "answer", title: `${target.label} already has a label`, lines: [`${setup.live.carrier} ${setup.live.service}, tracking ${setup.live.trackingCode}`], href: `/shipments/${target.id}` };
+      const q = await quoteLabel(db, ctx, target.id, setup.parcel);
+      const best = q.rates[0];
+      if (!best) return help(q.note ?? "No carrier offered a price for this parcel.");
+      return {
+        type: "confirm",
+        title: `Buy a ${best.carrier} ${best.service} label for ${target.label}: ${money(best.amount)}`,
+        summary: [`${setup.parcel.weightLb} lb in a ${setup.parcel.length} × ${setup.parcel.width} × ${setup.parcel.height} in box; change it on the shipment for another size`, mode === "sample" ? "Sample company: the label is made up and marked SAMPLE" : "The cheapest offered; the cost posts to Shipping and Postage", setup.notifyTo ? `Tracking goes to ${setup.notifyTo} when it ships` : "No email on file for the tracking"],
+        action: { command: "buy_label", args: { shipmentId: target.id, providerShipmentId: q.providerShipmentId, rateId: best.id, ...setup.parcel } },
+      };
+    }
+    if (/^(track|tracking|where is)\b/.test(lower) && target.kind === "shipment") {
+      const setup = await labelSetup(db, orgId, target.id);
+      const l = setup.live;
+      if (!l) return { type: "answer", title: `${target.label}: ${setup.shipment.carrier ?? "no carrier"}${setup.shipment.tracking ? ` ${setup.shipment.tracking}` : ""}`, lines: ["No label bought here, so no tracking updates."], href: `/shipments/${target.id}` };
+      return {
+        type: "answer",
+        title: `${target.label}: ${TRACKING_WORDS[l.trackingStatus ?? "unknown"] ?? l.trackingStatus}`,
+        lines: [`${l.carrier} ${l.service}, tracking ${l.trackingCode}`, l.estDelivery && l.trackingStatus !== "delivered" ? `Expected ${fmtDate(l.estDelivery)}` : ""].filter(Boolean),
+        href: l.trackingUrl ?? `/shipments/${target.id}`,
+      };
     }
     if (/^(invoice|bill the customer)\b/.test(lower) && target.kind === "shipment") {
       const [sh] = await db.select().from(shipments).where(eq(shipments.id, target.id));
@@ -467,6 +502,30 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
       rows: w.jobs.slice(0, 12).map((j) => ({ label: j.number, detail: `${j.sku} · ${fmtQty(j.qtyComplete)} of ${fmtQty(j.qty)} · ${money(j.balance)}`, href: `/books/wip?job=${j.woId}` })),
       href: "/books/wip",
     };
+  }
+  if (/^(web orders|online orders|orders from (the web|outside|shopify|the portal|the api)|new orders from outside|shopify orders)$/.test(lower)) {
+    const rows = await ordersFromOutside(db, orgId);
+    if (!rows.length) return { type: "answer", title: "No orders from outside waiting", lines: ["Orders from the order page, Shopify, the portal and the API show here until they are confirmed."], href: "/settings/connections" };
+    return {
+      type: "answer",
+      title: `${rows.length} order${rows.length === 1 ? "" : "s"} from outside to confirm`,
+      rows: rows.slice(0, 12).map((o) => ({ label: o.number, detail: `${o.customer} · from ${SOURCE_WORDS[o.source] ?? o.source}${o.customerPo ? ` · ${o.customerPo}` : ""}`, href: `/orders/${o.id}` })),
+      href: "/orders?status=draft",
+    };
+  }
+  const forAccountant = lower.match(/^(?:export|send|download)\s+(?:the\s+)?(january|february|march|april|may|june|july|august|september|october|november|december|last month|this month)(?:\s+(\d{4}))?\s+(?:for|to)\s+(?:the|my|our)\s+accountant$/);
+  if (forAccountant) {
+    const names = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+    const now = today();
+    let ym: string;
+    if (forAccountant[1] === "this month") ym = now.slice(0, 7);
+    else if (forAccountant[1] === "last month") ym = addDays(`${now.slice(0, 7)}-01`, -1).slice(0, 7);
+    else {
+      const m = names.indexOf(forAccountant[1]) + 1;
+      const y = forAccountant[2] ? Number(forAccountant[2]) : m <= Number(now.slice(5, 7)) ? Number(now.slice(0, 4)) : Number(now.slice(0, 4)) - 1;
+      ym = `${y}-${String(m).padStart(2, "0")}`;
+    }
+    return { type: "navigate", href: `/books/accountant?month=${ym}`, label: `The ${ym} journal for your accountant` };
   }
   if (keepsStock(modes) && /^(count accuracy|inventory accuracy|how accurate is (the )?(stock|inventory)|accuracy)$/.test(lower)) {
     const places = await accuracyByLocation(db, orgId, addDays(today(), -90));
@@ -723,6 +782,17 @@ export async function execute(db: DbOrTx, ctx: Ctx, command: string, args: Recor
       const r = await sendDocument(db, ctx, s("kind") as DocKind, s("id"), { to: s("to") });
       const hrefs: Record<string, string> = { quote: "/quotes", order: "/orders", po: "/purchasing", invoice: "/invoices" };
       return { message: r.sent ? `Sent to ${r.to}.` : `Kept for ${r.to}; email is not set up yet (add RESEND_API_KEY).`, href: `${hrefs[s("kind")] ?? ""}/${s("id")}` };
+    }
+    case "buy_label": {
+      need("inventory.edit");
+      const label = await buyLabel(db, ctx, {
+        shipmentId: s("shipmentId"),
+        providerShipmentId: s("providerShipmentId") || null,
+        rateId: s("rateId"),
+        parcel: { weightLb: n("weightLb"), length: n("length"), width: n("width"), height: n("height") },
+        notifyCustomer: true,
+      });
+      return { message: `Bought: ${label.carrier} ${label.service}, tracking ${label.trackingCode}. Print it from the shipment.`, href: `/shipments/${s("shipmentId")}` };
     }
     case "start_count": {
       need("inventory.edit");

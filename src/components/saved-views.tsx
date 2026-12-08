@@ -39,7 +39,7 @@ export async function SavedViews({ kind, params, current }: { kind: string; para
       ) : null}
       {open ? (
         <span className="flex flex-wrap items-center gap-2 text-xs">
-          <form action={pinViewAction}>
+          <form action={pinViewAction} data-keep="accountant">
             <input type="hidden" name="id" value={open.id} />
             <input type="hidden" name="pinned" value={open.pinned ? "0" : "1"} />
             <input type="hidden" name="returnTo" value={returnTo} />
@@ -47,7 +47,7 @@ export async function SavedViews({ kind, params, current }: { kind: string; para
               {open.pinned ? "Unpin from Today" : "Pin to Today"}
             </button>
           </form>
-          <form action={scheduleViewAction} className="flex items-center gap-1">
+          <form action={scheduleViewAction} className="flex items-center gap-1" data-keep="accountant">
             <input type="hidden" name="id" value={open.id} />
             <input type="hidden" name="returnTo" value={returnTo} />
             <select name="schedule" defaultValue={open.schedule} className="rounded border border-line bg-white px-1 py-0.5 text-xs">
@@ -60,13 +60,13 @@ export async function SavedViews({ kind, params, current }: { kind: string; para
               set
             </button>
           </form>
-          <ActionForm action={sendViewNowAction} className="inline">
+          <ActionForm action={sendViewNowAction} className="inline" keep="all">
             <input type="hidden" name="id" value={open.id} />
             <SubmitButton variant="ghost" size="sm">
               Email now
             </SubmitButton>
           </ActionForm>
-          <form action={deleteViewAction}>
+          <form action={deleteViewAction} data-keep="accountant">
             <input type="hidden" name="id" value={open.id} />
             <input type="hidden" name="returnTo" value={viewHref({ kind, params: {} })} />
             <button type="submit" className="text-ink-3 hover:text-bad">
@@ -75,7 +75,7 @@ export async function SavedViews({ kind, params, current }: { kind: string; para
           </form>
         </span>
       ) : hasFilters ? (
-        <ActionForm action={saveViewAction} className="flex items-center gap-1.5">
+        <ActionForm action={saveViewAction} className="flex items-center gap-1.5" keep="accountant">
           <input type="hidden" name="kind" value={kind} />
           <input type="hidden" name="params" value={JSON.stringify(clean)} />
           <div className="w-40">

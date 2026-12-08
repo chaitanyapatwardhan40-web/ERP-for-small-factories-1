@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { requireOrg } from "@/lib/tenancy";
+import { assertCan, requireOrg } from "@/lib/tenancy";
 import { formObject, optStr, reqStr, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
 import { VIEW_SCHEDULES } from "@/lib/db/schema";
@@ -15,6 +15,7 @@ import { deleteView, saveView, updateView, viewHref } from "./service";
 export async function saveViewAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const ctx = await requireOrg();
+    assertCan(ctx, "views.edit");
     const input = z.object({ name: reqStr, kind: reqStr, params: reqStr, pin: optStr }).parse(formObject(formData));
     const params = JSON.parse(input.params) as Record<string, string>;
     const db = await getDb();
@@ -31,6 +32,7 @@ export async function saveViewAction(_prev: ActionState, formData: FormData): Pr
 
 export async function pinViewAction(formData: FormData) {
   const ctx = await requireOrg();
+  assertCan(ctx, "views.edit");
   const id = String(formData.get("id") ?? "");
   const pinned = String(formData.get("pinned") ?? "") === "1";
   const db = await getDb();
@@ -43,6 +45,7 @@ export async function pinViewAction(formData: FormData) {
 
 export async function scheduleViewAction(formData: FormData) {
   const ctx = await requireOrg();
+  assertCan(ctx, "views.edit");
   const id = String(formData.get("id") ?? "");
   const schedule = String(formData.get("schedule") ?? "none") as (typeof VIEW_SCHEDULES)[number];
   const emailTo = String(formData.get("emailTo") ?? "").trim() || ctx.session.user.email;
@@ -58,6 +61,7 @@ export async function scheduleViewAction(formData: FormData) {
 
 export async function deleteViewAction(formData: FormData) {
   const ctx = await requireOrg();
+  assertCan(ctx, "views.edit");
   const id = String(formData.get("id") ?? "");
   const db = await getDb();
   await deleteView(db, ctx, id);

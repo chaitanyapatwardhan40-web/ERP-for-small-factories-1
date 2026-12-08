@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db";
 import { attachments, customers, invoices, items, orderChanges, salesOrderLines, salesOrders, shipments, users, workOrderOperations, workOrders } from "@/lib/db/schema";
 import { pickItems, pickLocations } from "@/lib/pick";
 import { Badge, Card, DL, PageHeader, StatusBadge } from "@/components/ui/page";
+import { SOURCE_WORDS } from "@/modules/webshop/service";
 import { Button, LinkButton } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select, Textarea } from "@/components/ui/fields";
@@ -18,7 +19,7 @@ import { DeleteCard } from "@/components/forms/delete-card";
 import { lineAmount, openReceivables } from "@/modules/sales/service";
 import { createWorkOrdersForOrderAction } from "@/modules/production/actions";
 import { shipInFullAction } from "@/modules/shipping/actions";
-import { formatAddress } from "@/lib/forms";
+import { formatAddress, usableAddress } from "@/lib/forms";
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today } from "@/lib/money";
 import { MarginCard } from "@/components/margin-card";
 import { SendDocumentCard } from "@/components/forms/send-document";
@@ -84,6 +85,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <span className="flex items-center gap-2">
             <StatusBadge status={o.status} />
             {o.holdReason ? <Badge tone="warn">on hold</Badge> : null}
+            {o.source !== "office" ? <Badge tone="info">from {SOURCE_WORDS[o.source] ?? o.source}</Badge> : null}
             <span>
               {customer.name}
               {o.customerPo ? ` · PO ${o.customerPo}` : ""}
@@ -128,7 +130,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <ActionForm action={confirmOrderFormAction} className="flex flex-wrap items-center gap-3">
             <input type="hidden" name="id" value={o.id} />
             <span className="text-sm text-ink-2">
-              Draft order.
+              {o.source === "portal" && !lines.length ? "Sent through the customer portal with the PO attached below: type its lines in with Edit, then confirm." : o.source !== "office" ? `Draft from ${o.source === "shopify" ? "Shopify" : `the ${SOURCE_WORDS[o.source]}`}: check it, then confirm.` : "Draft order."}
               {o.holdReason ? <span className="ml-1 text-warn">{o.holdReason}.</span> : creditWarning ? <span className="ml-1 text-warn">Confirming would exceed the credit limit ({fmtMoney(customer.creditLimit)}; {fmtMoney(arOpen)} open).</span> : null}
             </span>
             {(o.holdReason || creditWarning || customer.creditHold) && ctx.role === "owner" ? (
@@ -365,7 +367,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 ["Promised", fmtDate(o.promisedDate)],
                 ["Terms", `Net ${o.termsDays ?? customer.termsDays}`],
                 ["Ship via", o.shipVia],
-                ["Ship to", o.shipTo ? formatAddress(o.shipTo).join(", ") : null],
+                ["Ship to", formatAddress(usableAddress(o.shipTo)).join(", ") || null],
                 ["Sales rep", o.salesRep],
                 ["Quote", o.quoteId ? <Link key="q" href={`/quotes/${o.quoteId}`} className="text-brand hover:underline">open quote</Link> : "—"],
                 ["Notes", o.notes],

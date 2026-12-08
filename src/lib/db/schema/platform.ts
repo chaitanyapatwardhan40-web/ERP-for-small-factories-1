@@ -64,6 +64,14 @@ export type OrgSettings = {
   email?: { fromName?: string; fromEmail?: string; replyTo?: string };
   /** The Monday digest: where it goes; off when empty. */
   digest?: { to?: string };
+  /** The public order page: its address is /order/<key>. */
+  orderPage?: { enabled?: boolean; key?: string; intro?: string; showStock?: boolean };
+  /** The customer portal: customers sign in with a link sent to their email. */
+  portal?: { enabled?: boolean };
+  /** The accountant's export: their software, monthly summary or every entry, and our accounts named as theirs. */
+  accountantExport?: { format?: "qbo" | "xero"; detail?: boolean; xeroTaxRate?: string; map?: Record<string, string> };
+  /** Labels: the box most shipments go in, in inches, and whether the label's cost is added to the invoice. */
+  labels?: { box?: { length: number; width: number; height: number }; chargeCustomer?: boolean };
 };
 
 export const users = pgTable("users", {

@@ -171,6 +171,7 @@ export async function addContactAction(_prev: ActionState, formData: FormData): 
 export async function addActivityAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const ctx = await requireOrg();
+    assertCan(ctx, "notes.add");
     const input = z
       .object({ partyType: z.enum(["customer", "vendor", "lead"]), partyId: reqStr, type: z.enum(["call", "email", "meeting", "note", "visit"]).default("note"), summary: reqStr, dueAt: optStr })
       .parse(formObject(formData));
@@ -251,6 +252,7 @@ export async function deleteCustomerPriceAction(formData: FormData) {
 
 export async function completeActivityAction(formData: FormData) {
   const ctx = await requireOrg();
+  assertCan(ctx, "notes.add");
   const id = String(formData.get("id") ?? "");
   const returnTo = String(formData.get("returnTo") ?? "/");
   const db = await getDb();

@@ -16,12 +16,14 @@ import {
   shipments,
   workOrders,
   type Address,
+  type OrderSource,
   type QUOTE_STATUSES,
 } from "@/lib/db/schema";
 import { nextNumber } from "@/lib/numbering";
 import { audit } from "@/lib/audit";
 import { round4 } from "@/lib/money";
 import { rollUpCost } from "@/modules/items/service";
+import { usableAddress } from "@/lib/forms";
 
 export class SalesError extends Error {}
 
@@ -383,6 +385,10 @@ export type OrderHeaderInput = {
   discountPct?: number | null;
   termsDays?: number | null;
   salesRep?: string | null;
+  /** Where it came from when not typed in the office: the order page, Shopify, the portal, the API. */
+  source?: OrderSource;
+  /** The outside system's id for the order, so it never arrives twice. */
+  externalRef?: string | null;
 };
 
 async function loadCustomer(db: DbOrTx, actor: Actor, customerId: string) {
@@ -422,10 +428,11 @@ async function resolveOrderLines(db: DbOrTx, actor: Actor, cust: typeof customer
   return out;
 }
 
-export async function createOrder(db: DbOrTx, actor: Actor, input: OrderHeaderInput & { lines: OrderLineInput[] }) {
-  if (!input.lines.length) throw new SalesError("An order needs at least one line");
+export async function createOrder(db: DbOrTx, actor: Actor, input: OrderHeaderInput & { lines: OrderLineInput[]; allowEmpty?: boolean }) {
+  // A customer's PO sent through the portal arrives as a file: the draft waits for the office to type its lines.
+  if (!input.lines.length && !input.allowEmpty) throw new SalesError("An order needs at least one line");
   const cust = await loadCustomer(db, actor, input.customerId);
-  const lines = await resolveOrderLines(db, actor, cust, input.orderDate, input.lines, input.promisedDate ?? null);
+  const lines = input.lines.length ? await resolveOrderLines(db, actor, cust, input.orderDate, input.lines, input.promisedDate ?? null) : [];
   const number = await nextNumber(db, actor.orgId, "order");
   const subtotal = round4(lines.reduce((s, l) => s + lineAmount(l.qty, l.unitPrice, l.discountPct), 0));
   const [order] = await db
@@ -442,7 +449,7 @@ export async function createOrder(db: DbOrTx, actor: Actor, input: OrderHeaderIn
       notes: input.notes ?? null,
       internalNotes: input.internalNotes ?? null,
       quoteId: input.quoteId ?? null,
-      shipTo: input.shipTo ?? cust.shippingAddress ?? null,
+      shipTo: usableAddress(input.shipTo) ?? usableAddress(cust.shippingAddress),
       shipVia: input.shipVia ?? cust.shipVia ?? null,
       freight: round4(Number(input.freight ?? 0)),
       discountPct: Number(input.discountPct ?? 0),
@@ -450,10 +457,12 @@ export async function createOrder(db: DbOrTx, actor: Actor, input: OrderHeaderIn
       salesRep: input.salesRep ?? cust.salesRep ?? null,
       holdReason: cust.creditHold ? "Customer on credit hold" : null,
       subtotal,
+      source: input.source ?? "office",
+      externalRef: input.externalRef ?? null,
     })
     .returning();
-  await db.insert(salesOrderLines).values(lines.map((l) => ({ ...l, orderId: order.id })));
-  await audit(db, { ...actor, action: "order.create", entityType: "order", entityId: order.id });
+  if (lines.length) await db.insert(salesOrderLines).values(lines.map((l) => ({ ...l, orderId: order.id })));
+  await audit(db, { ...actor, action: "order.create", entityType: "order", entityId: order.id, data: input.source && input.source !== "office" ? { source: input.source, externalRef: input.externalRef ?? null } : undefined });
   return order;
 }
 
@@ -577,6 +586,8 @@ export async function confirmOrder(db: DbOrTx, actor: Actor, orderId: string, op
     .where(and(eq(salesOrders.id, orderId), eq(salesOrders.orgId, actor.orgId)));
   if (!o) throw new SalesError("Order not found");
   if (o.status !== "draft") throw new SalesError("Only draft orders can be confirmed");
+  const [line] = await db.select({ id: salesOrderLines.id }).from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id)).limit(1);
+  if (!line) throw new SalesError("Add the lines before confirming: this order has none yet.");
   const cust = await loadCustomer(db, actor, o.customerId);
   if (!opts.overrideCredit) {
     if (cust.creditHold) {

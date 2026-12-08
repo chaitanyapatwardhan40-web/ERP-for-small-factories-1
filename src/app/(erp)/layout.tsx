@@ -1,5 +1,6 @@
 import { Sidebar } from "@/components/layout/sidebar";
-import { requireOrg } from "@/lib/tenancy";
+import { lookOnly, requireOrg } from "@/lib/tenancy";
+import { nudgeDeliveries } from "@/modules/api/hooks";
 import { getDb } from "@/lib/db";
 import { isDemo, sharedSamples } from "@/lib/env";
 import { eq } from "drizzle-orm";
@@ -25,6 +26,9 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
   const modes = modesOf(orgRow?.settings);
   const practiceSource = orgRow?.settings.practiceOf ? await practiceOf(db, ctx.orgId) : null;
   const sharedSample = sharedSamples() && !!orgRow?.settings.demoBuiltOn;
+  const look = lookOnly(ctx.role);
+  // Webhook retries that came due go out when anyone uses the app (at most once a minute per server).
+  nudgeDeliveries();
   return (
     <div className="flex min-h-screen">
       <div className="no-print sticky top-0 h-screen">
@@ -91,8 +95,17 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
           </div>
         </header>
         <ModeNotice modes={modes} />
+        {look ? (
+          <div className="no-print border-b border-line bg-paper px-5 py-1.5 text-xs text-ink-2">
+            {look === "books"
+              ? "Accountant: you can look at everything and work in the books. Orders, stock and the rest are changed by the office."
+              : "Read only: you can look at everything. Changes are made by the office."}
+          </div>
+        ) : null}
         {/* Room at the bottom so the assistant's floating button never covers the last button on a page. */}
-        <main className="flex-1 px-6 pb-20 pt-5 print:pb-5">{children}</main>
+        <main data-look={look ?? undefined} className="flex-1 px-6 pb-20 pt-5 print:pb-5">
+          {children}
+        </main>
       </div>
       <Suspense fallback={null}>
         <AssistantPanel placeholder={ASSISTANT_PLACEHOLDER} />

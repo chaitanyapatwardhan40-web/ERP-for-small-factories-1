@@ -14,13 +14,16 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
    price history, the inventory valuation report as opening stock with lots. The QuickBooks, Xero
    and Sage 100 exports (customers, vendors, items, open AR/AP, trial balance) load today.
 4. **QuickBooks Online sync** for shops that keep their accountant on QuickBooks during transition:
-   invoices, bills, payments mirrored; a 90-day mirror before switching the ledger off.
+   invoices, bills, payments mirrored; a 90-day mirror before switching the ledger off. The
+   month's journal in QuickBooks Online's and Xero's import format, and an accountant login,
+   are built.
 5. **Scheduling v2.** Finite capacity by day per work center, drag-and-drop sequence, machine downtime
    blocking capacity, promised-date feasibility check on order confirmation.
 6. **Lot and serial traceability report** (where did heat H24-123 go). Backflush per routing step
    is built.
-7. **Customer and vendor portals** with magic links: order status, certs, quote approval, PO
-   confirmation.
+7. **Vendor portal** with sign-in links: PO confirmation, ship dates, their invoices. The
+   customer portal is built (orders, shipments with tracking, invoices, statement, quotes, a PO
+   sent as a file); quote approval and reordering in it are not.
 8. **Bank feeds (Plaid)** and reconciliation; sales tax service; 1099 report.
 9. **Vercel Workflows** for long jobs: large imports, MRP regeneration, month-end checks.
 
@@ -45,7 +48,18 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
 5. **Drop-ship** purchase orders raised from an order line, and landed cost (freight spread over
    the goods it came with).
 
+## Found while building the seams (smaller)
+
+1. **More than one box per shipment.** A label is one parcel, so several boxes go as several
+   shipments today. Return labels and an address check before buying are not built.
+2. **Shopify after the order.** New orders come in; a cancellation, refund or edit made in
+   Shopify afterwards does not. Other stores (WooCommerce, Amazon) are not connected.
+3. **The API writes customers and orders only.** Items, purchase orders and receipts are read
+   only; webhooks cover five events.
+4. **QuickBooks Desktop** (IIF) for the accountant's export; QuickBooks Online, Xero and plain
+   CSV are built.
+
 ## Deferred on purpose
 
 Multi-currency, process manufacturing (batches, yields), EDI (through a provider when a customer
-forces it), payroll (Gusto), carrier labels (EasyPost), CAD integration.
+forces it), payroll (Gusto), CAD integration.

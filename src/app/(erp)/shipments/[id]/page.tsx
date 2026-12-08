@@ -10,8 +10,14 @@ import { Button, LinkButton } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input } from "@/components/ui/fields";
 import { deleteShipmentAction, invoiceShipmentAction, shipShipmentAction, updateShipmentAction } from "@/modules/shipping/actions";
-import { formatAddress } from "@/lib/forms";
-import { fmtDateTime, fmtMoney, fmtQty, today } from "@/lib/money";
+import { formatAddress, usableAddress } from "@/lib/forms";
+import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today } from "@/lib/money";
+import { labelMode, labelSetup, scanned } from "@/modules/labels/service";
+import { voidLabelAction } from "@/modules/labels/actions";
+import { TRACKING_WORDS } from "@/modules/labels/easypost";
+import { LabelBuyer } from "@/components/labels/label-buyer";
+import { messagesFor, describeMessage } from "@/modules/messages/service";
+import { can } from "@/lib/tenancy";
 
 export default async function ShipmentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -34,6 +40,11 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
     .where(eq(shipmentLines.shipmentId, s.id));
   const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
   const value = lines.reduce((sum, l) => sum + Number(l.l.qty) * Number(l.unitPrice), 0);
+  const setup = await labelSetup(db, ctx.orgId, s.id);
+  const mode = await labelMode(db, ctx.orgId);
+  const label = setup.live;
+  const notices = (await messagesFor(db, ctx.orgId, "shipment", s.id)).slice(0, 3);
+  const mayShip = can(ctx.role, "inventory.edit");
   return (
     <>
       <PageHeader
@@ -59,11 +70,11 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
             <LinkButton href={`/print/coc/${s.id}`} variant="secondary">
               Cert of conformance
             </LinkButton>
-            {s.status === "draft" ? (
-              <form action={shipShipmentAction}>
+            {s.status === "draft" && mayShip ? (
+              <ActionForm action={shipShipmentAction}>
                 <input type="hidden" name="id" value={s.id} />
-                <Button type="submit">Ship now</Button>
-              </form>
+                <SubmitButton>Ship now</SubmitButton>
+              </ActionForm>
             ) : null}
             {s.invoiceId ? <LinkButton href={`/invoices/${s.invoiceId}`}>Open invoice</LinkButton> : null}
           </>
@@ -103,10 +114,87 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
           </table>
         </Card>
         <div className="space-y-4">
+          <Card title="Shipping label">
+            {label ? (
+              <div className="space-y-2 text-sm">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-medium">
+                    {label.carrier} {label.service}
+                  </span>
+                  <span className="tabular-nums">{fmtMoney(label.rate)}</span>
+                </div>
+                <div>
+                  Tracking{" "}
+                  {label.trackingUrl ? (
+                    <a href={label.trackingUrl} target="_blank" rel="noreferrer" className="font-mono text-brand hover:underline">
+                      {label.trackingCode}
+                    </a>
+                  ) : (
+                    <span className="font-mono">{label.trackingCode}</span>
+                  )}
+                </div>
+                <div className="text-ink-2">
+                  {label.status === "voiding" ? "Void asked for; the carrier refunds it in a few days" : (TRACKING_WORDS[label.trackingStatus ?? "unknown"] ?? label.trackingStatus)}
+                  {label.estDelivery && label.trackingStatus !== "delivered" ? ` · expected ${fmtDate(label.estDelivery)}` : ""}
+                  {label.trackingAt ? <span className="text-ink-3"> · {fmtDateTime(label.trackingAt)}</span> : null}
+                </div>
+                {label.test ? <div className="text-xs text-warn">Bought with a test key: not valid for shipping, nothing was charged.</div> : null}
+                {label.provider === "sample" ? <div className="text-xs text-warn">Sample label: not valid for shipping.</div> : null}
+                {label.notifyCustomer && !label.notifiedAt && setup.notifyTo ? <div className="text-xs text-ink-3">Tracking goes to {setup.notifyTo} when it ships</div> : null}
+                {label.status === "bought" ? (
+                  <div className="flex gap-2 pt-1">
+                    <a href={label.labelUrl ?? `/api/labels/${label.id}`} target="_blank" rel="noreferrer" className="inline-flex h-8 flex-1 items-center justify-center rounded bg-brand px-3 text-sm font-medium text-white hover:bg-brand-dark">
+                      Print label
+                    </a>
+                    {mayShip && !scanned(label) ? (
+                      <ActionForm action={voidLabelAction}>
+                        <input type="hidden" name="labelId" value={label.id} />
+                        <input type="hidden" name="shipmentId" value={s.id} />
+                        <SubmitButton variant="secondary" size="sm">
+                          Void
+                        </SubmitButton>
+                      </ActionForm>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : mode === "off" ? (
+              <p className="text-sm text-ink-2">
+                Buy UPS, FedEx and USPS labels here once EasyPost is connected in{" "}
+                <Link href="/settings/connections" className="text-brand hover:underline">
+                  Settings → Connections
+                </Link>
+                . Until then, type the carrier and tracking number below.
+              </p>
+            ) : mayShip ? (
+              <LabelBuyer shipmentId={s.id} parcel={setup.parcel} notifyTo={setup.notifyTo} chargeDefault={setup.chargeCustomer} invoiced={!!s.invoiceId} sample={mode === "sample"} />
+            ) : (
+              <p className="text-sm text-ink-3">No label yet.</p>
+            )}
+            {setup.history.length ? (
+              <div className="mt-3 border-t border-line pt-2 text-xs text-ink-3">
+                {setup.history.map((h) => (
+                  <div key={h.id}>
+                    {h.carrier} {h.service} {h.trackingCode} · {h.status === "void_refused" ? "refund refused" : `voided ${fmtDate(h.voidedAt)}`}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {notices.length ? (
+              <div className="mt-3 border-t border-line pt-2 text-xs text-ink-3">
+                {notices.map((m) => (
+                  <div key={m.id}>
+                    {m.kind === "shipment" ? "Tracking email: " : ""}
+                    {describeMessage(m)}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </Card>
           <Card title="Details">
             <DL
               rows={[
-                ["Ship to", s.shipTo ? formatAddress(s.shipTo).join(", ") : formatAddress(customer.shippingAddress).join(", ") || null],
+                ["Ship to", formatAddress(usableAddress(s.shipTo) ?? usableAddress(customer.shippingAddress) ?? usableAddress(customer.billingAddress)).join(", ") || null],
                 ["Carrier", s.carrier],
                 ["Tracking", s.tracking],
                 ["Packages", s.packages],
@@ -117,7 +205,8 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
             />
           </Card>
           <Card title="Update details">
-            <ActionForm action={updateShipmentAction} className="space-y-2">
+            {/* Buying or voiding a label rewrites carrier, tracking and weight: start the form again from them. */}
+            <ActionForm key={label ? `${label.id}-${label.status}` : "no-label"} action={updateShipmentAction} className="space-y-2">
               <input type="hidden" name="id" value={s.id} />
               <div className="grid grid-cols-2 gap-2">
                 <Input name="carrier" placeholder="Carrier" defaultValue={s.carrier ?? ""} />

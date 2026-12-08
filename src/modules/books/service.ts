@@ -43,19 +43,32 @@ export async function seedBooks(db: DbOrTx, orgId: string, year = new Date().get
 
 /** The account opening balances post against, made on first use for companies set up before it existed. */
 export async function ensureOpeningBalanceAccount(db: DbOrTx, orgId: string) {
+  return ensureAccount(db, orgId, "opening_balance");
+}
+
+/** An account of a subtype from the template, made on first use for companies set up before the template had it. */
+export async function ensureAccount(db: DbOrTx, orgId: string, subtype: AccountSubtype) {
   const [existing] = await db
     .select()
     .from(accounts)
-    .where(and(eq(accounts.orgId, orgId), eq(accounts.subtype, "opening_balance"), eq(accounts.active, true)))
+    .where(and(eq(accounts.orgId, orgId), eq(accounts.subtype, subtype), eq(accounts.active, true)))
     .limit(1);
   if (existing) return existing;
-  const tpl = CHART_TEMPLATE.find((a) => a.subtype === "opening_balance")!;
+  const tpl = CHART_TEMPLATE.find((a) => a.subtype === subtype);
+  if (!tpl) throw new PostingError(`No active account with subtype "${subtype}". Add one in Books > Chart of accounts.`);
   const [taken] = await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.orgId, orgId), eq(accounts.code, tpl.code)));
   const [created] = await db
     .insert(accounts)
     .values({ orgId, code: taken ? `${tpl.code}1` : tpl.code, name: tpl.name, type: tpl.type, subtype: tpl.subtype })
     .returning();
   return created;
+}
+
+/** Accounts added to the template after companies were set up: made on first use rather than refused. */
+const MADE_ON_FIRST_USE = new Set<AccountSubtype>(["freight_out", "postage_payable", "opening_balance"]);
+
+async function accountFor(db: DbOrTx, orgId: string, subtype: AccountSubtype) {
+  return MADE_ON_FIRST_USE.has(subtype) ? ensureAccount(db, orgId, subtype) : accountBySubtype(db, orgId, subtype);
 }
 
 async function accountBySubtype(db: DbOrTx, orgId: string, subtype: AccountSubtype) {
@@ -117,8 +130,8 @@ export async function postEvent(db: DbOrTx, input: PostEventInput): Promise<stri
       .returning();
     if (!rule) rule = { id: "", orgId: input.orgId, event: def.event, debitSubtype: def.debit, creditSubtype: def.credit, description: def.description, createdAt: new Date(), updatedAt: new Date() };
   }
-  const debitAcct = await accountBySubtype(db, input.orgId, input.debitSubtype ?? rule.debitSubtype);
-  const creditAcct = await accountBySubtype(db, input.orgId, input.creditSubtype ?? rule.creditSubtype);
+  const debitAcct = await accountFor(db, input.orgId, input.debitSubtype ?? rule.debitSubtype);
+  const creditAcct = await accountFor(db, input.orgId, input.creditSubtype ?? rule.creditSubtype);
   await assertPeriodOpen(db, input.orgId, input.date);
   const number = await nextNumber(db, input.orgId, "journal");
   const [entry] = await db

@@ -21,6 +21,7 @@ import {
   updateShipmentDetails,
   voidInvoice,
 } from "./service";
+import { notifyShipped } from "@/modules/labels/service";
 
 const method = z.enum(["check", "ach", "card", "cash", "other"]).default("check");
 
@@ -61,13 +62,18 @@ export async function createShipmentAction(_prev: ActionState, formData: FormDat
   });
 }
 
-export async function shipShipmentAction(formData: FormData) {
-  const ctx = await requireOrg();
-  assertCan(ctx, "inventory.edit");
-  const id = String(formData.get("id") ?? "");
-  const db = await getDb();
-  await db.transaction((tx) => shipShipment(tx, ctx, id));
-  revalidatePath(`/shipments/${id}`);
+export async function shipShipmentAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return withFormErrors(async () => {
+    const ctx = await requireOrg();
+    assertCan(ctx, "inventory.edit");
+    const { id, force } = z.object({ id: reqStr, force: optStr }).parse(formObject(formData));
+    const db = await getDb();
+    await db.transaction((tx) => shipShipment(tx, ctx, id, { allowNegative: force === "1" }));
+    const notice = await notifyShipped(db, ctx, id).catch(() => null);
+    revalidatePath(`/shipments/${id}`);
+    if (!notice) return { ok: "Shipped." };
+    return { ok: notice.sent ? `Shipped. The tracking number went to ${notice.to}.` : `Shipped. The tracking email to ${notice.to} is kept unsent until email is set up.` };
+  }, formData);
 }
 
 export async function updateShipmentAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

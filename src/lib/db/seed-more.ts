@@ -192,6 +192,10 @@ export async function seedWholesaler(db: DbOrTx, u: DemoUsers) {
     ["Fresh Fork Meal Prep", "Hinesville", "GA", 30, 15000, 0, "Meal prep"],
     ["Old Mill Pizza", "Statesboro", "GA", 15, 5000, 0, "Restaurant"],
   ];
+  // Savannah gets one of its own codes; the towns around it have theirs.
+  // (The Savannah code is drawn for every customer so the rest of the sample stays the same.)
+  const ZIP: Record<string, string> = { "Tybee Island": "31328", Pooler: "31322", Bluffton: "29910", "Richmond Hill": "31324", Hinesville: "31313", Statesboro: "30458" };
+  const zipFor = (city: string, savannah: string) => ZIP[city] ?? savannah;
   const cust: Record<string, string> = {};
   let cn = 1;
   for (const [name, city, state, terms, limit, disc, industry] of C) {
@@ -211,7 +215,7 @@ export async function seedWholesaler(db: DbOrTx, u: DemoUsers) {
         creditHold: name === "Old Mill Pizza",
         email: `kitchen@${name.toLowerCase().replace(/[^a-z]+/g, "")}.example.com`,
         phone: `(912) 555-0${between(100, 199)}`,
-        billingAddress: { line1: `${between(100, 2400)} ${pick(["Bay St", "Abercorn St", "Bull St", "River Rd", "Victory Dr"])}`, city, state, postalCode: String(between(31401, 31419)), country: "US" },
+        billingAddress: { line1: `${between(100, 2400)} ${pick(["Bay St", "Abercorn St", "Bull St", "River Rd", "Victory Dr"])}`, city, state, postalCode: zipFor(city, String(between(31401, 31419))), country: "US" },
       })
       .returning();
     cust[name] = c.id;

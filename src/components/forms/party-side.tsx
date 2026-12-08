@@ -42,7 +42,7 @@ export function ContactsCard({ partyType, partyId, rows }: { partyType: "custome
 export function ActivityCard({ partyType, partyId, rows }: { partyType: "customer" | "vendor" | "lead"; partyId: string; rows: (typeof activities.$inferSelect)[] }) {
   return (
     <Card title="Activity">
-      <ActionForm action={addActivityAction} className="mb-3 flex gap-2">
+      <ActionForm action={addActivityAction} className="mb-3 flex gap-2" keep="accountant">
         <input type="hidden" name="partyType" value={partyType} />
         <input type="hidden" name="partyId" value={partyId} />
         <Select name="type" className="w-28" defaultValue="note">
@@ -68,7 +68,7 @@ export function ActivityCard({ partyType, partyId, rows }: { partyType: "custome
                   {a.dueAt ? ` · ${a.done ? "done" : `due ${fmtDateTime(a.dueAt)}`}` : ""}
                 </span>
                 {a.dueAt && !a.done ? (
-                  <form action={completeActivityAction}>
+                  <form action={completeActivityAction} data-keep="accountant">
                     <input type="hidden" name="id" value={a.id} />
                     <input type="hidden" name="returnTo" value={partyType === "customer" ? `/customers/${partyId}` : partyType === "vendor" ? `/vendors/${partyId}` : `/crm/${partyId}`} />
                     <button type="submit" className="text-brand hover:underline">
