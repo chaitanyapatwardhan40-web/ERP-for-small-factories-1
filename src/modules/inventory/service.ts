@@ -34,7 +34,47 @@ export type MoveInput = {
   /** Posting-rule event; omit for cost-neutral moves between locations. */
   glEvent?: string | null;
   allowNegative?: boolean;
+  /**
+   * Take the lot exactly as given, "no lot" included. Without it, stock going
+   * out with no lot named comes from whatever is there: see takeFrom.
+   */
+  exactLot?: boolean;
 };
+
+/**
+ * Where stock going out with no lot named comes from: what is kept without a
+ * lot first, then lots oldest first. Whatever the shelf does not cover stays
+ * without a lot (a movement allowed below zero).
+ */
+async function takeFrom(db: DbOrTx, orgId: string, itemId: string, locationId: string, need: number): Promise<{ lot: string | null; qty: number }[]> {
+  const held = await db
+    .select({
+      lot: inventoryTransactions.lotNumber,
+      qty: sql<number>`sum(${inventoryTransactions.qty})`.mapWith(Number),
+      first: sql<string>`min(${inventoryTransactions.postedAt})`,
+    })
+    .from(inventoryTransactions)
+    .where(and(eq(inventoryTransactions.orgId, orgId), eq(inventoryTransactions.itemId, itemId), eq(inventoryTransactions.locationId, locationId)))
+    .groupBy(inventoryTransactions.lotNumber)
+    .having(sql`sum(${inventoryTransactions.qty}) > 0.00001`);
+  if (!held.some((h) => h.lot)) return [{ lot: null, qty: need }];
+  const order = [...held].sort((a, b) => (a.lot === null ? -1 : b.lot === null ? 1 : String(a.first).localeCompare(String(b.first)) || a.lot.localeCompare(b.lot)));
+  const out: { lot: string | null; qty: number }[] = [];
+  let left = round4(need);
+  for (const h of order) {
+    if (left <= 1e-9) break;
+    const take = round4(Math.min(left, h.qty));
+    if (take <= 0) continue;
+    out.push({ lot: h.lot, qty: take });
+    left = round4(left - take);
+  }
+  if (left > 1e-9) {
+    const none = out.find((p) => p.lot === null);
+    if (none) none.qty = round4(none.qty + left);
+    else out.push({ lot: null, qty: left });
+  }
+  return out;
+}
 
 /**
  * Record one stock movement. Inbound movements with a cost update the item's
@@ -91,33 +131,40 @@ export async function moveStock(db: DbOrTx, input: MoveInput) {
     });
   }
 
-  const [txn] = await db
+  // Out with no lot named: split across the lots on the shelf, so no lot is left below zero while another holds the stock.
+  const pieces = qty < 0 && !input.lotNumber && !input.exactLot ? await takeFrom(db, input.orgId, input.itemId, input.locationId, -qty) : [{ lot: input.lotNumber ?? null, qty: Math.abs(qty) }];
+  const txns = await db
     .insert(inventoryTransactions)
-    .values({
-      orgId: input.orgId,
-      itemId: input.itemId,
-      locationId: input.locationId,
-      lotNumber: input.lotNumber ?? null,
-      qty,
-      unitCost,
-      type: input.type,
-      refType: input.refType,
-      refId: input.refId,
-      memo: input.memo,
-      createdBy: input.userId ?? null,
-      journalEntryId,
-    })
+    .values(
+      pieces.map((p) => ({
+        orgId: input.orgId,
+        itemId: input.itemId,
+        locationId: input.locationId,
+        lotNumber: p.lot,
+        qty: qty < 0 ? -p.qty : p.qty,
+        unitCost,
+        type: input.type,
+        refType: input.refType,
+        refId: input.refId,
+        memo: input.memo,
+        createdBy: input.userId ?? null,
+        journalEntryId,
+      })),
+    )
     .returning();
-  return { txn, unitCost, value: round4(Math.abs(qty) * unitCost) };
+  return { txn: txns[0], txns, unitCost, value: round4(Math.abs(qty) * unitCost) };
 }
 
 /** Transfer between two locations; cost-neutral, no ledger entry. */
 export async function transferStock(
   db: DbOrTx,
-  input: { orgId: string; userId?: string | null; itemId: string; fromLocationId: string; toLocationId: string; qty: number; lotNumber?: string | null; memo?: string },
+  input: { orgId: string; userId?: string | null; itemId: string; fromLocationId: string; toLocationId: string; qty: number; lotNumber?: string | null; memo?: string; allowNegative?: boolean },
 ) {
   const out = await moveStock(db, { ...input, locationId: input.fromLocationId, qty: -Math.abs(input.qty), type: "move_out", refType: "transfer" });
-  await moveStock(db, { ...input, locationId: input.toLocationId, qty: Math.abs(input.qty), type: "move_in", unitCost: out.unitCost, refType: "transfer", refId: out.txn.id });
+  // Each lot arrives as the lot it left as.
+  for (const t of out.txns) {
+    await moveStock(db, { ...input, locationId: input.toLocationId, qty: Math.abs(Number(t.qty)), lotNumber: t.lotNumber, type: "move_in", unitCost: out.unitCost, refType: "transfer", refId: out.txn.id });
+  }
 }
 
 /** On-hand and ledger value per item. Value = sum(qty * unit cost) = GL inventory. */

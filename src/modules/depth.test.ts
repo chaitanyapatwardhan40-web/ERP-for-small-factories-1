@@ -285,7 +285,8 @@ describe("export everything", () => {
     const people = strFromU8(files["csv/people.csv"]);
     expect(people).toContain("o@depth.test");
     expect(people).not.toMatch(/passwordHash|password_hash/);
-    for (const name of Object.keys(files)) expect(name).not.toMatch(/session/i);
+    // Sign-ins and the phones set up for the floor are plumbing, not records.
+    for (const name of Object.keys(files)) expect(name).not.toMatch(/(^|\/)(sessions|devices)\.(csv|json)$/);
   });
 });
 

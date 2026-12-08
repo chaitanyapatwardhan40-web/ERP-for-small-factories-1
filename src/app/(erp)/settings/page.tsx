@@ -16,6 +16,7 @@ import { emailConfigured } from "@/modules/messages/provider";
 import { stripeConfigured } from "@/modules/payments/stripe";
 import { businessTypeOf, modesOf } from "@/lib/modes";
 import { fmtDateTime } from "@/lib/money";
+import { FrontLineCard } from "@/components/settings/front-line-card";
 
 export const metadata = { title: "Settings" };
 
@@ -101,6 +102,7 @@ export default async function SettingsPage() {
               <SubmitButton>Save settings</SubmitButton>
             </ActionForm>
           </Card>
+          {ctx.role === "owner" ? <FrontLineCard orgId={ctx.orgId} /> : null}
           <Card title="Audit log" padded={false}>
             <table className="data">
               <thead>

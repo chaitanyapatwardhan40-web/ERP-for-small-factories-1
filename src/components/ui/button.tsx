@@ -2,7 +2,7 @@ import Link from "@/components/ui/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 type Variant = "primary" | "secondary" | "danger" | "ghost";
-type Size = "sm" | "md";
+type Size = "sm" | "md" | "lg";
 
 const base =
   "inline-flex items-center justify-center gap-1.5 rounded font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap";
@@ -15,6 +15,8 @@ const variants: Record<Variant, string> = {
 const sizes: Record<Size, string> = {
   sm: "h-8 px-3 text-sm",
   md: "h-9 px-3.5 text-sm",
+  /** The front line: a thumb-sized target. */
+  lg: "h-14 px-5 text-lg",
 };
 
 export function buttonClass(variant: Variant = "primary", size: Size = "md", extra = "") {

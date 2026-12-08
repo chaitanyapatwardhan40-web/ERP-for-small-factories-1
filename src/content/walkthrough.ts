@@ -10,6 +10,8 @@ export type Step = {
   doing: string[];
   see: string[];
   ask?: string;
+  /** The same step on a phone or tablet under /go, where it has one. */
+  phone?: string[];
 };
 
 /**
@@ -80,6 +82,10 @@ export const STEPS: Step[] = [
       "Over-receipt is allowed up to the tolerance in Settings; a short delivery can be closed short.",
     ],
     ask: "receive this (on the PO), then pay BILL-00012",
+    phone: [
+      "Open /go on a phone and sign in as Jess Taylor, PIN 3333. Receive lists what is due in.",
+      "Or scan the QR code on the PO printout. Every line is set to what is due: tap Received.",
+    ],
   },
   {
     title: "Build it",
@@ -95,6 +101,11 @@ export const STEPS: Step[] = [
       "The Schedule shows load by work center while this is open.",
     ],
     ask: "clock in Grace Kim on WO-00050",
+    phone: [
+      "Print the traveler: the job and each step carry a QR code. On /go sign in as Grace Kim, PIN 2222, and scan a step.",
+      "Tap Start, then Done with the good quantity. The pick list print says where each part is on the shelf.",
+      "Robot arm and frame mount kits use their screws and labels at the Kit & label or Fit panels step: those parts come off the shelf when the step is reported, nobody issues them.",
+    ],
   },
   {
     title: "Ship it",
@@ -128,6 +139,20 @@ export const STEPS: Step[] = [
     ],
     see: ["Cash is posted, the invoice is paid, and AR aging on Reports goes down."],
     ask: "payment on INV-00087",
+  },
+  {
+    title: "Count a shelf",
+    where: { href: "/inventory/counts", label: "Cycle counts" },
+    doing: [
+      "Cycle counts lists the sheets: eight weeks of weekly counts, one counted yesterday waiting for review, and today's sheet of what is due.",
+      "Open the one in review. The lines that are off are ticked: send them back to count again, or press Post.",
+    ],
+    see: [
+      "Posting turns each difference into an adjustment at average cost. Lines that match post nothing but still count towards accuracy.",
+      "Accuracy by place shows here and trends on Today. Books, WIP and unbilled shows what sits in each open job.",
+    ],
+    ask: "count accuracy",
+    phone: ["On /go tap Count and open today's sheet. One line at a time: type what is on the shelf and press Save count.", "The sheet is blind, so the book never shows. Found something not on the sheet? Add it at the bottom."],
   },
   {
     title: "Look at the books",
@@ -207,6 +232,7 @@ const TRADING: Step[] = [
       "Receiving posts Inventory and Accrued purchases; the bill moves it to Payables.",
     ],
     ask: "receive this (on the PO)",
+    phone: ["On /go sign in as Andre Wilkins, PIN 2222. Receive, then the ClearView Glass PO, or scan the QR code on its printout.", "Change a quantity with the big minus and plus if the delivery is short, and tap Received."],
   },
   {
     title: "Ship what you have",
@@ -219,6 +245,7 @@ const TRADING: Step[] = [
     ],
     see: ["Stock drops, the order moves to shipped, and cost of goods posts at what the glasses cost you."],
     ask: "ship this",
+    phone: ["Print the pick list from the order: it says where each line is (some stock is on the mezzanine). Scan its code on /go to open the order.", "Lines are set to what is left to ship, up to what is on the shelf. Tap Ship."],
   },
   {
     title: "Get paid",
@@ -238,10 +265,14 @@ const TRADING: Step[] = [
   },
   {
     title: "Count the shelf",
-    where: { href: "/inventory", label: "Inventory" },
-    doing: ["Inventory shows what is on hand by product and location.", "On a product, Adjust / count posts the counted quantity with a reason."],
-    see: ["The ledger posts the value of the difference, and the count stays in the product's history."],
-    ask: "stock of GLS-WINE-12",
+    where: { href: "/inventory/counts", label: "Cycle counts" },
+    doing: [
+      "Cycle counts: weekly sheets for two months, one counted yesterday waiting for review, and today's sheet of what is due.",
+      "Open the one in review, send the ticked lines back or press Post. Print shelf labels from Stock locations.",
+    ],
+    see: ["The ledger posts the value of each difference. Accuracy shows by place, main floor and mezzanine, and trends on Today."],
+    ask: "count accuracy",
+    phone: ["On /go tap Count and open today's sheet, or scan a shelf label and press Count this place.", "Type what is there, line by line. The sheet is blind: the book never shows."],
   },
   {
     title: "Look at the books",
@@ -292,6 +323,10 @@ const SERVICES: Step[] = [
     ],
     see: ["Each entry keeps the bill rate and the cost rate of the day it was logged, so a later pay rise does not rewrite old jobs."],
     ask: "log 6 hours on PRJ-00012",
+    phone: [
+      "On /go sign in as Marcus Bell, PIN 2222. Projects lists the jobs he worked on lately first.",
+      "Open one: Start the timer on arrival, Stop when leaving. Add an expense with a photo of the receipt; the photo is kept with it.",
+    ],
   },
   {
     title: "Add materials and costs",

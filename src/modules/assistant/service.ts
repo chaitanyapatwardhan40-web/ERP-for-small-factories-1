@@ -30,7 +30,7 @@ import type { Ctx } from "@/lib/tenancy";
 import { NUMBER_RE, parseHours, parseMoney } from "./parse";
 import { orgModes, orgProfile } from "@/modules/platform/service";
 import { hiddenByModes } from "@/lib/nav";
-import type { Modes } from "@/lib/modes";
+import { keepsStock, type Modes } from "@/lib/modes";
 import { deleteProject, invoiceProject, listProjects, logTime, runningTimers, startTimer, stopTimer, timesheet, unbilled } from "@/modules/projects/service";
 import { retailSummary } from "@/modules/retail/service";
 import { helpFor, searchHelp } from "@/content/help";
@@ -44,6 +44,8 @@ import { arAging, apAging, createInvoiceFromShipment, recordCustomerPayment, shi
 import { acceptQuote, addOrderLine, confirmOrder, deleteOrder, deleteQuote, setQuoteStatus } from "@/modules/sales/service";
 import { clockIn, createWorkOrder, deleteWorkOrder, releaseWorkOrder, scheduleBoard } from "@/modules/production/service";
 import { balanceOfSubtype } from "@/modules/books/service";
+import { accuracyByLocation, createCountSession, dueForCounting, type NewCount } from "@/modules/counts/service";
+import { wipByJob } from "@/modules/reports/wip";
 import { orderMargin, projectMargin, workOrderMargin } from "@/modules/reports/margin";
 import { documentSummary, sendDocument, type DocKind } from "@/modules/messages/service";
 
@@ -75,6 +77,9 @@ const SCREENS: [RegExp, string, string][] = [
   [/^vendors?|suppliers?$/, "/vendors", "Vendors"],
   [/^(items?|parts?|boms?|items? and boms?)$/, "/items", "Items"],
   [/^(inventory|stock)$/, "/inventory", "Inventory"],
+  [/^(cycle counts?|count sheets?|counts)$/, "/inventory/counts", "Cycle counts"],
+  [/^(wip ledger|work in process|unbilled work)$/, "/books/wip", "WIP and unbilled"],
+  [/^(front line|phones|devices)$/, "/go", "Front line"],
   [/^(work orders?|wos?|jobs?)$/, "/work-orders", "Work orders"],
   [/^schedule$/, "/schedule", "Schedule"],
   [/^(shop floor|floor)$/, "/shop-floor", "Shop floor"],
@@ -453,6 +458,43 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
       href: "/orders/backorders",
     };
   }
+  if (modes.make && /^(wip|what('s| is) in wip|what('s| is) on the floor|work in progress)$/.test(lower)) {
+    const w = await wipByJob(db, orgId);
+    return {
+      type: "answer",
+      title: `${money(w.jobsTotal)} in ${w.jobs.length} open job${w.jobs.length === 1 ? "" : "s"}`,
+      lines: Math.abs(w.notTied) >= 0.005 ? [`Plus ${money(w.notTied)} posted to Work in Process by hand`] : undefined,
+      rows: w.jobs.slice(0, 12).map((j) => ({ label: j.number, detail: `${j.sku} · ${fmtQty(j.qtyComplete)} of ${fmtQty(j.qty)} · ${money(j.balance)}`, href: `/books/wip?job=${j.woId}` })),
+      href: "/books/wip",
+    };
+  }
+  if (keepsStock(modes) && /^(count accuracy|inventory accuracy|how accurate is (the )?(stock|inventory)|accuracy)$/.test(lower)) {
+    const places = await accuracyByLocation(db, orgId, addDays(today(), -90));
+    const lines = places.reduce((n, p) => n + p.lines, 0);
+    const right = places.reduce((n, p) => n + p.right, 0);
+    if (!lines) return { type: "answer", title: "No counts posted in 90 days", lines: ["Start one: count what is due."], href: "/inventory/counts" };
+    return { type: "answer", title: `${Math.round((right / lines) * 100)}% of counted lines right, 90 days`, rows: places.map((p) => ({ label: p.location, detail: `${p.locationName} · ${p.right} of ${p.lines} right · ${p.pct === null ? "" : `${Math.round(p.pct)}%`}` })), href: "/inventory/counts" };
+  }
+  if (keepsStock(modes) && /^(what('s| is) due (for|to) (count|counting)|due for counting|counts? due)$/.test(lower)) {
+    const due = await dueForCounting(db, orgId);
+    const named = due.length ? await db.select({ id: items.id, sku: items.sku, name: items.name }).from(items).where(inArray(items.id, due.slice(0, 12).map((d) => d.itemId))) : [];
+    return {
+      type: "answer",
+      title: `${due.length} product${due.length === 1 ? "" : "s"} due for counting`,
+      rows: due.slice(0, 12).map((d) => {
+        const it = named.find((x) => x.id === d.itemId);
+        return { label: it?.sku ?? "", detail: `${it?.name ?? ""} · class ${d.cls} · ${d.lastAt ? `last counted ${fmtDate(d.lastAt)}` : "never counted"}`, href: `/items/${d.itemId}` };
+      }),
+      href: "/inventory/counts",
+    };
+  }
+  const countIt = keepsStock(modes) ? lower.match(/^(?:start (?:a )?count(?: of)?|count)\s+(what(?:'s| is) due|class ([abc])|(.+))$/) : null;
+  if (countIt) {
+    if (countIt[1].startsWith("what")) return { type: "confirm", title: "Start a count of what is due", summary: ["Up to 25 lines, A products first, blind"], action: { command: "start_count", args: { kind: "due" } } };
+    if (countIt[2]) return { type: "confirm", title: `Count class ${countIt[2].toUpperCase()}`, summary: ["Every product in the class, everywhere it is kept, blind"], action: { command: "start_count", args: { kind: "class", abcClass: countIt[2].toUpperCase() } } };
+    const [loc] = await db.select().from(locations).where(and(eq(locations.orgId, orgId), sql`lower(${locations.code}) = ${countIt[3].trim()}`));
+    if (loc) return { type: "confirm", title: `Count ${loc.code}`, summary: [`Everything on the book at ${loc.name}, blind`], action: { command: "start_count", args: { kind: "location", locationId: loc.id } } };
+  }
   if (modes.serve && /^(unbilled|what can (i|we) (invoice|bill)|ready to (invoice|bill)|wip)$/.test(lower)) {
     const rows = (await listProjects(db, orgId, { status: "open" })).filter((r) => r.p.billing === "tm" && r.s.unbilled > 0).sort((a, b) => b.s.unbilled - a.s.unbilled);
     const total = rows.reduce((n, r) => n + r.s.unbilled, 0);
@@ -599,6 +641,8 @@ function suggestionsFor(m: Modes): { label: string; text: string }[] {
   if (m.retail) out.push({ label: "How were sales", text: "sales" }, { label: "Best sellers", text: "best sellers" }, { label: "Enter a day", text: "enter a day" });
   if (m.make || m.stock || m.sellOnline) out.push({ label: "Late orders", text: "late orders" });
   if ((m.stock || m.sellOnline) && !m.make) out.push({ label: "On backorder", text: "what's on backorder" });
+  if (m.make) out.push({ label: "What is in WIP", text: "wip" });
+  if (m.make || m.stock) out.push({ label: "Count accuracy", text: "count accuracy" });
   if (m.make || m.stock || m.retail || m.sellOnline) out.push({ label: "What to buy", text: "what to buy" });
   out.push({ label: "Did we make money", text: m.serve && !m.make && !m.stock ? "what did we make on PRJ-00001" : "what did we make on SO-00057" });
   out.push({ label: "Who owes us", text: "who owes us" }, { label: "Bills due", text: "bills due" }, { label: "Cash", text: "cash" }, { label: "How do I…", text: m.serve ? "how do I invoice a project" : m.retail ? "how do I enter a day" : "how do I receive a delivery" });
@@ -679,6 +723,13 @@ export async function execute(db: DbOrTx, ctx: Ctx, command: string, args: Recor
       const r = await sendDocument(db, ctx, s("kind") as DocKind, s("id"), { to: s("to") });
       const hrefs: Record<string, string> = { quote: "/quotes", order: "/orders", po: "/purchasing", invoice: "/invoices" };
       return { message: r.sent ? `Sent to ${r.to}.` : `Kept for ${r.to}; email is not set up yet (add RESEND_API_KEY).`, href: `${hrefs[s("kind")] ?? ""}/${s("id")}` };
+    }
+    case "start_count": {
+      need("inventory.edit");
+      const kind = s("kind");
+      const what: NewCount = kind === "location" ? { kind: "location", locationId: s("locationId") } : kind === "class" ? { kind: "class", abcClass: (s("abcClass") || "A") as "A" | "B" | "C" } : { kind: "due" };
+      const sheet = await createCountSession(db, ctx, { ...what, blind: true });
+      return { message: `${sheet.number} is open: count it on a tablet under /go, or print the sheet.`, href: `/inventory/counts/${sheet.id}` };
     }
     case "receive_po": {
       need("inventory.edit");

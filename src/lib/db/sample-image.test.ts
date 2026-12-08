@@ -111,6 +111,11 @@ describe("sample companies on a shared database", () => {
     expect(samplesDue([sample(day)], at(1))).toBe("put-back");
     // A practice copy follows the calendar but is never what triggers a put-back.
     expect(samplesDue([{ id: randomUUID(), settings: { demoBuiltOn: addDays(day, -1), practiceOf: randomUUID() } }], at(9))).toBe("roll");
+    // A newer image on the server is put back at once, whatever the hour.
+    const current = { id: randomUUID(), settings: { demoBuiltOn: day, demoResetOn: day, demoImage: "aaaaaaaaaaaa" } };
+    expect(samplesDue([current], at(3), "aaaaaaaaaaaa")).toBeNull();
+    expect(samplesDue([current], at(3), "bbbbbbbbbbbb")).toBe("put-back");
+    expect(samplesDue([current], at(3), null)).toBeNull();
   });
 
   it("moves only the sample companies forward when the date changes", async () => {

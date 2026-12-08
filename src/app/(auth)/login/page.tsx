@@ -2,6 +2,7 @@ import Link from "@/components/ui/link";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, Input } from "@/components/ui/fields";
 import { DEMO_LOGIN, showsDemoLogin } from "@/lib/env";
+import { safeNext } from "@/lib/next-path";
 import { demoEnterAction, loginAction } from "@/modules/platform/actions";
 import { GUIDES } from "@/content/business";
 
@@ -9,7 +10,9 @@ export const metadata = { title: "Sign in" };
 // Demo mode is decided by the server environment at request time.
 export const dynamic = "force-dynamic";
 
-export default function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const { next: asked } = await searchParams;
+  const next = safeNext(asked);
   const demo = showsDemoLogin();
   return (
     <div className="space-y-5">
@@ -21,6 +24,7 @@ export default function LoginPage() {
             {GUIDES.map((g) => (
               <form key={g.type} action={demoEnterAction}>
                 <input type="hidden" name="type" value={g.type} />
+                {next ? <input type="hidden" name="next" value={next} /> : null}
                 <button type="submit" className="group flex w-full items-center gap-3 rounded-md border border-line bg-white px-3 py-2.5 text-left hover:border-brand hover:bg-brand-soft">
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
@@ -52,6 +56,7 @@ export default function LoginPage() {
         </div>
       ) : null}
       <ActionForm action={loginAction} className="space-y-4">
+        {next ? <input type="hidden" name="next" value={next} /> : null}
         <Field label="Email">
           <Input name="email" type="email" autoComplete="email" required defaultValue={demo ? DEMO_LOGIN.email : undefined} placeholder="you@company.com" />
         </Field>

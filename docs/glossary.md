@@ -22,8 +22,10 @@ The words the code uses, in the sense a shop uses them.
 - **Work order (WO)**: the instruction to make a quantity of one item: materials (exploded BOM),
   operations (copied routing), accumulated cost (material, labour, outside, overhead).
 - **Traveler**: the printed work order that travels with the job.
-- **Issue**: move material from stock into WIP for a work order. **Backflush** (not yet) issues
-  automatically at completion.
+- **Issue**: move material from stock into WIP for a work order. **Backflush**: a routing step
+  that issues the parts used at it when its units are reported, instead of someone issuing them.
+- **Pick list**: the printed list of what to pull from the shelves for a job or an order, with
+  where the book says each part is.
 - **WIP (work in process)**: the asset account holding the cost of unfinished work orders.
 - **Complete**: finish a work order: apply overhead, write off scrap, move good units into stock at
   actual cost, relieve WIP.
@@ -82,3 +84,15 @@ The words the code uses, in the sense a shop uses them.
 - **Sample company**: one of the four demo companies. **Demo clock**: the step that moves a
   sample company's dates forward to today when demo mode loads it. **Put back**: on a shared demo
   database, the daily step that restores the sample companies as built.
+- **Front line**: the phone and tablet screens under `/go`. A **device** is a phone or tablet set
+  up for one company (a **shared tablet** signs people out after two quiet minutes; someone's **own
+  phone** keeps them signed in for the day). A **PIN** signs a person in on a device.
+- **Short link / QR code**: `/q/<letter>/<number or code>`, printed as a QR code on travelers,
+  pick lists, pack lists, receiving copies, count sheets and labels; it opens the right screen.
+- **Cycle count**: counting a few places or products often instead of everything once a year. A
+  **count sheet** lists what to count; a **blind** count does not show the book. **ABC class**: A
+  is what makes up the top 80% of the value used in a year, B the next 15%, C the rest; A is counted
+  every 30 days, B every 90, C every 180. **Count accuracy**: the share of counted lines that
+  matched the book (A exactly, B within 2%, C within 5%).
+- **Below zero**: when the book says the shelf cannot cover an issue, move or shipment; the app
+  asks first and posts when told to go ahead, and the next count puts it right.

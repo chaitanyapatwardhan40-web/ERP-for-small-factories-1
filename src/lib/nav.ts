@@ -53,6 +53,7 @@ export const NAV: NavGroup[] = [
       { href: "/purchasing", label: "Purchase orders" },
       { href: "/purchasing/shortages", label: "What to buy", modes: ["make", "stock", "retail", "sellOnline"] },
       { href: "/inventory", label: "Inventory", modes: ["make", "stock", "retail", "sellOnline"] },
+      { href: "/inventory/counts", label: "Cycle counts", modes: ["make", "stock", "retail", "sellOnline"] },
     ],
   },
   {
@@ -68,6 +69,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/books", label: "Ledger" },
       { href: "/books/reports", label: "Reports" },
+      { href: "/books/wip", label: "WIP & unbilled", modes: ["make", "serve"] },
       { href: "/books/accounts", label: "Chart & rules" },
     ],
   },
@@ -91,6 +93,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/documents", label: "Documents" },
       { href: "/import", label: "Import data" },
+      { href: "/go", label: "Front line (phones)" },
       { href: "/settings", label: "Settings" },
     ],
   },

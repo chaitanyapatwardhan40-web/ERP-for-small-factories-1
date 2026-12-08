@@ -44,6 +44,7 @@ import { createInvoiceFromShipment, recordCustomerPayment, shipOrderInFull } fro
 import { refreshStandardCost } from "@/modules/items/service";
 import { addDays, today } from "@/lib/money";
 import { seedCafe, seedServices, seedWholesaler } from "./seed-more";
+import { seedFrontLine } from "./seed-frontline";
 
 // Deterministic pseudo-random so the demo looks the same every time.
 let seed = 42;
@@ -218,11 +219,19 @@ export async function seedDemo(target?: DbOrTx) {
     const [it] = await db.insert(items).values({ orgId: org.id, sku, name, type: "make", uom: "ea", salesPrice: price, leadTimeDays: 10, trackLots: sku.startsWith("KIT") }).returning();
     item[sku] = it.id;
   }
+  // Fasteners and labels go on at the bench: they come off the shelf when that step is reported (backflush).
+  const backflushAt: Record<string, { step: number; parts: string[] }> = {
+    "KIT-FRAME-MOUNT": { step: 20, parts: ["SCR-M6-20", "NUT-M6", "WSH-M6"] },
+    "KIT-ROBOT-ARM": { step: 20, parts: ["SCR-M6-20", "LBL-KIT-4x2"] },
+  };
   for (const [sku, , , bom, routing] of makeDefs) {
+    const bf = backflushAt[sku];
     const [rev] = await db.insert(bomRevisions).values({ orgId: org.id, itemId: item[sku], rev: "A", status: "active" }).returning();
-    await db.insert(bomLines).values(bom.map(([c, q], i) => ({ orgId: org.id, bomRevisionId: rev.id, componentItemId: item[c], qty: q, scrapPct: c.startsWith("AL-BAR") || c.startsWith("STL-TUBE") || c.startsWith("SS-SHEET") ? 5 : 0, position: (i + 1) * 10 })));
+    await db.insert(bomLines).values(
+      bom.map(([c, q], i) => ({ orgId: org.id, bomRevisionId: rev.id, componentItemId: item[c], qty: q, scrapPct: c.startsWith("AL-BAR") || c.startsWith("STL-TUBE") || c.startsWith("SS-SHEET") ? 5 : 0, position: (i + 1) * 10, opSeq: bf?.parts.includes(c) ? bf.step : null })),
+    );
     const [rt] = await db.insert(routings).values({ orgId: org.id, itemId: item[sku], rev: "A", status: "active" }).returning();
-    await db.insert(routingOperations).values(routing.map(([opName, wc, setup, run], i) => ({ orgId: org.id, routingId: rt.id, seq: (i + 1) * 10, name: opName, workCenterId: wcs[wc], setupHours: setup, runHoursPerUnit: run / 60 })));
+    await db.insert(routingOperations).values(routing.map(([opName, wc, setup, run], i) => ({ orgId: org.id, routingId: rt.id, seq: (i + 1) * 10, name: opName, workCenterId: wcs[wc], setupHours: setup, runHoursPerUnit: run / 60, backflush: bf?.step === (i + 1) * 10 })));
   }
   for (const [sku] of makeDefs) await refreshStandardCost(db, org.id, item[sku], { overheadPct: 25 });
 
@@ -439,6 +448,8 @@ export async function seedDemo(target?: DbOrTx) {
   await seedWholesaler(db, people);
   await seedServices(db, people);
   await seedCafe(db, people);
+  // PINs for the front line and a few weeks of cycle counts, in every company.
+  await seedFrontLine(db, people);
   // The day this data was generated, so demo mode can roll it forward when it loads (demo-clock.ts).
   await db.execute(sql`update orgs set settings = jsonb_set(settings, '{demoBuiltOn}', to_jsonb(${today()}::text))`);
   console.log("Sign in: owner@kitwise.demo / kitwise-demo (also office@ and floor@ with the same password)");

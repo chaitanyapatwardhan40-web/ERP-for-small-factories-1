@@ -79,6 +79,7 @@ const statusTone: Record<string, keyof typeof tones> = {
   released: "info",
   issued: "info",
   approved: "info",
+  review: "info",
   contacted: "info",
   quoting: "info",
   in_progress: "warn",
@@ -109,6 +110,7 @@ const statusTone: Record<string, keyof typeof tones> = {
   verified: "good",
   running: "good",
   in_service: "good",
+  posted: "good",
 };
 
 export function Badge({ children, tone }: { children: ReactNode; tone?: keyof typeof tones }) {

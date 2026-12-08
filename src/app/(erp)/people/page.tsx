@@ -8,6 +8,7 @@ import { Card, PageHeader, Badge } from "@/components/ui/page";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input, Select } from "@/components/ui/fields";
 import { addTrainingAction, deleteTrainingAction, saveEmployeeAction } from "@/modules/people/actions";
+import { setPinAction } from "@/modules/frontline/actions";
 import { addDays, fmtDate, fmtMoney, fmtQty, today } from "@/lib/money";
 
 export const metadata = { title: "People" };
@@ -55,6 +56,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                   {modes.serve ? <th className="num">Bills at</th> : null}
                   <th className="num">Hours, 7 days</th>
                   <th>Skills</th>
+                  <th>PIN</th>
                   <th></th>
                 </tr>
               </thead>
@@ -74,12 +76,13 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                     {modes.serve ? <td className="num">{Number(e.billRate) > 0 ? fmtMoney(e.billRate) : <span className="text-ink-3">not billed</span>}</td> : null}
                     <td className="num">{fmtQty((hours.find((h) => h.employeeId === e.id)?.hours ?? 0) + (projectHours.find((h) => h.employeeId === e.id)?.hours ?? 0))}</td>
                     <td className="text-xs">{e.skills.join(", ")}</td>
+                    <td className="text-xs">{e.pinHash ? "set" : <span className="text-ink-3">none</span>}</td>
                     <td>{e.active ? null : <Badge tone="bad">inactive</Badge>}</td>
                   </tr>
                 ))}
                 {!rows.length ? (
                   <tr>
-                    <td colSpan={9} className="text-ink-3">
+                    <td colSpan={10} className="text-ink-3">
                       {modes.make ? "No employees yet. Add the people who clock in." : modes.serve ? "Nobody yet. Add the people who log time, with what an hour costs you and what you bill it at." : "Nobody yet. Add the people who work here."}
                     </td>
                   </tr>
@@ -204,56 +207,82 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
             </ActionForm>
           </Card>
         </div>
-        <Card title={editing ? `Edit ${editing.name}` : modes.make ? "Add employee" : "Add a person"}>
-          <ActionForm key={editing?.id ?? "new"} action={saveEmployeeAction} className="space-y-3">
-            {editing ? <input type="hidden" name="id" value={editing.id} /> : null}
-            <FormGrid cols={2}>
-              <Field label="Name" className="md:col-span-2">
-                <Input name="name" required defaultValue={editing?.name ?? ""} />
-              </Field>
-              <Field label="Badge / short code">
-                <Input name="badge" placeholder="PAT" defaultValue={editing?.badge ?? ""} />
-              </Field>
-              <Field label={modes.serve && !modes.make ? "Cost / hour" : "Loaded $ / hour"} hint={modes.serve && !modes.make ? "Wage plus burden; what an hour costs you" : "Wage plus burden; used for job cost"}>
-                <Input name="hourlyRate" type="number" step="0.01" defaultValue={editing?.hourlyRate ?? 28} />
-              </Field>
-              {modes.serve ? (
-                <Field label="Bill rate / hour" hint="What a customer pays for an hour; 0 if never billed">
-                  <Input name="billRate" type="number" step="0.01" min="0" defaultValue={editing?.billRate ?? 0} />
+        <div className="space-y-4">
+          <Card title={editing ? `Edit ${editing.name}` : modes.make ? "Add employee" : "Add a person"}>
+            <ActionForm key={editing?.id ?? "new"} action={saveEmployeeAction} className="space-y-3">
+              {editing ? <input type="hidden" name="id" value={editing.id} /> : null}
+              <FormGrid cols={2}>
+                <Field label="Name" className="md:col-span-2">
+                  <Input name="name" required defaultValue={editing?.name ?? ""} />
                 </Field>
-              ) : null}
-              <Field label="Department">
-                <Input name="department" placeholder={modes.make ? "Machining, assembly…" : modes.serve ? "Field, office…" : "Front of house, warehouse…"} defaultValue={editing?.department ?? ""} />
-              </Field>
-              <Field label="Shift">
-                <Input name="shift" placeholder="Day, 2nd…" defaultValue={editing?.shift ?? ""} />
-              </Field>
-              <Field label="Hire date">
-                <Input name="hireDate" type="date" defaultValue={editing?.hireDate ?? ""} />
-              </Field>
-              <Field label="Phone">
-                <Input name="phone" defaultValue={editing?.phone ?? ""} />
-              </Field>
-              <Field label="Email" className="md:col-span-2">
-                <Input name="email" type="email" defaultValue={editing?.email ?? ""} />
-              </Field>
-              <Field label="Skills (comma separated)" className="md:col-span-2">
-                <Input name="skills" placeholder={modes.make ? "CNC mill, deburr, final inspection" : modes.serve ? "Commercial, service calls, controls" : "Register, bar, ordering"} defaultValue={editing?.skills.join(", ") ?? ""} />
-              </Field>
-            </FormGrid>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="active" defaultChecked={editing?.active ?? true} /> Active
-            </label>
-            <div className="flex gap-2">
-              <SubmitButton>{editing ? "Save changes" : "Save"}</SubmitButton>
-              {editing ? (
-                <a href="/people" className="inline-flex h-9 items-center rounded border border-line bg-white px-3 text-sm hover:bg-paper">
-                  Cancel
-                </a>
-              ) : null}
-            </div>
-          </ActionForm>
-        </Card>
+                <Field label="Badge / short code">
+                  <Input name="badge" placeholder="PAT" defaultValue={editing?.badge ?? ""} />
+                </Field>
+                <Field label={modes.serve && !modes.make ? "Cost / hour" : "Loaded $ / hour"} hint={modes.serve && !modes.make ? "Wage plus burden; what an hour costs you" : "Wage plus burden; used for job cost"}>
+                  <Input name="hourlyRate" type="number" step="0.01" defaultValue={editing?.hourlyRate ?? 28} />
+                </Field>
+                {modes.serve ? (
+                  <Field label="Bill rate / hour" hint="What a customer pays for an hour; 0 if never billed">
+                    <Input name="billRate" type="number" step="0.01" min="0" defaultValue={editing?.billRate ?? 0} />
+                  </Field>
+                ) : null}
+                <Field label="Department">
+                  <Input name="department" placeholder={modes.make ? "Machining, assembly…" : modes.serve ? "Field, office…" : "Front of house, warehouse…"} defaultValue={editing?.department ?? ""} />
+                </Field>
+                <Field label="Shift">
+                  <Input name="shift" placeholder="Day, 2nd…" defaultValue={editing?.shift ?? ""} />
+                </Field>
+                <Field label="Hire date">
+                  <Input name="hireDate" type="date" defaultValue={editing?.hireDate ?? ""} />
+                </Field>
+                <Field label="Phone">
+                  <Input name="phone" defaultValue={editing?.phone ?? ""} />
+                </Field>
+                <Field label="Email" className="md:col-span-2">
+                  <Input name="email" type="email" defaultValue={editing?.email ?? ""} />
+                </Field>
+                <Field label="Skills (comma separated)" className="md:col-span-2">
+                  <Input name="skills" placeholder={modes.make ? "CNC mill, deburr, final inspection" : modes.serve ? "Commercial, service calls, controls" : "Register, bar, ordering"} defaultValue={editing?.skills.join(", ") ?? ""} />
+                </Field>
+              </FormGrid>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="active" defaultChecked={editing?.active ?? true} /> Active
+              </label>
+              <div className="flex gap-2">
+                <SubmitButton>{editing ? "Save changes" : "Save"}</SubmitButton>
+                {editing ? (
+                  <a href="/people" className="inline-flex h-9 items-center rounded border border-line bg-white px-3 text-sm hover:bg-paper">
+                    Cancel
+                  </a>
+                ) : null}
+              </div>
+            </ActionForm>
+          </Card>
+          {editing ? (
+            <Card title="PIN for phones and tablets">
+              <p className="mb-3 text-sm text-ink-2">
+                {editing.pinHash ? `${editing.name.split(" ")[0]} has a PIN.` : `${editing.name.split(" ")[0]} has no PIN yet.`} It signs them in on the front line (/go). Four to six digits, different for each person.
+              </p>
+              <ActionForm key={`pin-${editing.id}`} action={setPinAction} className="space-y-2">
+                <input type="hidden" name="employeeId" value={editing.id} />
+                <div className="flex gap-2">
+                  <Input name="pin" inputMode="numeric" pattern="[0-9]{4,6}" maxLength={6} placeholder="New PIN" aria-label="New PIN" autoComplete="off" />
+                  <SubmitButton variant="secondary">Set</SubmitButton>
+                </div>
+                <div className="flex gap-2 text-sm">
+                  <SubmitButton variant="ghost" size="sm" name="make" value="1">
+                    Make one up
+                  </SubmitButton>
+                  {editing.pinHash ? (
+                    <SubmitButton variant="ghost" size="sm" name="clear" value="1">
+                      Remove the PIN
+                    </SubmitButton>
+                  ) : null}
+                </div>
+              </ActionForm>
+            </Card>
+          ) : null}
+        </div>
       </div>
     </>
   );

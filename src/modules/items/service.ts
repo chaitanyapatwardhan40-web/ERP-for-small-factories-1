@@ -121,7 +121,8 @@ export async function rollUpCost(
   return { material: round4(material), labor, outside, overhead, total };
 }
 
-export type ExplodedLine = { itemId: string; qty: number; level: number };
+/** opSeq: the routing step the part is used at (from the BOM line); null means the last step. */
+export type ExplodedLine = { itemId: string; qty: number; level: number; opSeq: number | null };
 
 /**
  * Single-level explosion of what a work order needs: direct components, with
@@ -133,6 +134,7 @@ export async function explodeForWorkOrder(
   itemId: string,
   qty: number,
   level = 0,
+  opSeq: number | null = null,
 ): Promise<ExplodedLine[]> {
   const bom = await activeBom(db, orgId, itemId);
   if (!bom) return [];
@@ -144,10 +146,12 @@ export async function explodeForWorkOrder(
   for (const line of lines) {
     const comp = comps.find((c) => c.id === line.componentItemId);
     const need = round4(qty * Number(line.qty) * (1 + Number(line.scrapPct) / 100));
+    // A phantom's parts are used where the phantom is.
+    const step = level === 0 ? (line.opSeq ?? null) : opSeq;
     if (comp?.type === "phantom") {
-      out.push(...(await explodeForWorkOrder(db, orgId, comp.id, need, level + 1)));
+      out.push(...(await explodeForWorkOrder(db, orgId, comp.id, need, level + 1, step)));
     } else {
-      out.push({ itemId: line.componentItemId, qty: need, level });
+      out.push({ itemId: line.componentItemId, qty: need, level, opSeq: step });
     }
   }
   // Merge duplicates (same part used in two places).

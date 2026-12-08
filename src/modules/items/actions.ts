@@ -115,7 +115,7 @@ export async function addBomLineAction(_prev: ActionState, formData: FormData): 
     const ctx = await requireOrg();
     assertCan(ctx, "master.edit");
     const input = z
-      .object({ itemId: reqStr, componentSku: reqStr, qty: z.coerce.number().positive(), scrapPct: optNum, refDes: optStr, notes: optStr })
+      .object({ itemId: reqStr, componentSku: reqStr, qty: z.coerce.number().positive(), scrapPct: optNum, refDes: optStr, notes: optStr, opSeq: optNum })
       .parse(formObject(formData));
     const db = await getDb();
     const [comp] = await db.select().from(items).where(and(eq(items.orgId, ctx.orgId), eq(items.sku, input.componentSku.trim())));
@@ -132,6 +132,7 @@ export async function addBomLineAction(_prev: ActionState, formData: FormData): 
       position: (existing.length + 1) * 10,
       refDes: input.refDes ?? null,
       notes: input.notes ?? null,
+      opSeq: input.opSeq ?? null,
     });
     await recost(ctx.orgId, input.itemId);
     revalidatePath(`/items/${input.itemId}`);
@@ -161,7 +162,7 @@ export async function newBomRevisionAction(formData: FormData) {
   const [rev] = await db.insert(bomRevisions).values({ orgId: ctx.orgId, itemId, rev: nextRev, status: "active" }).returning();
   await db.update(bomRevisions).set({ status: "obsolete" }).where(eq(bomRevisions.id, current.id));
   if (lines.length) {
-    await db.insert(bomLines).values(lines.map((l) => ({ orgId: ctx.orgId, bomRevisionId: rev.id, componentItemId: l.componentItemId, qty: l.qty, scrapPct: l.scrapPct, position: l.position, notes: l.notes })));
+    await db.insert(bomLines).values(lines.map((l) => ({ orgId: ctx.orgId, bomRevisionId: rev.id, componentItemId: l.componentItemId, qty: l.qty, scrapPct: l.scrapPct, position: l.position, notes: l.notes, refDes: l.refDes, opSeq: l.opSeq })));
   }
   await db.update(items).set({ revision: nextRev, updatedAt: new Date() }).where(eq(items.id, itemId));
   revalidatePath(`/items/${itemId}`);
@@ -189,6 +190,7 @@ export async function addOperationAction(_prev: ActionState, formData: FormData)
         outsideVendorId: optStr,
         outsideCostPerUnit: optNum,
         instructions: optStr,
+        backflush: optStr,
       })
       .parse(formObject(formData));
     const db = await getDb();
@@ -205,6 +207,7 @@ export async function addOperationAction(_prev: ActionState, formData: FormData)
       outsideVendorId: input.outsideVendorId || null,
       outsideCostPerUnit: input.outsideCostPerUnit ?? 0,
       instructions: input.instructions ?? null,
+      backflush: !!input.backflush,
     });
     await recost(ctx.orgId, input.itemId);
     revalidatePath(`/items/${input.itemId}`);
@@ -220,6 +223,31 @@ export async function removeOperationAction(formData: FormData) {
   const db = await getDb();
   await db.delete(routingOperations).where(and(eq(routingOperations.id, id), eq(routingOperations.orgId, ctx.orgId)));
   await recost(ctx.orgId, itemId);
+  revalidatePath(`/items/${itemId}`);
+}
+
+/** Which routing step uses a BOM line; empty means the last step. Drives backflush. */
+export async function setBomLineStepAction(formData: FormData) {
+  const ctx = await requireOrg();
+  assertCan(ctx, "master.edit");
+  const id = String(formData.get("id") ?? "");
+  const itemId = String(formData.get("itemId") ?? "");
+  const raw = String(formData.get("opSeq") ?? "");
+  const opSeq = raw === "" ? null : Number(raw);
+  const db = await getDb();
+  await db.update(bomLines).set({ opSeq: Number.isFinite(opSeq) ? opSeq : null, updatedAt: new Date() }).where(and(eq(bomLines.id, id), eq(bomLines.orgId, ctx.orgId)));
+  revalidatePath(`/items/${itemId}`);
+}
+
+/** Issue a step's materials automatically when it reports finished quantities. */
+export async function setBackflushAction(formData: FormData) {
+  const ctx = await requireOrg();
+  assertCan(ctx, "master.edit");
+  const id = String(formData.get("id") ?? "");
+  const itemId = String(formData.get("itemId") ?? "");
+  const on = formData.get("backflush") === "on";
+  const db = await getDb();
+  await db.update(routingOperations).set({ backflush: on, updatedAt: new Date() }).where(and(eq(routingOperations.id, id), eq(routingOperations.orgId, ctx.orgId)));
   revalidatePath(`/items/${itemId}`);
 }
 

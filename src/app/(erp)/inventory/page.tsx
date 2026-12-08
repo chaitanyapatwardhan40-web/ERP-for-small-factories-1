@@ -23,6 +23,9 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         title="Inventory"
         actions={
           <>
+            <LinkButton href="/inventory/counts" variant="secondary">
+              Cycle counts
+            </LinkButton>
             <LinkButton href="/inventory/adjust" variant="secondary">
               Count / adjust / move
             </LinkButton>

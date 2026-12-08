@@ -36,6 +36,13 @@
       "when": 1796418342968,
       "tag": "0004_money",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796655549211,
+      "tag": "0005_frontline",
+      "breakpoints": true
     }
   ]
 }

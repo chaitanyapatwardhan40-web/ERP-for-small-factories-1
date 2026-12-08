@@ -97,6 +97,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <LinkButton href={`/print/order/${o.id}`} variant="secondary">
               Acknowledgement
             </LinkButton>
+            {["confirmed", "in_production", "partially_shipped"].includes(o.status) ? (
+              <LinkButton href={`/print/pick/order/${o.id}`} variant="secondary">
+                Pick list
+              </LinkButton>
+            ) : null}
             {o.status === "draft" ? (
               <LinkButton href={`/orders/${o.id}/edit`} variant="secondary">
                 Edit

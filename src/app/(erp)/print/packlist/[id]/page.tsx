@@ -5,6 +5,7 @@ import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { customers, items, orgs, salesOrderLines, salesOrders, shipmentLines, shipments } from "@/lib/db/schema";
 import { PrintDoc } from "@/components/print";
+import { QrCode } from "@/components/qr";
 import { fmtDate, fmtQty } from "@/lib/money";
 
 export default async function PrintPackListPage({ params }: { params: Promise<{ id: string }> }) {
@@ -33,6 +34,7 @@ export default async function PrintPackListPage({ params }: { params: Promise<{ 
       ]}
       party={{ label: "Ship to", name: row.customer.name, lines: [a?.line1, a?.line2, [a?.city, a?.state, a?.postalCode].filter(Boolean).join(" ")].filter(Boolean) as string[] }}
       notes={row.s.notes}
+      qr={row.s.status === "draft" ? <QrCode kind="shipment" code={row.s.number} caption="Scan to ship" /> : undefined}
     >
       <table className="data">
         <thead>

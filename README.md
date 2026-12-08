@@ -29,8 +29,8 @@ one full cycle for each on its sample company.
 | Area | Screens |
 | --- | --- |
 | Sell | Backorders (confirmed lines the shelf cannot fill, with what is coming), leads with follow-ups, customers with credit limits, price lists and ship-to addresses, quotes with cost build-up, discounts, terms and revisions, sales orders with requested/promised dates, holds, line and order discounts and a change log, acknowledgement print |
-| Make | Items with multi-level BOMs and routings (cost roll-up), work orders, material issue, shop-floor clock in/out, schedule board by work center, printable traveler |
-| Buy & stock | Vendors with price lists, purchase orders with revisions, non-stock lines, terms, ship-to, freight and tax, receiving with lots, locations and tolerance, receiving log, close short, shortage report → POs (safety stock, minimum order), inventory at weighted-average cost, counts/adjust/move |
+| Make | Items with multi-level BOMs and routings (cost roll-up), work orders, material issue, backflush per routing step, shop-floor clock in/out, schedule board by work center, printable traveler and pick list with QR codes |
+| Buy & stock | Vendors with price lists, purchase orders with revisions, non-stock lines, terms, ship-to, freight and tax, receiving with lots, locations and tolerance, receiving log, close short, shortage report → POs (safety stock, minimum order), inventory at weighted-average cost, counts/adjust/move, cycle counts by place, class or what is due with blind entry, review and posted variances, accuracy by place, shelf, product and lot labels |
 | Ship & bill | Pack and ship with packages, weight and freight, pack list and certificate of conformance, invoices with discounts and freight, credit memos, void, payments across several invoices with unapplied credit, customer statements, vendor bills with three-way match, void and payment, AR/AP aging |
 | Books | Chart of accounts, posting rules, periods with locks, journal, recurring entries, bank statement import and reconciliation, budgets vs actual, trial balance, P&L, balance sheet, cash flow, close checklist, sales tax and 1099 reports, job and customer margins, on-time delivery, journal export |
 | Quality | Inspection plans and records, NCRs with dispositions, root cause, containment and cost, CAPAs with preventive actions and effectiveness checks, gauges with calibration history and certificates, vendor rating |
@@ -38,12 +38,14 @@ one full cycle for each on its sample company.
 | Projects | Projects from a quote or on their own, budget amount and hours, tasks, time by person and day with a timer, expenses with markup, fixed-price progress invoices and time-and-materials invoices, hours, cost, earned and margin per project |
 | Counter sales | One entry per day: quantity sold per product, cash and card against what the till should hold, recipes that use up ingredients, margin by day and by item, void and re-enter |
 | Admin | Documents and drawings with revisions, roles (owner / office / shop / accountant / read-only), audit log, company settings and document text, CSV export of every list, a practice workspace (a resettable copy of the company) |
-| Did we make money | Price against estimated and actual cost on every sales order, work order and project, with the variance explained in a line; margin by order on Reports; saved views pinned to Today or emailed on a schedule; four trends on Today (on-time delivery, work in progress or unbilled work, inventory accuracy, quote win rate); the Monday digest |
+| The front line | `/go` on phones and tablets: a device set up from a one-time link, a PIN per person, big buttons for start, pause and done on a job step, received, moved, counted, shipped, a project timer and an expense with a photo of the receipt; the camera reads the QR codes on travelers, pick lists, pack lists, receiving copies, count sheets and labels |
+| Work in process | Every line on the Work in Process account traced to its job, so the jobs add up to the account, each with its own ledger; unbilled hours and expenses by project at cost and at bill value |
+| Did we make money | Price against estimated and actual cost on every sales order, work order and project, with the variance explained in a line; margin by order on Reports; saved views pinned to Today or emailed on a schedule; four trends on Today (on-time delivery, work in progress or unbilled work, count accuracy, quote win rate); the Monday digest |
 | Email and payments | Quotes, acknowledgements, purchase orders, invoices and statements emailed from their pages with delivered, opened and bounced shown on the document (Resend); a card pay link on open invoices whose payment records itself (Stripe) |
 | Day one | A trial from the pricing page with a setup checklist on Today; import of what QuickBooks, Xero and Sage 100 export (customers, vendors, items, open invoices, unpaid bills, trial balance) and of any spreadsheet (products, BOMs, price lists, stock counts, people), with a check of what will happen before anything is written; duplicate warnings on new customers, vendors and items, and a merge for the ones that slipped through |
 | Walkthrough | One full cycle per kind of business on its sample company, step by step, with what to click and what each step posts to the books. |
 | Help and trust | Searchable how-to entries in the app (the assistant answers "how do I…" from them), support with a one-business-day promise, a public pricing page with the "never extra" list and the data promise, Export everything (every table as CSV and JSON) from Settings, a public status page and changelog. |
-| Assistant | Ctrl/Cmd+K on any screen: open records by number, ask about late orders, stock, shortages, receivables or the schedule, and run common actions (receive a PO, ship and invoice, create POs for shortages, make an item, clock someone in) after a one-click confirmation. Works offline; an optional API key adds free-form phrasing. |
+| Assistant | Ctrl/Cmd+K on any screen: open records by number, ask about late orders, stock, shortages, receivables, the schedule, work in process or count accuracy, and run common actions (receive a PO, ship and invoice, create POs for shortages, make an item, clock someone in, start a count) after a one-click confirmation. Works offline; an optional API key adds free-form phrasing. |
 
 ## Run it locally
 
@@ -81,9 +83,15 @@ into the empty database in bulk (a few seconds). From then on every visitor sees
 and every workflow runs end to end. The sample companies are shared by everyone trying the demo:
 their dates move forward when the day changes, and they are put back as built once a day after
 07:00 UTC (2 a.m. in New York), on the first request or the morning cron, whichever comes first.
-Anything the demo accounts made goes with them; companies people sign up for themselves stay. The
-demo accounts' password cannot be changed. Remove `KITWISE_SEED` once the database is for real
+Anything the demo accounts made goes with them; companies people sign up for themselves stay. A
+deploy that carries a new build of `data/demo.tar.gz` puts them back at once. Phones and tablets
+set up for the front line stay set up. The demo accounts' password cannot be changed. Remove `KITWISE_SEED` once the database is for real
 data. Uploaded files need Vercel Blob (`BLOB_READ_WRITE_TOKEN`) to outlast a server instance.
+
+**On a phone.** Open `/go` on the demo's address on a phone, sign in as the owner when asked, set
+the phone up, and use a sample PIN (listed on the PIN pad: Grace Kim 2222 at Northline). The QR
+codes on printed travelers, pick lists and labels open the right screen; the camera needs the
+site on https, which Vercel gives.
 
 `npm run demo:snapshot` rebuilds `data/demo.tar.gz` from the seed. The image records the day it
 was built, and every date in it is moved forward to today when it is loaded

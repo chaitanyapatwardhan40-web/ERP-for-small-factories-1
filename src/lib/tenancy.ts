@@ -27,6 +27,7 @@ const CAPS: Record<string, Role[]> = {
   "sales.edit": ["owner", "office"],
   "purchasing.edit": ["owner", "office"],
   "inventory.edit": ["owner", "office", "shop"],
+  "inventory.post_counts": ["owner", "office"],
   "production.edit": ["owner", "office", "shop"],
   "shopfloor.clock": ["owner", "office", "shop"],
   "quality.edit": ["owner", "office", "shop"],

@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/*": ["./drizzle/**/*", "./data/demo.tar.gz", "./node_modules/@electric-sql/pglite/dist/*"],
   },
+  experimental: {
+    // Uploads (drawings, receipt photos) go through server actions; Vercel caps a request at 4.5 MB.
+    serverActions: { bodySizeLimit: "5mb" },
+  },
   turbopack: {
     rules: {
       "*.css": {

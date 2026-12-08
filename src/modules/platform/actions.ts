@@ -13,6 +13,7 @@ import { formObject, optNum, optStr, pickAddress, reqStr, withFormErrors } from 
 import type { ActionState } from "@/components/ui/form";
 import { BUSINESS_TYPES, businessTypeOf, type BusinessType } from "@/lib/modes";
 import { DEMO_LOGIN, showsDemoLogin } from "@/lib/env";
+import { safeNext } from "@/lib/next-path";
 
 const BUSINESS_TYPE_IDS = BUSINESS_TYPES.map((t) => t.id) as [BusinessType, ...BusinessType[]];
 import { addMember, createOrg, orgsForUser, registerUser } from "./service";
@@ -42,7 +43,7 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
     }
     const mine = await orgsForUser(db, user.id);
     await createSession(user.id, mine[0]?.id ?? null);
-    redirect(mine.length ? "/" : "/onboarding");
+    redirect(mine.length ? (safeNext(String(formData.get("next") ?? "")) ?? "/") : "/onboarding");
   });
 }
 
@@ -66,7 +67,7 @@ export async function demoEnterAction(formData: FormData) {
   const samples = mine.filter((o) => o.settings.demoBuiltOn);
   const target = samples.find((o) => businessTypeOf(o.settings) === type) ?? samples[0] ?? mine[0];
   await createSession(user.id, target?.id ?? null);
-  redirect(target ? "/" : "/onboarding");
+  redirect(target ? (safeNext(String(formData.get("next") ?? "")) ?? "/") : "/onboarding");
 }
 
 export async function logoutAction() {

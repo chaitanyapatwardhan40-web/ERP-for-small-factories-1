@@ -54,6 +54,8 @@ export type OrgSettings = {
   demoBuiltOn?: string;
   /** Sample companies on a shared database: the day they were last put back as built; see src/lib/db/sample-image.ts. */
   demoResetOn?: string;
+  /** Sample companies on a shared database: which build of the image they came from, so a new one is put back at once. */
+  demoImage?: string;
   /** Set on a practice workspace: the company it is a copy of. */
   practiceOf?: string;
   /** The setup checklist on Today: hidden once the owner closes it. */

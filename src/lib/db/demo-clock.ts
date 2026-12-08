@@ -11,6 +11,8 @@ import type { DbOrTx } from "./index";
 
 /** Tables whose dates define the calendar rather than record something that happened. */
 const FIXED = new Set(["periods"]);
+/** Rows about real people and real phones, not sample business: they keep their dates. */
+const LIVE = new Set(["sessions", "devices"]);
 
 const rowsOf = <T>(res: unknown): T[] => (Array.isArray(res) ? (res as T[]) : ((res as { rows?: T[] }).rows ?? []));
 const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -28,7 +30,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *
  * With `only`, just those companies move (a shared database where other
  * companies hold real dates): their rows in every company table and their
- * company row. People and sessions keep their dates.
+ * company row. People, sessions and devices keep their dates.
  */
 export async function rollForward(db: DbOrTx, asOf: string = today(), only?: string[]): Promise<number> {
   if (only && !only.length) return 0;
@@ -57,7 +59,7 @@ export async function rollForward(db: DbOrTx, asOf: string = today(), only?: str
   const whereFor = (table: string): string | null => {
     if (!within) return "";
     if (table === "orgs") return ` where id in ${within}`;
-    return scoped.has(table) && table !== "sessions" ? ` where org_id in ${within}` : null;
+    return scoped.has(table) && !LIVE.has(table) ? ` where org_id in ${within}` : null;
   };
   const byTable = new Map<string, { sets: string[]; stamps: string[] }>();
   for (const c of columns) {

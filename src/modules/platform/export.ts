@@ -11,8 +11,8 @@ import { audit } from "@/lib/audit";
 
 /** Columns that never leave the building, whatever table they sit in. */
 const SECRET = /password|token|secret|hash/i;
-/** Tables that are plumbing, not the company's records. */
-const EXCLUDED = new Set(["sessions"]);
+/** Tables that are plumbing, not the company's records: sign-ins and the phones set up for the floor. */
+const EXCLUDED = new Set(["sessions", "devices"]);
 
 /** Every table that belongs to a company: the ones with an org_id column. */
 export function orgTables(): { name: string; table: PgTable; columns: string[] }[] {

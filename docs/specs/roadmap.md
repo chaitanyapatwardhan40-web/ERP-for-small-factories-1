@@ -17,11 +17,20 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
    invoices, bills, payments mirrored; a 90-day mirror before switching the ledger off.
 5. **Scheduling v2.** Finite capacity by day per work center, drag-and-drop sequence, machine downtime
    blocking capacity, promised-date feasibility check on order confirmation.
-6. **Backflush** option per item, lot/serial traceability report (where did heat H24-123 go).
+6. **Lot and serial traceability report** (where did heat H24-123 go). Backflush per routing step
+   is built.
 7. **Customer and vendor portals** with magic links: order status, certs, quote approval, PO
    confirmation.
 8. **Bank feeds (Plaid)** and reconciliation; sales tax service; 1099 report.
 9. **Vercel Workflows** for long jobs: large imports, MRP regeneration, month-end checks.
+
+## Found while building the front line (smaller)
+
+1. **Bins** inside a place (a shelf in a rack): counts and labels work by place today.
+2. **Serial numbers** on made and bought items, scanned on the floor.
+3. **Offline** use on a phone with no signal: each tap needs the network today.
+4. **Label printers**: labels print from the browser on a sheet; no direct printing to a thermal
+   printer.
 
 ## Found while building for other trades (smaller, in order)
 

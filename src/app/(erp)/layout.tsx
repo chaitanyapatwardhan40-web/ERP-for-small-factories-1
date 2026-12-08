@@ -85,7 +85,8 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
           </div>
         </header>
         <ModeNotice modes={modes} />
-        <main className="flex-1 px-6 py-5">{children}</main>
+        {/* Room at the bottom so the assistant's floating button never covers the last button on a page. */}
+        <main className="flex-1 px-6 pb-20 pt-5 print:pb-5">{children}</main>
       </div>
       <Suspense fallback={null}>
         <AssistantPanel placeholder={ASSISTANT_PLACEHOLDER} />

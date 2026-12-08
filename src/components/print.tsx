@@ -20,6 +20,7 @@ export function PrintDoc({
   notes,
   terms,
   footer,
+  qr,
 }: {
   title: string;
   number: string;
@@ -31,6 +32,8 @@ export function PrintDoc({
   notes?: string | null;
   terms?: string | null;
   footer?: ReactNode;
+  /** A QR code for the record, under the number: scanned on the floor it opens the record. */
+  qr?: ReactNode;
 }) {
   const company = org?.settings.company;
   const companyLines = [...formatAddress(company?.address), company?.phone, company?.email, company?.website].filter(Boolean) as string[];
@@ -48,9 +51,12 @@ export function PrintDoc({
             </div>
           ))}
         </div>
-        <div className="text-right">
-          <div className="text-lg font-semibold uppercase tracking-wide">{title}</div>
-          <div className="font-mono text-sm">{number}</div>
+        <div className="flex items-start gap-3">
+          <div className="text-right">
+            <div className="text-lg font-semibold uppercase tracking-wide">{title}</div>
+            <div className="font-mono text-sm">{number}</div>
+          </div>
+          {qr}
         </div>
       </div>
       <div className={`mb-6 grid gap-6 ${secondParty ? "grid-cols-3" : "grid-cols-2"}`}>

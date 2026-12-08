@@ -132,6 +132,8 @@ export const bomLines = pgTable(
     position: integer("position").notNull().default(10),
     refDes: text("ref_des"),
     notes: text("notes"),
+    /** The routing step that uses this part; none means the last step. Drives backflush. */
+    opSeq: integer("op_seq"),
   },
   (t) => [index("bom_lines_rev").on(t.bomRevisionId)],
 );
@@ -179,6 +181,8 @@ export const routingOperations = pgTable(
     }),
     outsideCostPerUnit: money("outside_cost_per_unit").notNull().default(0),
     instructions: text("instructions"),
+    /** Issue this step's materials automatically when it reports finished quantities. */
+    backflush: boolean("backflush").notNull().default(false),
   },
   (t) => [index("routing_ops_routing").on(t.routingId)],
 );

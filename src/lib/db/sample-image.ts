@@ -9,6 +9,7 @@
  * starts clean. Companies that other people sign up for are never touched.
  */
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import { and, getTableName, inArray, is, sql } from "drizzle-orm";
 import { getTableConfig, PgTable, type PgColumn } from "drizzle-orm/pg-core";
 import { addDays, today } from "@/lib/money";
@@ -27,14 +28,17 @@ export const PUT_BACK_HOUR = 7;
 
 let ordered: Table[] | undefined;
 
-/** Every table except sessions, each one after the tables it points at. */
+/**
+ * Every table except sessions and devices, each one after the tables it points
+ * at. A phone set up for the floor stays set up when the samples are put back.
+ */
 export function tableOrder(): Table[] {
   if (ordered) return ordered;
   const all: Table[] = [];
   for (const v of Object.values(schema) as unknown[]) {
     if (!is(v, PgTable)) continue;
     const c = getTableConfig(v);
-    if (c.name === "sessions") continue;
+    if (c.name === "sessions" || c.name === "devices") continue;
     all.push({ name: c.name, table: v, columns: c.columns.length, scoped: c.columns.some((col) => col.name === "org_id") });
   }
   const names = new Set(all.map((t) => t.name));
@@ -62,6 +66,16 @@ export function hasImage(): boolean {
   return fs.existsSync(DEMO_SNAPSHOT);
 }
 
+let build: { at: number; id: string } | undefined;
+
+/** Which build of the image this server carries: a short hash of the file, or null without one. */
+export function imageBuild(): string | null {
+  if (!hasImage()) return null;
+  const at = fs.statSync(DEMO_SNAPSHOT).mtimeMs;
+  if (build?.at !== at) build = { at, id: createHash("sha256").update(fs.readFileSync(DEMO_SNAPSHOT)).digest("hex").slice(0, 12) };
+  return build.id;
+}
+
 /** The image as a database in memory, on the current schema, its dates moved to `asOf`. */
 export async function openImage(asOf: string = today()) {
   if (!hasImage()) throw new Error(`Demo snapshot missing at ${DEMO_SNAPSHOT}. Run: npm run demo:snapshot`);
@@ -85,7 +99,8 @@ export async function readImage(asOf: string = today()): Promise<Image> {
   try {
     const rows = new Map<string, Row[]>();
     for (const t of tableOrder()) rows.set(t.name, (await db.select().from(t.table)) as Row[]);
-    for (const o of rows.get("orgs") ?? []) o.settings = { ...(o.settings as object), demoResetOn: asOf };
+    const id = imageBuild() ?? undefined;
+    for (const o of rows.get("orgs") ?? []) o.settings = { ...(o.settings as object), demoResetOn: asOf, demoImage: id };
     return { asOf, rows };
   } finally {
     await client.close();
@@ -182,16 +197,19 @@ async function stamped(db: DbOrTx): Promise<Stamped[]> {
 
 /**
  * What the shared database needs now: the night's put-back (once a day after
- * PUT_BACK_HOUR, or at once when a day was missed), a roll forward (the date
- * changed since the samples were last moved), or nothing.
+ * PUT_BACK_HOUR, at once when a day was missed, and at once when the server
+ * carries a newer build of the image than the one the samples came from), a
+ * roll forward (the date changed since the samples were last moved), or nothing.
  */
-export function samplesDue(companies: Stamped[], now: Date = new Date()): "put-back" | "roll" | null {
+export function samplesDue(companies: Stamped[], now: Date = new Date(), carried: string | null = null): "put-back" | "roll" | null {
   if (!companies.length) return null;
   const day = today();
   const samples = companies.filter((c) => !c.settings.practiceOf);
   if (samples.length) {
     const reset = samples.map((c) => c.settings.demoResetOn ?? "").sort()[0];
     if (reset < addDays(day, -1) || (reset < day && now.getHours() >= PUT_BACK_HOUR)) return "put-back";
+    // A deploy brought a new image (new screens, new sample data): no reason to wait for the night.
+    if (carried && samples.some((c) => c.settings.demoImage !== carried)) return "put-back";
   }
   return companies.some((c) => (c.settings.demoBuiltOn ?? day) < day) ? "roll" : null;
 }
@@ -212,13 +230,14 @@ async function rollAll(tx: DbOrTx, companies: Stamped[]) {
  * the lock lets one do the work and the rest find nothing left to do.
  */
 export async function keepSamplesFresh(db: Db, opts: { force?: boolean } = {}): Promise<"put-back" | "roll" | null> {
-  const due = opts.force ? "put-back" : samplesDue(await stamped(db));
+  const carried = imageBuild();
+  const due = opts.force ? "put-back" : samplesDue(await stamped(db), new Date(), carried);
   if (!due) return null;
   const image = due === "put-back" && hasImage() ? await readImage() : null;
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_SAMPLES})`);
     const companies = await stamped(tx);
-    const now = opts.force && image ? "put-back" : samplesDue(companies);
+    const now = opts.force && image ? "put-back" : samplesDue(companies, new Date(), carried);
     if (now === "put-back" && image) {
       await putBackSamples(tx, image);
       return "put-back";

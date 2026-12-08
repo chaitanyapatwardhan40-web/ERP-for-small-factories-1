@@ -74,12 +74,12 @@ export async function issueMaterialAction(_prev: ActionState, formData: FormData
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "inventory.edit");
-    const input = z.object({ workOrderId: reqStr, itemId: reqStr, qty: z.coerce.number().positive(), locationId: reqStr, lotNumber: optStr }).parse(formObject(formData));
+    const input = z.object({ workOrderId: reqStr, itemId: reqStr, qty: z.coerce.number().positive(), locationId: reqStr, lotNumber: optStr, force: optStr }).parse(formObject(formData));
     const db = await getDb();
-    await db.transaction((tx) => issueMaterial(tx, ctx, { ...input, lotNumber: input.lotNumber ?? null }));
+    await db.transaction((tx) => issueMaterial(tx, ctx, { ...input, lotNumber: input.lotNumber ?? null, allowNegative: input.force === "1" }));
     revalidatePath(`/work-orders/${input.workOrderId}`);
     return { ok: "Issued." };
-  });
+  }, formData);
 }
 
 export async function issueAllAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -111,12 +111,12 @@ export async function clockOutAction(_prev: ActionState, formData: FormData): Pr
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "shopfloor.clock");
-    const input = z.object({ laborEntryId: reqStr, qtyGood: optNum, qtyScrap: optNum, scrapReason: optStr, notes: optStr, operationComplete: optStr, returnTo: optStr }).parse(formObject(formData));
+    const input = z.object({ laborEntryId: reqStr, qtyGood: optNum, qtyScrap: optNum, scrapReason: optStr, notes: optStr, operationComplete: optStr, returnTo: optStr, force: optStr }).parse(formObject(formData));
     const db = await getDb();
-    const r = await db.transaction((tx) => clockOut(tx, ctx, { ...input, operationComplete: !!input.operationComplete }));
+    const r = await db.transaction((tx) => clockOut(tx, ctx, { ...input, operationComplete: !!input.operationComplete, allowNegative: input.force === "1" }));
     revalidatePath(input.returnTo ?? "/shop-floor");
-    return { ok: `Clocked out: ${r.hours.toFixed(2)} h.` };
-  });
+    return { ok: `Clocked out: ${r.hours.toFixed(2)} h.${r.backflushed ? ` ${r.backflushed} material${r.backflushed > 1 ? "s" : ""} issued by backflush.` : ""}` };
+  }, formData);
 }
 
 export async function recordLaborAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -124,29 +124,29 @@ export async function recordLaborAction(_prev: ActionState, formData: FormData):
     const ctx = await requireOrg();
     assertCan(ctx, "production.edit");
     const input = z
-      .object({ operationId: reqStr, employeeId: reqStr, hours: z.coerce.number().positive(), qtyGood: optNum, qtyScrap: optNum, notes: optStr, operationComplete: optStr, workOrderId: reqStr })
+      .object({ operationId: reqStr, employeeId: reqStr, hours: z.coerce.number().positive(), qtyGood: optNum, qtyScrap: optNum, notes: optStr, operationComplete: optStr, workOrderId: reqStr, force: optStr })
       .parse(formObject(formData));
     const db = await getDb();
-    await db.transaction((tx) => recordLabor(tx, ctx, { ...input, operationComplete: !!input.operationComplete }));
+    const r = await db.transaction((tx) => recordLabor(tx, ctx, { ...input, operationComplete: !!input.operationComplete, allowNegative: input.force === "1" }));
     revalidatePath(`/work-orders/${input.workOrderId}`);
-    return { ok: "Labour recorded." };
-  });
+    return { ok: `Labour recorded.${r.backflushed ? ` ${r.backflushed} material${r.backflushed > 1 ? "s" : ""} issued by backflush.` : ""}` };
+  }, formData);
 }
 
 export async function completeWorkOrderAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "production.edit");
-    const input = z.object({ workOrderId: reqStr, qtyGood: z.coerce.number().min(0), qtyScrap: optNum, scrapReason: optStr, locationId: reqStr, lotNumber: optStr }).parse(formObject(formData));
+    const input = z.object({ workOrderId: reqStr, qtyGood: z.coerce.number().min(0), qtyScrap: optNum, scrapReason: optStr, locationId: reqStr, lotNumber: optStr, force: optStr }).parse(formObject(formData));
     const db = await getDb();
     const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
     await db.transaction((tx) =>
-      completeWorkOrder(tx, ctx, { ...input, lotNumber: input.lotNumber ?? null, overheadPct: org?.settings.overheadPct ?? 0 }),
+      completeWorkOrder(tx, ctx, { ...input, lotNumber: input.lotNumber ?? null, overheadPct: org?.settings.overheadPct ?? 0, allowNegative: input.force === "1" }),
     );
     revalidatePath(`/work-orders/${input.workOrderId}`);
     // The completion card unmounts on success; the Result card on the fresh page shows the outcome.
     redirect(`/work-orders/${input.workOrderId}`);
-  });
+  }, formData);
 }
 
 export async function updateWorkOrderAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

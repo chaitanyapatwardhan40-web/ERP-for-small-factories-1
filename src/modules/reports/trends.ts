@@ -3,6 +3,7 @@ import type { DbOrTx } from "@/lib/db";
 import { accounts, inventoryTransactions, items, journalEntries, journalLines, projectExpenses, quotes, salesOrderLines, salesOrders, shipmentLines, shipments, timeEntries } from "@/lib/db/schema";
 import { keepsStock, type Modes } from "@/lib/modes";
 import { addDays, fmtMoney, fmtQty, round2 } from "@/lib/money";
+import { countAccuracy } from "@/modules/counts/service";
 
 /**
  * Four trends for Today, week by week, from what is already recorded: on-time
@@ -155,43 +156,71 @@ export async function trends(db: DbOrTx, orgId: string, modes: Modes, asOf: stri
   }
 
   if (keepsStock(modes)) {
-    const [adjust, value] = await Promise.all([
-      db
-        .select({
-          postedAt: inventoryTransactions.postedAt,
-          value: sql<number>`abs(${inventoryTransactions.qty} * ${inventoryTransactions.unitCost})`.mapWith(Number),
-        })
-        .from(inventoryTransactions)
-        .where(and(eq(inventoryTransactions.orgId, orgId), eq(inventoryTransactions.type, "adjust"), gte(inventoryTransactions.postedAt, new Date(`${from}T00:00:00Z`)))),
-      db
-        .select({
-          v: sql<number>`coalesce(sum(${inventoryTransactions.qty} * ${inventoryTransactions.unitCost}), 0)`.mapWith(Number),
-        })
-        .from(inventoryTransactions)
-        .innerJoin(items, eq(items.id, inventoryTransactions.itemId))
-        .where(eq(inventoryTransactions.orgId, orgId)),
-    ]);
-    const stockValue = value[0]?.v ?? 0;
-    const points = ws.map((w) => {
-      if (stockValue <= 0) return { week: w.start, value: null };
-      const adj = adjust.filter((a) => dateOf(a.postedAt) >= w.start && dateOf(a.postedAt) <= w.end).reduce((s, a) => s + a.value, 0);
-      return {
-        week: w.start,
-        value: round2(Math.max(0, 100 - (adj / stockValue) * 100)),
-      };
-    });
-    const latest = points[points.length - 1]?.value ?? null;
-    const adjWeek = adjust.filter((a) => dateOf(a.postedAt) >= ws[ws.length - 1].start).reduce((s, a) => s + a.value, 0);
-    out.push({
-      key: "accuracy",
-      label: "Inventory accuracy",
-      unit: "%",
-      points,
-      latest,
-      hint: latest === null ? "no stock on the shelf" : adjWeek ? `${fmtMoney(adjWeek)} adjusted this week against ${fmtMoney(stockValue)} on the shelf` : "no count adjustments this week",
-      href: "/inventory",
-      good: "up",
-    });
+    // With cycle counts posted, accuracy is the share of counted lines that matched the book.
+    const counted = await countAccuracy(db, orgId, from);
+    if (counted.length) {
+      const points = ws.map((w) => {
+        const inWeek = counted.filter((c) => c.day >= w.start && c.day <= w.end);
+        return { week: w.start, value: inWeek.length ? round2((inWeek.filter((c) => c.right).length / inWeek.length) * 100) : null };
+      });
+      const latest = [...points].reverse().find((p) => p.value !== null)?.value ?? null;
+      const byPlace = new Map<string, { n: number; right: number }>();
+      for (const c of counted) {
+        const e = byPlace.get(c.location) ?? { n: 0, right: 0 };
+        e.n += 1;
+        if (c.right) e.right += 1;
+        byPlace.set(c.location, e);
+      }
+      const worst = [...byPlace.entries()].map(([code, e]) => ({ code, pct: (e.right / e.n) * 100 })).sort((a, b) => a.pct - b.pct)[0];
+      out.push({
+        key: "accuracy",
+        label: "Count accuracy",
+        unit: "%",
+        points,
+        latest,
+        hint: `${counted.filter((c) => c.right).length} of ${counted.length} counted lines right in ${n} weeks${byPlace.size > 1 && worst ? `; lowest ${worst.code} at ${Math.round(worst.pct)}%` : ""}`,
+        href: "/inventory/counts",
+        good: "up",
+      });
+    } else {
+      const [adjust, value] = await Promise.all([
+        db
+          .select({
+            postedAt: inventoryTransactions.postedAt,
+            value: sql<number>`abs(${inventoryTransactions.qty} * ${inventoryTransactions.unitCost})`.mapWith(Number),
+          })
+          .from(inventoryTransactions)
+          .where(and(eq(inventoryTransactions.orgId, orgId), eq(inventoryTransactions.type, "adjust"), gte(inventoryTransactions.postedAt, new Date(`${from}T00:00:00Z`)))),
+        db
+          .select({
+            v: sql<number>`coalesce(sum(${inventoryTransactions.qty} * ${inventoryTransactions.unitCost}), 0)`.mapWith(Number),
+          })
+          .from(inventoryTransactions)
+          .innerJoin(items, eq(items.id, inventoryTransactions.itemId))
+          .where(eq(inventoryTransactions.orgId, orgId)),
+      ]);
+      const stockValue = value[0]?.v ?? 0;
+      const points = ws.map((w) => {
+        if (stockValue <= 0) return { week: w.start, value: null };
+        const adj = adjust.filter((a) => dateOf(a.postedAt) >= w.start && dateOf(a.postedAt) <= w.end).reduce((s, a) => s + a.value, 0);
+        return {
+          week: w.start,
+          value: round2(Math.max(0, 100 - (adj / stockValue) * 100)),
+        };
+      });
+      const latest = points[points.length - 1]?.value ?? null;
+      const adjWeek = adjust.filter((a) => dateOf(a.postedAt) >= ws[ws.length - 1].start).reduce((s, a) => s + a.value, 0);
+      out.push({
+        key: "accuracy",
+        label: "Inventory accuracy",
+        unit: "%",
+        points,
+        latest,
+        hint: latest === null ? "no stock on the shelf" : adjWeek ? `${fmtMoney(adjWeek)} adjusted this week against ${fmtMoney(stockValue)} on the shelf` : "no count adjustments this week",
+        href: "/inventory",
+        good: "up",
+      });
+    }
   }
 
   const decided = await db

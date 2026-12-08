@@ -24,26 +24,32 @@ export const WO_STATUSES = [
   "cancelled",
 ] as const;
 
-export const employees = pgTable("employees", {
-  ...base,
-  orgId: uuid("org_id")
-    .notNull()
-    .references(() => orgs.id, { onDelete: "cascade" }),
-  name: text("name").notNull(),
-  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-  hourlyRate: money("hourly_rate").notNull().default(0),
-  /** What a customer is charged per hour of this person's time on projects. */
-  billRate: money("bill_rate").notNull().default(0),
-  /** Short code typed on the shop-floor tablet. */
-  badge: text("badge"),
-  skills: jsonb("skills").$type<string[]>().notNull().default([]),
-  department: text("department"),
-  shift: text("shift"),
-  hireDate: date("hire_date"),
-  email: text("email"),
-  phone: text("phone"),
-  active: boolean("active").notNull().default(true),
-});
+export const employees = pgTable(
+  "employees",
+  {
+    ...base,
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    hourlyRate: money("hourly_rate").notNull().default(0),
+    /** What a customer is charged per hour of this person's time on projects. */
+    billRate: money("bill_rate").notNull().default(0),
+    /** Short code typed on the shop-floor tablet. */
+    badge: text("badge"),
+    skills: jsonb("skills").$type<string[]>().notNull().default([]),
+    department: text("department"),
+    shift: text("shift"),
+    hireDate: date("hire_date"),
+    email: text("email"),
+    phone: text("phone"),
+    active: boolean("active").notNull().default(true),
+    /** The front-line PIN, hashed; see src/modules/frontline/pin.ts. Unique within a company. */
+    pinHash: text("pin_hash"),
+  },
+  (t) => [uniqueIndex("employees_org_pin").on(t.orgId, t.pinHash)],
+);
 
 export const workOrders = pgTable(
   "work_orders",
@@ -118,6 +124,8 @@ export const workOrderOperations = pgTable(
     }),
     outsideCostPerUnit: money("outside_cost_per_unit").notNull().default(0),
     instructions: text("instructions"),
+    /** Materials for this step are issued when it reports finished quantities (copied from the routing). */
+    backflush: boolean("backflush").notNull().default(false),
   },
   (t) => [index("wo_ops_wo").on(t.workOrderId)],
 );
@@ -137,6 +145,8 @@ export const workOrderMaterials = pgTable(
       .references(() => items.id),
     qtyRequired: qty("qty_required").notNull(),
     qtyIssued: qty("qty_issued").notNull().default(0),
+    /** The step that uses it (from the BOM line); none means the last step. */
+    opSeq: integer("op_seq"),
   },
   (t) => [index("wo_materials_wo").on(t.workOrderId)],
 );

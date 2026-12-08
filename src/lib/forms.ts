@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NeedsConfirmation } from "@/lib/errors";
 
 /** FormData -> plain object. Empty strings become undefined so optional fields work. */
 export function formObject(formData: FormData): Record<string, unknown> {
@@ -53,13 +54,18 @@ export function zodMessage(err: z.ZodError): string {
   return path ? `${path}: ${first.message}` : first.message;
 }
 
-/** Run a handler and translate thrown errors into the form's { error } shape. */
-export async function withFormErrors<T>(fn: () => Promise<T>): Promise<T | { error: string }> {
+/**
+ * Run a handler and translate thrown errors into the form's { error } shape.
+ * Given the form data, a NeedsConfirmation becomes a warning with a button to
+ * go ahead, and what was typed is put back into the fields.
+ */
+export async function withFormErrors<T>(fn: () => Promise<T>, formData?: FormData): Promise<T | { error: string } | { warn: { text: string; matches: never[]; proceed: string; values: Record<string, string> } }> {
   try {
     return await fn();
   } catch (e) {
     if (e instanceof z.ZodError) return { error: zodMessage(e) };
     if (isRedirectError(e)) throw e;
+    if (e instanceof NeedsConfirmation && formData) return { warn: { text: e.message, matches: [], proceed: e.proceed, values: typed(formObject(formData)) } };
     return { error: errorMessage(e) };
   }
 }

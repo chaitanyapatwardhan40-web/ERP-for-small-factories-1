@@ -109,7 +109,7 @@ export async function updateShipmentDetails(
 }
 
 /** Ship: stock leaves at average cost, COGS / Inventory posts, the order advances. */
-export async function shipShipment(db: DbOrTx, actor: Actor, shipmentId: string, opts: { shippedAt?: Date } = {}) {
+export async function shipShipment(db: DbOrTx, actor: Actor, shipmentId: string, opts: { shippedAt?: Date; allowNegative?: boolean } = {}) {
   const [sh] = await db.select().from(shipments).where(and(eq(shipments.id, shipmentId), eq(shipments.orgId, actor.orgId)));
   if (!sh) throw new ShippingError("Shipment not found");
   if (sh.status === "shipped") throw new ShippingError("Already shipped");
@@ -139,6 +139,7 @@ export async function shipShipment(db: DbOrTx, actor: Actor, shipmentId: string,
         memo: o.memo,
         date: shippedAt.toISOString().slice(0, 10),
         glEvent: "sales.ship",
+        allowNegative: opts.allowNegative,
       });
     }
     await db

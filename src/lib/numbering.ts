@@ -21,6 +21,7 @@ const PREFIX: Record<string, string> = {
   vendor: "V",
   project: "PRJ",
   sale: "DS",
+  count: "CC",
 };
 
 /**

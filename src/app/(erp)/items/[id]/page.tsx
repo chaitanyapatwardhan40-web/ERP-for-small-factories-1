@@ -13,7 +13,8 @@ import { Input, Select, Textarea } from "@/components/ui/fields";
 import { fmtMoney, fmtQty } from "@/lib/money";
 import { activeBom, activeRouting, rollUpCost, whereUsed } from "@/modules/items/service";
 import { onHand, stockByLocation } from "@/modules/inventory/service";
-import { addBomLineAction, addOperationAction, newBomRevisionAction, recostItemAction, removeBomLineAction, removeOperationAction } from "@/modules/items/actions";
+import { addBomLineAction, addOperationAction, newBomRevisionAction, recostItemAction, removeBomLineAction, removeOperationAction, setBackflushAction, setBomLineStepAction } from "@/modules/items/actions";
+import { AutoSubmitCheckbox, AutoSubmitSelect } from "@/components/ui/auto-submit";
 import { AttachmentsCard } from "@/components/forms/attachments";
 import { vendorsForItem } from "@/modules/purchasing/service";
 import { keepsStock, labelsFor, modesOf, typeLabel } from "@/lib/modes";
@@ -53,6 +54,13 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
         .where(eq(routingOperations.routingId, routing.id))
         .orderBy(asc(routingOperations.seq))
     : [];
+  // Parts can be tied to routing steps once a made item has a routing (backflush issues them at that step).
+  const steps = !recipe && item.type === "make" && ops.length > 0;
+  const lastSeq = ops.length ? ops[ops.length - 1].op.seq : null;
+  const partsAt = (seq: number) => {
+    const here = lines.filter((l) => (l.line.opSeq ?? lastSeq) === seq).length;
+    return here === 1 ? "1 part" : `${here} parts`;
+  };
   const [wcs, vendorList, used, stock, total, docs, revs, suppliers] = await Promise.all([
     db.select().from(workCenters).where(and(eq(workCenters.orgId, ctx.orgId), eq(workCenters.active, true))).orderBy(asc(workCenters.code)),
     db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.orgId, ctx.orgId)).orderBy(asc(vendors.name)),
@@ -110,6 +118,11 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                 New PO
               </LinkButton>
             ) : null}
+            {item.type !== "service" ? (
+              <LinkButton href={`/print/labels?id=${item.id}`} variant="secondary">
+                Labels
+              </LinkButton>
+            ) : null}
             <LinkButton href={`/items/${item.id}/edit`}>Edit</LinkButton>
           </>
         }
@@ -142,6 +155,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                     <th className="num">{recipe ? "Waste %" : "Scrap %"}</th>
                     <th className="num">Unit cost</th>
                     <th className="num">Extended</th>
+                    {steps ? <th title="The routing step that uses this part; a backflush step issues it automatically">Used at</th> : null}
                     <th></th>
                   </tr>
                 </thead>
@@ -162,6 +176,22 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                       <td className="num">{Number(l.line.scrapPct).toFixed(1)}</td>
                       <td className="num">{fmtMoney(l.standardCost)}</td>
                       <td className="num">{fmtMoney(Number(l.standardCost) * Number(l.line.qty) * (1 + Number(l.line.scrapPct) / 100))}</td>
+                      {steps ? (
+                        <td>
+                          <form action={setBomLineStepAction}>
+                            <input type="hidden" name="id" value={l.line.id} />
+                            <input type="hidden" name="itemId" value={item.id} />
+                            <AutoSubmitSelect name="opSeq" label={`Step that uses ${l.sku}`} defaultValue={l.line.opSeq == null ? "" : String(l.line.opSeq)}>
+                              <option value="">last step</option>
+                              {ops.map((o) => (
+                                <option key={o.op.id} value={o.op.seq}>
+                                  {o.op.seq} {o.op.name}
+                                </option>
+                              ))}
+                            </AutoSubmitSelect>
+                          </form>
+                        </td>
+                      ) : null}
                       <td className="text-right">
                         <form action={removeBomLineAction}>
                           <input type="hidden" name="id" value={l.line.id} />
@@ -175,7 +205,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                   ))}
                   {!lines.length ? (
                     <tr>
-                      <td colSpan={8} className="text-ink-3">
+                      <td colSpan={steps ? 9 : 8} className="text-ink-3">
                         {recipe ? "Nothing in the recipe yet. Add what one of these uses: selling it will take that much off the shelf." : "No components yet. Add the first one below."}
                       </td>
                     </tr>
@@ -219,6 +249,19 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                       <Input name="refDes" placeholder="R1, left bracket…" />
                     </div>
                   )}
+                  {steps ? (
+                    <div className="w-40">
+                      <span className="mb-1 block text-xs text-ink-2">Used at step</span>
+                      <Select name="opSeq" defaultValue="">
+                        <option value="">last step</option>
+                        {ops.map((o) => (
+                          <option key={o.op.id} value={o.op.seq}>
+                            {o.op.seq} {o.op.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ) : null}
                   <div className="flex-1">
                     <span className="mb-1 block text-xs text-ink-2">Note</span>
                     <Input name="notes" placeholder={recipe ? "Double shot, steamed…" : undefined} />
@@ -242,6 +285,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                     <th className="num">Setup h</th>
                     <th className="num">Run min/unit</th>
                     <th className="num">Outside $/unit</th>
+                    <th title="Issue the parts used at this step automatically when it reports finished quantities">Backflush</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -257,6 +301,13 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                       <td className="num">{fmtQty(o.op.setupHours)}</td>
                       <td className="num">{fmtQty(Number(o.op.runHoursPerUnit) * 60)}</td>
                       <td className="num">{fmtMoney(o.op.outsideCostPerUnit)}</td>
+                      <td>
+                        <form action={setBackflushAction}>
+                          <input type="hidden" name="id" value={o.op.id} />
+                          <input type="hidden" name="itemId" value={item.id} />
+                          <AutoSubmitCheckbox name="backflush" defaultChecked={o.op.backflush} label={o.op.backflush ? `uses ${partsAt(o.op.seq)}` : "off"} />
+                        </form>
+                      </td>
                       <td className="text-right">
                         <form action={removeOperationAction}>
                           <input type="hidden" name="id" value={o.op.id} />
@@ -270,7 +321,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                   ))}
                   {!ops.length ? (
                     <tr>
-                      <td colSpan={7} className="text-ink-3">
+                      <td colSpan={8} className="text-ink-3">
                         No operations yet. Add the steps to make this item.
                       </td>
                     </tr>
@@ -318,10 +369,13 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                     <span className="mb-1 block text-xs text-ink-2">Outside $ / unit</span>
                     <Input name="outsideCostPerUnit" type="number" step="0.01" defaultValue={0} />
                   </div>
-                  <div className="md:col-span-4">
+                  <div className="md:col-span-3">
                     <span className="mb-1 block text-xs text-ink-2">Instructions (printed on the traveler)</span>
                     <Textarea name="instructions" className="min-h-9" rows={1} />
                   </div>
+                  <label className="flex items-center gap-2 self-end pb-2 text-xs" title="Issue the parts used at this step automatically when it reports finished quantities">
+                    <input type="checkbox" name="backflush" /> Backflush
+                  </label>
                   <div className="self-end">
                     <SubmitButton size="md" variant="secondary">
                       Add operation

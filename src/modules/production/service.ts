@@ -17,7 +17,8 @@ import {
 } from "@/lib/db/schema";
 import { nextNumber } from "@/lib/numbering";
 import { audit } from "@/lib/audit";
-import { round4 } from "@/lib/money";
+import { fmtQty, round4 } from "@/lib/money";
+import { NeedsConfirmation } from "@/lib/errors";
 import { activeBom, activeRouting, explodeForWorkOrder } from "@/modules/items/service";
 import { moveStock, onHand } from "@/modules/inventory/service";
 import { postEvent } from "@/modules/books/service";
@@ -25,6 +26,18 @@ import { recomputeOrderStatus } from "@/modules/sales/service";
 
 export class ProductionError extends Error {}
 type Actor = { orgId: string; userId: string };
+
+export type Shortfall = { sku: string; location: string; onHand: number; need: number };
+
+/** Taking these quantities would leave the shelf below zero; the user may go ahead once asked. */
+export class ShortStockError extends NeedsConfirmation {
+  constructor(public shortfalls: Shortfall[]) {
+    super(
+      `This takes stock below zero: ${shortfalls.map((s) => `${s.sku} at ${s.location} (${fmtQty(s.onHand)} on the shelf, ${fmtQty(s.need)} used)`).join("; ")}. Post it anyway and count the shelf later?`,
+      "Post anyway",
+    );
+  }
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -60,7 +73,7 @@ export async function createWorkOrder(
   const exploded = await explodeForWorkOrder(db, actor.orgId, item.id, qty);
   if (exploded.length) {
     await db.insert(workOrderMaterials).values(
-      exploded.map((l) => ({ orgId: actor.orgId, workOrderId: wo.id, itemId: l.itemId, qtyRequired: l.qty })),
+      exploded.map((l) => ({ orgId: actor.orgId, workOrderId: wo.id, itemId: l.itemId, qtyRequired: l.qty, opSeq: l.opSeq })),
     );
   }
   if (routing) {
@@ -78,6 +91,7 @@ export async function createWorkOrder(
           outsideVendorId: op.outsideVendorId,
           outsideCostPerUnit: Number(op.outsideCostPerUnit),
           instructions: op.instructions,
+          backflush: op.backflush,
         })),
       );
     }
@@ -141,12 +155,16 @@ async function markInProgress(db: DbOrTx, wo: typeof workOrders.$inferSelect) {
 export async function issueMaterial(
   db: DbOrTx,
   actor: Actor,
-  input: { workOrderId: string; itemId: string; qty: number; locationId: string; lotNumber?: string | null },
+  input: { workOrderId: string; itemId: string; qty: number; locationId: string; lotNumber?: string | null; allowNegative?: boolean; memo?: string },
 ) {
   const wo = await getWo(db, actor.orgId, input.workOrderId);
   if (!["released", "in_progress"].includes(wo.status)) throw new ProductionError("Release the work order before issuing material");
   const qty = Number(input.qty);
   if (qty <= 0) throw new ProductionError("Quantity must be positive");
+  if (!input.allowNegative) {
+    const here = await onHand(db, actor.orgId, input.itemId, input.locationId);
+    if (here + 1e-9 < qty) throw new ShortStockError([await shortfall(db, input.itemId, input.locationId, here, qty)]);
+  }
   const { value } = await moveStock(db, {
     orgId: actor.orgId,
     userId: actor.userId,
@@ -157,8 +175,9 @@ export async function issueMaterial(
     lotNumber: input.lotNumber ?? null,
     refType: "wo",
     refId: wo.id,
-    memo: `Issued to ${wo.number}`,
+    memo: input.memo ?? `Issued to ${wo.number}`,
     glEvent: "production.issue",
+    allowNegative: input.allowNegative,
   });
   const [mat] = await db
     .select()
@@ -175,14 +194,27 @@ export async function issueMaterial(
 }
 
 /** Issue every remaining requirement from one location; returns what could not be issued. */
+/** The materials a job's backflush steps issue when they report: nobody issues those by hand. */
+export async function backflushedMaterials(db: DbOrTx, workOrderId: string): Promise<Set<string>> {
+  const ops = await db.select({ seq: workOrderOperations.seq, backflush: workOrderOperations.backflush }).from(workOrderOperations).where(eq(workOrderOperations.workOrderId, workOrderId)).orderBy(asc(workOrderOperations.seq));
+  const flagged = new Set(ops.filter((o) => o.backflush).map((o) => o.seq));
+  if (!flagged.size) return new Set();
+  const lastSeq = ops[ops.length - 1].seq;
+  const mats = await db.select({ id: workOrderMaterials.id, opSeq: workOrderMaterials.opSeq }).from(workOrderMaterials).where(eq(workOrderMaterials.workOrderId, workOrderId));
+  return new Set(mats.filter((m) => flagged.has(m.opSeq ?? lastSeq)).map((m) => m.id));
+}
+
+/** Issue everything a job still needs from one place, except what its backflush steps will issue. Returns what was short. */
 export async function issueAllMaterials(db: DbOrTx, actor: Actor, workOrderId: string, locationId: string) {
   const mats = await db
     .select({ m: workOrderMaterials, sku: items.sku })
     .from(workOrderMaterials)
     .innerJoin(items, eq(items.id, workOrderMaterials.itemId))
     .where(eq(workOrderMaterials.workOrderId, workOrderId));
+  const automatic = await backflushedMaterials(db, workOrderId);
   const short: { sku: string; needed: number; available: number }[] = [];
   for (const { m, sku } of mats) {
+    if (automatic.has(m.id)) continue;
     const remaining = round4(Number(m.qtyRequired) - Number(m.qtyIssued));
     if (remaining <= 0) continue;
     const available = await onHand(db, actor.orgId, m.itemId, locationId);
@@ -193,6 +225,76 @@ export async function issueAllMaterials(db: DbOrTx, actor: Actor, workOrderId: s
     await issueMaterial(db, actor, { workOrderId, itemId: m.itemId, qty: remaining, locationId });
   }
   return short;
+}
+
+async function shortfall(db: DbOrTx, itemId: string, locationId: string, onHandQty: number, need: number): Promise<Shortfall> {
+  const [it] = await db.select({ sku: items.sku }).from(items).where(eq(items.id, itemId));
+  const [loc] = await db.select({ code: locations.code }).from(locations).where(eq(locations.id, locationId));
+  return { sku: it?.sku ?? "?", location: loc?.code ?? "?", onHand: onHandQty, need: round4(need) };
+}
+
+/** Where a part is taken from when nobody picks: its default location, else the first stock location. */
+async function issueLocation(db: DbOrTx, orgId: string, itemId: string, fallback?: string | null): Promise<string> {
+  const [it] = await db.select({ loc: items.defaultLocationId }).from(items).where(eq(items.id, itemId));
+  if (it?.loc) return it.loc;
+  if (fallback) return fallback;
+  const [loc] = await db
+    .select({ id: locations.id })
+    .from(locations)
+    .where(and(eq(locations.orgId, orgId), eq(locations.type, "stock"), eq(locations.active, true)))
+    .orderBy(asc(locations.code))
+    .limit(1);
+  if (!loc) throw new ProductionError("No stock location to take materials from");
+  return loc.id;
+}
+
+/**
+ * Backflush: issue the materials a step has used, so nobody issues them by
+ * hand. A step marked backflush uses the parts tied to it on the BOM (parts
+ * tied to no step belong to the last step) for the units it has reported so
+ * far, good and scrap. At completion every backflush step is topped up to the
+ * units finished. Nothing is issued twice: anything already issued, by hand
+ * or by an earlier report, counts. Short stock asks first unless allowNegative.
+ */
+export async function backflush(
+  db: DbOrTx,
+  actor: Actor,
+  workOrderId: string,
+  input: { opSeq?: number | null; units: number; final?: boolean; allowNegative?: boolean; locationId?: string | null },
+): Promise<{ issued: { itemId: string; qty: number }[]; value: number }> {
+  const wo = await getWo(db, actor.orgId, workOrderId);
+  const ops = await db.select().from(workOrderOperations).where(eq(workOrderOperations.workOrderId, wo.id)).orderBy(asc(workOrderOperations.seq));
+  const flagged = ops.filter((o) => o.backflush);
+  if (!flagged.length || !(input.units > 0)) return { issued: [], value: 0 };
+  const lastSeq = ops.length ? ops[ops.length - 1].seq : null;
+  const steps = input.final ? flagged.map((o) => o.seq) : flagged.filter((o) => o.seq === input.opSeq).map((o) => o.seq);
+  if (!steps.length) return { issued: [], value: 0 };
+  const mats = await db.select().from(workOrderMaterials).where(eq(workOrderMaterials.workOrderId, wo.id));
+  const perUnit = (m: typeof workOrderMaterials.$inferSelect) => (Number(wo.qty) > 0 ? Number(m.qtyRequired) / Number(wo.qty) : 0);
+  const plan: { itemId: string; qty: number; locationId: string }[] = [];
+  for (const m of mats) {
+    const step = m.opSeq ?? lastSeq;
+    if (step === null || !steps.includes(step)) continue;
+    const remaining = round4(Number(m.qtyRequired) - Number(m.qtyIssued));
+    // What the units so far have used, less what is already issued (by hand or earlier reports).
+    const want = round4(perUnit(m) * input.units - Number(m.qtyIssued));
+    const qty = round4(Math.min(Math.max(0, remaining), Math.max(0, want)));
+    if (qty <= 0) continue;
+    plan.push({ itemId: m.itemId, qty, locationId: await issueLocation(db, actor.orgId, m.itemId, input.locationId) });
+  }
+  if (!input.allowNegative) {
+    const short: Shortfall[] = [];
+    for (const p of plan) {
+      const here = await onHand(db, actor.orgId, p.itemId, p.locationId);
+      if (here + 1e-9 < p.qty) short.push(await shortfall(db, p.itemId, p.locationId, here, p.qty));
+    }
+    if (short.length) throw new ShortStockError(short);
+  }
+  let value = 0;
+  for (const p of plan) {
+    value += await issueMaterial(db, actor, { workOrderId: wo.id, itemId: p.itemId, qty: p.qty, locationId: p.locationId, allowNegative: true, memo: `Backflushed to ${wo.number}` });
+  }
+  return { issued: plan.map((p) => ({ itemId: p.itemId, qty: p.qty })), value: round4(value) };
 }
 
 export async function clockIn(db: DbOrTx, actor: Actor, input: { operationId: string; employeeId: string }) {
@@ -220,14 +322,14 @@ export async function clockIn(db: DbOrTx, actor: Actor, input: { operationId: st
 export async function clockOut(
   db: DbOrTx,
   actor: Actor,
-  input: { laborEntryId: string; qtyGood?: number; qtyScrap?: number; scrapReason?: string | null; notes?: string | null; endedAt?: Date; operationComplete?: boolean },
+  input: { laborEntryId: string; qtyGood?: number; qtyScrap?: number; scrapReason?: string | null; notes?: string | null; endedAt?: Date; operationComplete?: boolean; allowNegative?: boolean },
 ) {
   const [entry] = await db.select().from(laborEntries).where(and(eq(laborEntries.id, input.laborEntryId), eq(laborEntries.orgId, actor.orgId)));
   if (!entry) throw new ProductionError("Labour entry not found");
   if (entry.endedAt) throw new ProductionError("Already clocked out");
   const endedAt = input.endedAt ?? new Date();
   const hours = round4(Math.max(0, (endedAt.getTime() - entry.startedAt.getTime()) / 3_600_000));
-  const result = await finishLabor(db, actor, entry, { hours, endedAt, qtyGood: input.qtyGood ?? 0, qtyScrap: input.qtyScrap ?? 0, notes: input.notes, operationComplete: input.operationComplete });
+  const result = await finishLabor(db, actor, entry, { hours, endedAt, qtyGood: input.qtyGood ?? 0, qtyScrap: input.qtyScrap ?? 0, notes: input.notes, operationComplete: input.operationComplete, allowNegative: input.allowNegative });
   if (input.scrapReason && (input.qtyScrap ?? 0) > 0) await db.update(laborEntries).set({ scrapReason: input.scrapReason }).where(eq(laborEntries.id, entry.id));
   return result;
 }
@@ -236,7 +338,7 @@ export async function clockOut(
 export async function recordLabor(
   db: DbOrTx,
   actor: Actor,
-  input: { operationId: string; employeeId: string; hours: number; qtyGood?: number; qtyScrap?: number; notes?: string | null; operationComplete?: boolean },
+  input: { operationId: string; employeeId: string; hours: number; qtyGood?: number; qtyScrap?: number; notes?: string | null; operationComplete?: boolean; allowNegative?: boolean },
 ) {
   const [op] = await db.select().from(workOrderOperations).where(and(eq(workOrderOperations.id, input.operationId), eq(workOrderOperations.orgId, actor.orgId)));
   if (!op) throw new ProductionError("Operation not found");
@@ -258,14 +360,14 @@ export async function recordLabor(
     })
     .returning();
   await markInProgress(db, wo);
-  return finishLabor(db, actor, entry, { hours, endedAt: now, qtyGood: input.qtyGood ?? 0, qtyScrap: input.qtyScrap ?? 0, notes: input.notes, operationComplete: input.operationComplete });
+  return finishLabor(db, actor, entry, { hours, endedAt: now, qtyGood: input.qtyGood ?? 0, qtyScrap: input.qtyScrap ?? 0, notes: input.notes, operationComplete: input.operationComplete, allowNegative: input.allowNegative });
 }
 
 async function finishLabor(
   db: DbOrTx,
   actor: Actor,
   entry: typeof laborEntries.$inferSelect,
-  input: { hours: number; endedAt: Date; qtyGood: number; qtyScrap: number; notes?: string | null; operationComplete?: boolean },
+  input: { hours: number; endedAt: Date; qtyGood: number; qtyScrap: number; notes?: string | null; operationComplete?: boolean; allowNegative?: boolean },
 ) {
   const cost = round4(input.hours * Number(entry.hourlyRate));
   await db
@@ -288,7 +390,10 @@ async function finishLabor(
     await postEvent(db, { orgId: actor.orgId, event: "production.labor", amount: cost, date: today(), memo: `${wo.number} ${op.name} ${input.hours}h`, sourceType: "labor", sourceId: entry.id });
     await db.update(workOrders).set({ laborCost: sql`${workOrders.laborCost} + ${cost}`, updatedAt: new Date() }).where(eq(workOrders.id, wo.id));
   }
-  return { hours: input.hours, cost };
+  const reported = round4(input.qtyGood + input.qtyScrap);
+  const units = round4(Number(op.qtyComplete) + Number(op.qtyScrap) + reported);
+  const used = op.backflush && reported > 0 ? await backflush(db, actor, wo.id, { opSeq: op.seq, units, allowNegative: input.allowNegative }) : { issued: [], value: 0 };
+  return { hours: input.hours, cost, backflushed: used.issued.length, backflushValue: used.value };
 }
 
 /**
@@ -298,15 +403,18 @@ async function finishLabor(
 export async function completeWorkOrder(
   db: DbOrTx,
   actor: Actor,
-  input: { workOrderId: string; qtyGood: number; qtyScrap?: number; scrapReason?: string | null; locationId: string; lotNumber?: string | null; overheadPct?: number },
+  input: { workOrderId: string; qtyGood: number; qtyScrap?: number; scrapReason?: string | null; locationId: string; lotNumber?: string | null; overheadPct?: number; allowNegative?: boolean },
 ) {
-  const wo = await getWo(db, actor.orgId, input.workOrderId);
-  if (!["released", "in_progress"].includes(wo.status)) throw new ProductionError(`${wo.number} is ${wo.status}`);
+  const before = await getWo(db, actor.orgId, input.workOrderId);
+  if (!["released", "in_progress"].includes(before.status)) throw new ProductionError(`${before.number} is ${before.status}`);
   const good = round4(Number(input.qtyGood));
   const scrap = round4(Number(input.qtyScrap ?? 0));
   if (good <= 0 && scrap <= 0) throw new ProductionError("Report a good or scrapped quantity");
   const [loc] = await db.select().from(locations).where(and(eq(locations.id, input.locationId), eq(locations.orgId, actor.orgId)));
   if (!loc) throw new ProductionError("Location not found");
+  // Backflush steps are topped up to what was finished, so the job's cost includes them.
+  await backflush(db, actor, before.id, { units: round4(Number(before.qtyComplete) + Number(before.qtyScrap) + good + scrap), final: true, allowNegative: input.allowNegative });
+  const wo = await getWo(db, actor.orgId, input.workOrderId);
 
   const overhead = round4((Number(wo.laborCost) * Number(input.overheadPct ?? 0)) / 100 - Number(wo.overheadCost));
   if (overhead > 0) {

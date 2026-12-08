@@ -7,6 +7,9 @@ import { fmtDate, fmtMoney, fmtQty, round4 } from "@/lib/money";
 import { customerStatement } from "@/modules/shipping/service";
 import { poTotal } from "@/modules/purchasing/service";
 import { emailConfigured, resendSender, type Sender } from "./provider";
+import { appUrl } from "@/lib/env";
+
+export { appUrl };
 
 export type DocKind = "quote" | "order" | "po" | "invoice" | "statement";
 export const DOC_KINDS: DocKind[] = ["quote", "order", "po", "invoice", "statement"];
@@ -216,14 +219,6 @@ export function parseDocumentToken(token: string): { orgId: string; kind: DocKin
   return { orgId, kind: kind as DocKind, id };
 }
 
-/** The site's address, for links in email: set APP_URL, else Vercel's, else local. */
-export function appUrl(): string {
-  const raw =
-    process.env.APP_URL ??
-    process.env.NEXT_PUBLIC_APP_URL ??
-    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : `http://localhost:${process.env.PORT ?? 3000}`);
-  return raw.replace(/\/$/, "");
-}
 
 export function documentLink(orgId: string, kind: DocKind, id: string): string {
   return `${appUrl()}/d/${documentToken(orgId, kind, id)}`;

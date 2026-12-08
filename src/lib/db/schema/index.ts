@@ -11,3 +11,4 @@ export * from "./quality";
 export * from "./crm";
 export * from "./maintenance";
 export * from "./projects";
+export * from "./frontline";

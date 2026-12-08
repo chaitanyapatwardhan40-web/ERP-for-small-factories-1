@@ -73,7 +73,8 @@ export async function copyOrgData(db: DbOrTx, fromOrgId: string, toOrgId: string
     const rows = data.get(t.name) ?? [];
     counts[t.name] = rows.length;
     for (let i = 0; i < rows.length; i += 200) {
-      const chunk = rows.slice(i, i + 200).map((r) => remap(r, ids) as Record<string, unknown>);
+      // A PIN is tied to its company: the copy's people start without one.
+      const chunk = rows.slice(i, i + 200).map((r) => remap(t.name === "employees" ? { ...r, pinHash: null } : r, ids) as Record<string, unknown>);
       await db.insert(t.table).values(chunk as never);
     }
   }

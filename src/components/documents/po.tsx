@@ -3,12 +3,17 @@ import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { items, orgs, purchaseOrderLines, purchaseOrders, vendors } from "@/lib/db/schema";
 import { PrintDoc } from "@/components/print";
+import { QrCode } from "@/components/qr";
 import { formatAddress } from "@/lib/forms";
 import { poTotal } from "@/modules/purchasing/service";
 import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
 
-/** The printable document, rendered for the signed-in company or for a public link. */
-export async function PoDocument({ orgId, id }: { orgId: string; id: string }) {
+/**
+ * The printable document, rendered for the signed-in company or for a public
+ * link. The company's own printout carries a QR code for receiving; the copy
+ * the vendor opens does not.
+ */
+export async function PoDocument({ orgId, id, receiving = false }: { orgId: string; id: string; receiving?: boolean }) {
   const db = await getDb();
   const [row] = await db.select({ po: purchaseOrders, vendor: vendors }).from(purchaseOrders).innerJoin(vendors, eq(vendors.id, purchaseOrders.vendorId)).where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.orgId, orgId)));
   if (!row) notFound();
@@ -32,6 +37,7 @@ export async function PoDocument({ orgId, id }: { orgId: string; id: string }) {
       notes={po.notes}
       terms={org?.settings.documents?.poTerms}
       footer="Please confirm receipt of this order and the delivery date. Quote the PO number on packing slips and invoices."
+      qr={receiving ? <QrCode kind="po" code={po.number} caption="Scan to receive" /> : undefined}
     >
       <table className="data">
         <thead>

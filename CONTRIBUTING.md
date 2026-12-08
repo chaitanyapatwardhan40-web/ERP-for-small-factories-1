@@ -68,6 +68,13 @@ scripts/              demo snapshot builder
     when it loads the image (`src/lib/db/demo-clock.ts`); a date or month name written into a
     memo, description or note would stay behind. Sample companies must also stay in the black, in
     cash and at or above zero on every shelf; `src/lib/db/seed-more.test.ts` checks it.
+11. **Ask before going below zero.** A service that would take stock below zero throws
+    `ShortStockError` (or another `NeedsConfirmation` from `src/lib/errors.ts`) unless called with
+    `allowNegative`. Pass `formData` to `withFormErrors` so the form shows the question with a
+    button that resubmits with `force=1`, and the action passes `allowNegative: force === "1"`.
+12. **The front line acts as somebody.** Actions under `/go` start with `requireGo()` and use its
+    `actor` (a real user of the company) for posting and audit, and record the person
+    (`employee.id`) on what they did: clock entries, count lines, notes.
 
 ## Conventions
 

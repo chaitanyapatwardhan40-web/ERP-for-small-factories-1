@@ -26,11 +26,14 @@ export function ActionForm({
   children,
   className = "",
   initial,
+  large = false,
 }: {
   action: FormAction;
   children: ReactNode;
   className?: string;
   initial?: ActionState;
+  /** Bigger messages and buttons, for phones and tablets on the front line. */
+  large?: boolean;
 }) {
   const [state, formAction] = useActionState(action, initial);
   const ref = useRef<HTMLFormElement>(null);
@@ -51,13 +54,17 @@ export function ActionForm({
   return (
     <form action={formAction} className={className} ref={ref}>
       {state?.error ? (
-        <div className="mb-4 rounded border border-bad/30 bg-bad-soft px-3 py-2 text-sm text-bad">{state.error}</div>
+        <div role="alert" className={`mb-4 rounded border border-bad/30 bg-bad-soft px-3 py-2 text-bad ${large ? "text-base" : "text-sm"}`}>
+          {state.error}
+        </div>
       ) : null}
       {state?.ok ? (
-        <div className="mb-4 rounded border border-good/30 bg-good-soft px-3 py-2 text-sm text-good">{state.ok}</div>
+        <div role="status" className={`mb-4 rounded border border-good/30 bg-good-soft px-3 py-2 text-good ${large ? "text-base" : "text-sm"}`}>
+          {state.ok}
+        </div>
       ) : null}
       {state?.warn ? (
-        <div className="mb-4 rounded border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn">
+        <div role="alert" className={`mb-4 rounded border border-warn/30 bg-warn-soft px-3 py-2 text-warn ${large ? "text-base" : "text-sm"}`}>
           <div className="font-medium">{state.warn.text}</div>
           <ul className="mt-1 space-y-0.5">
             {state.warn.matches.map((m) => (
@@ -70,7 +77,7 @@ export function ActionForm({
             ))}
           </ul>
           <div className="mt-2">
-            <SubmitButton variant="secondary" size="sm" name="force" value="1">
+            <SubmitButton variant="secondary" size={large ? "lg" : "sm"} name="force" value="1" className={large ? "w-full" : ""}>
               {state.warn.proceed}
             </SubmitButton>
           </div>
@@ -91,7 +98,7 @@ export function SubmitButton({
 }: {
   children: ReactNode;
   variant?: "primary" | "secondary" | "danger" | "ghost";
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   className?: string;
   name?: string;
   value?: string;

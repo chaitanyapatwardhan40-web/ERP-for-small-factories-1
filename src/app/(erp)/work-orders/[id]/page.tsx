@@ -7,7 +7,7 @@ import { getDb } from "@/lib/db";
 import { attachments, employees, items, laborEntries, purchaseOrders, salesOrderLines, salesOrders, workCenters, workOrderMaterials, workOrderOperations, workOrders } from "@/lib/db/schema";
 import { pickEmployees, pickLocations } from "@/lib/pick";
 import { onHand } from "@/modules/inventory/service";
-import { Card, DL, PageHeader, StatusBadge } from "@/components/ui/page";
+import { Badge, Card, DL, PageHeader, StatusBadge } from "@/components/ui/page";
 import { Button, LinkButton } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select, Textarea } from "@/components/ui/fields";
@@ -44,6 +44,9 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const plannedHours = ops.reduce((s, o) => s + Number(o.op.plannedSetupHours) + Number(o.op.plannedRunHours), 0);
   const actualHours = ops.reduce((s, o) => s + Number(o.op.actualHours), 0);
   const remaining = Number(wo.qty) - Number(wo.qtyComplete) - Number(wo.qtyScrap);
+  // A part belongs to the step it is used at (the last step when none is set); a backflush step issues its parts as it reports.
+  const lastSeq = ops.length ? ops[ops.length - 1].op.seq : null;
+  const flagged = new Set(ops.filter((o) => o.op.backflush).map((o) => o.op.seq));
 
   return (
     <>
@@ -66,6 +69,11 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             <LinkButton href={`/print/traveler/${wo.id}`} variant="secondary">
               Traveler
             </LinkButton>
+            {["released", "in_progress"].includes(wo.status) ? (
+              <LinkButton href={`/print/pick/wo/${wo.id}`} variant="secondary">
+                Pick list
+              </LinkButton>
+            ) : null}
             {wo.status === "planned" ? (
               <>
                 <form action={releaseWorkOrderAction}>
@@ -109,7 +117,9 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   <tr key={op.id}>
                     <td className="text-ink-3">{op.seq}</td>
                     <td>
-                      <div className="font-medium">{op.name}</div>
+                      <div className="font-medium">
+                        {op.name} {op.backflush ? <Badge tone="info">backflush</Badge> : null}
+                      </div>
                       {op.instructions ? <div className="text-xs text-ink-3">{op.instructions}</div> : null}
                     </td>
                     <td>{op.outsideVendorId ? "Outside" : wc ?? "—"}</td>
@@ -147,6 +157,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               <tbody>
                 {mats.map(({ m, sku, name, avgCost }, i) => {
                   const short = Number(m.qtyRequired) - Number(m.qtyIssued) > stock[i];
+                  const step = m.opSeq ?? lastSeq;
                   return (
                     <tr key={m.id}>
                       <td>
@@ -154,6 +165,12 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                           {sku}
                         </Link>{" "}
                         <span className="text-ink-3">{name}</span>
+                        {ops.length > 1 && step !== null ? <span className="ml-1 text-xs text-ink-3">· step {step}</span> : null}
+                        {step !== null && flagged.has(step) ? (
+                          <span className="ml-1">
+                            <Badge tone="info">issued as step {step} reports</Badge>
+                          </span>
+                        ) : null}
                       </td>
                       <td className="num">{fmtQty(m.qtyRequired)}</td>
                       <td className={`num ${Number(m.qtyIssued) >= Number(m.qtyRequired) ? "text-good" : ""}`}>{fmtQty(m.qtyIssued)}</td>
@@ -185,7 +202,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                 <ActionForm action={issueAllAction} className="flex items-end gap-2">
                   <input type="hidden" name="workOrderId" value={wo.id} />
                   <div className="flex-1">
-                    <span className="mb-1 block text-xs text-ink-2">Issue everything still required from</span>
+                    <span className="mb-1 block text-xs text-ink-2">{flagged.size ? "Issue everything still required (but backflushed parts) from" : "Issue everything still required from"}</span>
                     <Select name="locationId" defaultValue={stockLocs[0]?.id ?? ""}>
                       {stockLocs.map((l) => (
                         <option key={l.id} value={l.id}>

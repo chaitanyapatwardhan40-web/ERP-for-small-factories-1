@@ -5,6 +5,7 @@ import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { attachments, items, orgs, salesOrderLines, salesOrders, workCenters, workOrderMaterials, workOrderOperations, workOrders } from "@/lib/db/schema";
 import { PrintDoc } from "@/components/print";
+import { QrCode } from "@/components/qr";
 import { fmtDate, fmtQty } from "@/lib/money";
 
 /** The shop traveler: what to make, from what, in which steps, with sign-offs. */
@@ -38,6 +39,7 @@ export default async function PrintTravelerPage({ params }: { params: Promise<{ 
       ]}
       party={{ label: "Make", name: item.name, lines: item.description ? [item.description] : [] }}
       notes={wo.notes}
+      qr={<QrCode kind="wo" code={wo.number} caption="Scan: the job" />}
     >
       <h3 className="mb-1 mt-2 text-xs font-semibold uppercase text-ink-3">Materials</h3>
       <table className="data mb-6">
@@ -46,6 +48,7 @@ export default async function PrintTravelerPage({ params }: { params: Promise<{ 
             <th>Part</th>
             <th>Description</th>
             <th className="num">Qty required</th>
+            <th>Used at</th>
             <th>Lot used</th>
             <th>Issued by</th>
           </tr>
@@ -56,6 +59,7 @@ export default async function PrintTravelerPage({ params }: { params: Promise<{ 
               <td className="font-mono text-xs">{sku}</td>
               <td>{name}</td>
               <td className="num">{fmtQty(m.qtyRequired)}</td>
+              <td>{ops.length > 1 ? `Step ${m.opSeq ?? ops[ops.length - 1].op.seq}` : ""}</td>
               <td className="w-32"></td>
               <td className="w-28"></td>
             </tr>
@@ -67,6 +71,7 @@ export default async function PrintTravelerPage({ params }: { params: Promise<{ 
         <thead>
           <tr>
             <th>Seq</th>
+            <th className="w-14">Scan</th>
             <th>Operation and instructions</th>
             <th>Work center</th>
             <th className="num">Plan h</th>
@@ -80,11 +85,17 @@ export default async function PrintTravelerPage({ params }: { params: Promise<{ 
           {ops.map(({ op, wc }) => (
             <tr key={op.id} className="h-12 align-top">
               <td>{op.seq}</td>
+              <td className="py-1">
+                <QrCode kind="op" code={`${wo.number}.${op.seq}`} size={44} />
+              </td>
               <td>
                 <div className="font-medium">{op.name}</div>
                 {op.instructions ? <div className="text-xs">{op.instructions}</div> : null}
               </td>
-              <td>{op.outsideVendorId ? "Outside" : wc ?? ""}</td>
+              <td>
+                {op.outsideVendorId ? "Outside" : (wc ?? "")}
+                {op.backflush ? <div className="text-[10px] text-ink-3">Parts used at this step</div> : null}
+              </td>
               <td className="num">{fmtQty(Number(op.plannedSetupHours) + Number(op.plannedRunHours))}</td>
               <td className="w-24"></td>
               <td className="w-14"></td>

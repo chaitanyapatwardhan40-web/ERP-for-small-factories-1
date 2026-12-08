@@ -1,5 +1,19 @@
 # What changed
 
+## 2026-12-07 · The front line: phones, scanning, cycle counts, backflush, work in process
+
+- Phones and tablets on the floor open /go. An owner sets one up from Settings, Front line devices (a link or QR code that works once) or by opening /go on it. People sign in with a four to six digit PIN from People; five wrong tries lock the pad for a minute, and a shared tablet signs the person out after two quiet minutes.
+- On the phone each person sees only their work, with big buttons: jobs at the work centres they use (start, pause, done with good and scrap), deliveries due in (received, one tap for a full delivery), moving stock, orders to ship (ready ones first), count sheets, and for a service firm their projects (a running timer, hours after the fact, an expense with a photo of the receipt).
+- Scan: travelers, pick lists, pack lists, the PO receiving copy, count sheets and shelf, product and lot labels carry QR codes. The phone's camera opens the right screen with the right action; a QR read by the phone's own camera does the same, after the PIN if nobody is signed in, and opens the record itself on a computer in the office. A barcode scanner that types works too: product codes, barcodes, place codes and document numbers.
+- New prints: a pick list for a job or an order with where the book says each part is; a count sheet; labels, three across, for places, products and lots.
+- Cycle counts (Inventory, Cycle counts): count what is due, one place or one class. Products are sorted into A, B and C by what they are worth in use; A is counted every 30 days, B every 90, C every 180. Counting is blind, line by line on a tablet or on paper; the office reviews the differences, sends lines back to be counted again, and posts them as adjustments at average cost. Accuracy by place shows on the page and trends on Today.
+- Backflush: a routing step can use its parts automatically. A BOM line says which step it goes on at; reporting good or scrapped units on that step takes their parts off the shelf, and finishing the job tops up the rest. Issue all leaves those parts out.
+- Asked before going below zero: issuing, backflushing, moving and shipping more than the shelf holds asks first, and goes ahead when told to.
+- Work in process and unbilled work (Books, WIP and unbilled): every line on the Work in Process account traced to its job, so the jobs add up to the account, with each job's own ledger; and for a service firm, hours and expenses not billed yet, at cost and at what they will bill.
+- Stock that leaves without a lot named comes from what is kept without a lot first, then the oldest lot, so no lot shows below zero while another holds the stock; a move keeps the lots it moved.
+- The assistant: count accuracy, what is due for counting, count MAIN (or class A, or what is due), wip.
+- Sign-in returns to the page that sent you there. A shared demo picks up a new build of the sample companies when it is deployed, instead of the next night. The sample companies have PINs (listed on the PIN pad), two kits with backflush steps, a second stock place at the wholesaler, and eight weeks of cycle counts.
+
 ## 2026-12-06 · The demo on a shared database
 
 - A demo on Vercel with no database runs several copies of the app, each with its own sample data, so a record made on one could be missing on the next page ("Record not found" after creating a work order). The banner now says so. Connect a database and set `KITWISE_SEED=demo` to run whole workflows.

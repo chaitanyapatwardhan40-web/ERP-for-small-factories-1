@@ -103,6 +103,16 @@ export default async function WalkthroughPage({ searchParams }: { searchParams: 
                     ) : null}
                   </div>
                 </div>
+                {s.phone ? (
+                  <div className="mt-4 rounded border border-line bg-paper px-3 py-2">
+                    <div className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-3">On a phone or tablet</div>
+                    <ul className="list-inside list-disc space-y-1 text-sm">
+                      {s.phone.map((d) => (
+                        <li key={d}>{d}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </Card>
             </li>
           );

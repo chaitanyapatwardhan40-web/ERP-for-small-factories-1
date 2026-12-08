@@ -1,10 +1,10 @@
 import Link from "@/components/ui/link";
 import { uuidOr404 } from "@/lib/ids";
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { requireOrg, can } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { customers, employees, invoices, projectExpenses, projectTasks, projects, quotes, timeEntries } from "@/lib/db/schema";
+import { attachments, customers, employees, invoices, projectExpenses, projectTasks, projects, quotes, timeEntries } from "@/lib/db/schema";
 import { pickCustomers, pickEmployees } from "@/lib/pick";
 import { Card, DL, PageHeader, Stat, StatusBadge } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
@@ -61,6 +61,13 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
     pickCustomers(db, ctx.orgId),
     p.quoteId ? db.select({ id: quotes.id, number: quotes.number }).from(quotes).where(eq(quotes.id, p.quoteId)).then((r) => r[0]) : Promise.resolve(undefined),
   ]);
+  // Receipts photographed on a phone (/go) are kept with their expense.
+  const receipts = expenses.length
+    ? await db
+        .select({ id: attachments.id, entityId: attachments.entityId })
+        .from(attachments)
+        .where(and(eq(attachments.orgId, ctx.orgId), eq(attachments.entityType, "project-expense"), inArray(attachments.entityId, expenses.map((e) => e.id))))
+    : [];
   const open = !["complete", "cancelled"].includes(p.status);
   const me = emps.find((e) => e.name === ctx.session.user.name) ?? emps[0];
   const doneTasks = tasks.filter((t) => t.done).length;
@@ -299,7 +306,17 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                   {expenses.map((e) => (
                     <tr key={e.id}>
                       <td>{fmtDate(e.expenseDate)}</td>
-                      <td>{e.description}</td>
+                      <td>
+                        {e.description}
+                        {receipts
+                          .filter((r) => r.entityId === e.id)
+                          .map((r) => (
+                            <a key={r.id} href={`/api/files/${r.id}`} target="_blank" rel="noreferrer" className="ml-2 text-xs text-brand hover:underline">
+                              receipt
+                            </a>
+                          ))}
+                        {e.notes ? <div className="text-xs text-ink-3">{e.notes}</div> : null}
+                      </td>
                       <td className="num">{fmtMoney(e.amount)}</td>
                       <td className="text-right text-xs">
                         {!e.billable ? (

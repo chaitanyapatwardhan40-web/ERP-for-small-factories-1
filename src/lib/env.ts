@@ -59,3 +59,12 @@ export function showsDemoLogin(): boolean {
 }
 
 export const DEMO_LOGIN = { email: "owner@kitwise.demo", password: "kitwise-demo" } as const;
+
+/** The site's address, for links in email: set APP_URL, else Vercel's, else local. */
+export function appUrl(): string {
+  const raw =
+    process.env.APP_URL ??
+    process.env.NEXT_PUBLIC_APP_URL ??
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : `http://localhost:${process.env.PORT ?? 3000}`);
+  return raw.replace(/\/$/, "");
+}
