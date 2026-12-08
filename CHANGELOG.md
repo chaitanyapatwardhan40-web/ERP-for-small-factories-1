@@ -1,5 +1,10 @@
 # What changed
 
+## 2026-12-08 · A Back button
+
+- Back sits on the left of the top bar on every screen, and in the header of the phone screens. It goes to the page you came from in this tab, the same as the browser's back.
+- A page opened from outside (a link in an email, a scanned code, a bookmark, a new tab) goes up a level instead: a record to its list, a printout to the record it was printed from, a phone screen to its list and then to the home screen. Back never leaves Kitwise, hides where there is nowhere to go, and starts over when someone signs in.
+
 ## 2026-12-07 · The front line: phones, scanning, cycle counts, backflush, work in process
 
 - Phones and tablets on the floor open /go. An owner sets one up from Settings, Front line devices (a link or QR code that works once) or by opening /go on it. People sign in with a four to six digit PIN from People; five wrong tries lock the pad for a minute, and a shared tablet signs the person out after two quiet minutes.

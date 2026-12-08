@@ -26,10 +26,48 @@ const RECORD: Record<string, string> = {
   documents: "document",
 };
 
+/** A printed document goes back to the record it was printed from. */
+const PRINTED: Record<string, string> = {
+  coc: "shipments",
+  count: "inventory/counts",
+  invoice: "invoices",
+  order: "orders",
+  packlist: "shipments",
+  po: "purchasing",
+  quote: "quotes",
+  statement: "customers",
+  traveler: "work-orders",
+};
+
+/** On the phone screens a record goes back to its list, and a list to the home screen. */
+const ON_THE_FLOOR: Record<string, string> = {
+  count: "/go/counts",
+  ship: "/go/ship",
+  project: "/go/projects",
+  wo: "/go/jobs",
+  op: "/go/jobs",
+  po: "/go/receive",
+};
+
 /** Where "back" goes from a path: the list it belongs to, or the record above a sub-page. */
-export function parentOf(pathname: string): { href: string; label: string } | null {
+export function parentOf(pathname: string, search = ""): { href: string; label: string } | null {
   const segs = pathname.split("/").filter(Boolean);
   if (!segs.length) return null;
+  if (segs[0] === "go") {
+    if (segs.length === 1) return null;
+    return { href: (segs.length > 2 && ON_THE_FLOOR[segs[1]]) || "/go", label: "Back" };
+  }
+  if (segs[0] === "print") {
+    const [, kind, a, b] = segs;
+    if (kind === "pick" && b) return { href: a === "wo" ? `/work-orders/${b}` : `/orders/${b}`, label: "Back" };
+    if (kind === "labels") {
+      const q = new URLSearchParams(search);
+      const id = q.get("id");
+      return { href: q.get("kind") === "location" ? "/items/locations" : id && UUID.test(id) ? `/items/${id}` : "/items", label: "Back" };
+    }
+    if (kind && a && PRINTED[kind]) return { href: `/${PRINTED[kind]}/${a}`, label: "Back" };
+    return { href: "/", label: "Today" };
+  }
   const nav = NAV.flatMap((g) => g.items);
   if (nav.some((n) => n.href === pathname)) return null;
   const parentSegs = segs.slice(0, -1);

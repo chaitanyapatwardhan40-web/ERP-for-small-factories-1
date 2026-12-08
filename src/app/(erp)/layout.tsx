@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { orgs } from "@/lib/db/schema";
 import { modesOf } from "@/lib/modes";
 import { ModeNotice } from "@/components/layout/mode-notice";
+import { BackButton } from "@/components/layout/back-button";
 import { orgsForUser } from "@/modules/platform/service";
 import { AssistantPanel } from "@/components/assistant/panel";
 import { ASSISTANT_PLACEHOLDER } from "@/modules/assistant/service";
@@ -59,8 +60,13 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
           </div>
         ) : null}
         <header className="no-print flex h-11 items-center justify-between border-b border-line bg-white px-5">
-          <div className="text-[13px] text-ink-2">
-            {ctx.session.user.name} <span className="capitalize text-ink-3">· {ctx.role}</span>
+          <div className="flex min-w-0 items-center gap-3">
+            <Suspense fallback={null}>
+              <BackButton />
+            </Suspense>
+            <div className="truncate text-[13px] text-ink-2">
+              {ctx.session.user.name} <span className="capitalize text-ink-3">· {ctx.role}</span>
+            </div>
           </div>
           <div className="flex items-center gap-3">
             {mine.length > 1 ? (

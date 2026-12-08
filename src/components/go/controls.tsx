@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { resetTrail } from "@/components/layout/back-button";
 
 /** A quantity with big minus and plus either side, for gloved thumbs. */
 export function Stepper({ name, defaultValue = 0, step = 1, min = 0, label, id }: { name: string; defaultValue?: number; step?: number; min?: number; label: string; id?: string }) {
@@ -99,6 +100,7 @@ export function IdleSignOut({ seconds }: { seconds: number }) {
     let t = window.setTimeout(out, seconds * 1000);
     // A full page load, so the sign-out route clears the cookie before /go renders.
     function out() {
+      resetTrail();
       window.location.replace(new URL("/go/out", window.location.origin).href);
     }
     const reset = () => {
