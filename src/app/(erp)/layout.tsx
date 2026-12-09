@@ -14,6 +14,8 @@ import { ASSISTANT_PLACEHOLDER } from "@/modules/assistant/service";
 import { Suspense } from "react";
 import { leavePracticeAction, logoutAction, resetPracticeAction, switchOrgAction } from "@/modules/platform/actions";
 import { practiceOf } from "@/modules/platform/clone";
+import { EDITION_INFO } from "@/lib/editions";
+import Link from "@/components/ui/link";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +28,10 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
   const modes = modesOf(orgRow?.settings);
   const practiceSource = orgRow?.settings.practiceOf ? await practiceOf(db, ctx.orgId) : null;
   const sharedSample = sharedSamples() && !!orgRow?.settings.demoBuiltOn;
-  const look = lookOnly(ctx.role);
+  // A company whose trial or payments stopped is read-only for everyone until a version is chosen.
+  const look = ctx.locked ? "all" : lookOnly(ctx.role);
+  const access = ctx.access;
+  const owner = ctx.role === "owner";
   // Webhook retries that came due go out when anyone uses the app (at most once a minute per server).
   nudgeDeliveries();
   return (
@@ -69,7 +74,10 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
               <BackButton />
             </Suspense>
             <div className="truncate text-[13px] text-ink-2">
-              {ctx.session.user.name} <span className="capitalize text-ink-3">· {ctx.role}</span>
+              <Link href="/account/security" className="hover:text-ink hover:underline" title="Your sign-in: two-factor and where you are signed in">
+                {ctx.session.user.name}
+              </Link>{" "}
+              <span className="capitalize text-ink-3">· {ctx.role}</span>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -95,7 +103,37 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
           </div>
         </header>
         <ModeNotice modes={modes} />
-        {look ? (
+        {ctx.locked ? (
+          <div className="no-print border-b border-bad/30 bg-bad-soft px-5 py-1.5 text-xs text-bad">
+            Read-only. {access.why}{" "}
+            {owner ? (
+              <>
+                <Link href="/settings/billing" className="font-medium underline">
+                  Choose a version to keep working
+                </Link>
+                .
+              </>
+            ) : (
+              "The owner can choose a version in Billing to keep working."
+            )}{" "}
+            Nothing is deleted, and Export everything stays open.
+          </div>
+        ) : access.state === "trial" && owner && !access.practiceOf ? (
+          <div className="no-print border-b border-line bg-paper px-5 py-1.5 text-xs text-ink-2">
+            Trial: {access.daysLeft} day{access.daysLeft === 1 ? "" : "s"} left on {EDITION_INFO[access.edition ?? "everything"].label}.{" "}
+            <Link href="/settings/billing" className="text-brand hover:underline">
+              Billing
+            </Link>
+          </div>
+        ) : access.note && owner ? (
+          <div className="no-print border-b border-warn/20 bg-warn-soft px-5 py-1.5 text-xs text-warn">
+            {access.note}{" "}
+            <Link href="/settings/billing" className="underline">
+              Billing
+            </Link>
+          </div>
+        ) : null}
+        {look && !ctx.locked ? (
           <div className="no-print border-b border-line bg-paper px-5 py-1.5 text-xs text-ink-2">
             {look === "books"
               ? "Accountant: you can look at everything and work in the books. Orders, stock and the rest are changed by the office."

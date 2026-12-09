@@ -10,6 +10,7 @@ import { appUrl, sendMessage, senderFor } from "@/modules/messages/service";
 import { renderView, viewHref } from "@/modules/views/service";
 import type { Sender } from "@/modules/messages/provider";
 import { resendSender } from "@/modules/messages/provider";
+import { accessFor } from "@/modules/billing/access";
 
 /**
  * The Monday digest: what is late, the cash, what went out last week and what
@@ -237,6 +238,8 @@ export async function runScheduled(db: DbOrTx, asOf = today(), sender: Sender | 
   const failed: string[] = [];
   const all = await db.select({ id: orgs.id, settings: orgs.settings }).from(orgs);
   for (const o of all) {
+    // A read-only company (its trial or payments stopped) gets no mail until it picks a version.
+    if ((await accessFor(db, o.id, o.settings)).state === "locked") continue;
     if (monday && o.settings.digest?.to) {
       try {
         const [owner] = await db

@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { cookies, headers } from "next/headers";
+import { and, asc, eq, gt, lt, or, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { isDemo } from "@/lib/env";
 import { memberships, orgs, sessions, users, type Role } from "@/lib/db/schema";
@@ -9,7 +9,7 @@ import { memberships, orgs, sessions, users, type Role } from "@/lib/db/schema";
 export const SESSION_COOKIE = "kw_session";
 const SESSION_DAYS = 30;
 
-export type SessionUser = { id: string; email: string; name: string };
+export type SessionUser = { id: string; email: string; name: string; twoFactor: boolean };
 export type Session = {
   id: string;
   user: SessionUser;
@@ -76,8 +76,29 @@ export async function createSession(userId: string, orgId: string | null) {
   }
   const db = await getDb();
   const token = randomBytes(32).toString("base64url");
-  await db.insert(sessions).values({ tokenHash: hashToken(token), userId, orgId, expiresAt });
+  const where = await requestOrigin();
+  await db.insert(sessions).values({ tokenHash: hashToken(token), userId, orgId, expiresAt, userAgent: where.userAgent, ip: where.ip, lastSeenAt: new Date() });
   jar.set(SESSION_COOKIE, token, cookieOptions(expiresAt));
+}
+
+/** The browser and address a request came from, for the list of places someone is signed in and the limits on guessing. */
+export async function requestOrigin(): Promise<{ userAgent: string | null; ip: string }> {
+  try {
+    const h = await headers();
+    const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "local";
+    return { userAgent: h.get("user-agent")?.slice(0, 300) ?? null, ip: ip.slice(0, 64) };
+  } catch {
+    return { userAgent: null, ip: "local" };
+  }
+}
+
+/** Sign a person out everywhere (a new password, an owner's request), or everywhere but here. */
+export async function endSessions(userId: string, opts: { except?: string } = {}) {
+  const db = await getDb();
+  const rows = await db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId));
+  const drop = rows.filter((r) => r.id !== opts.except).map((r) => r.id);
+  for (const id of drop) await db.delete(sessions).where(eq(sessions.id, id));
+  return drop.length;
 }
 
 export async function destroySession() {
@@ -111,12 +132,12 @@ export async function getSession(): Promise<Session | null> {
   if (!token) return null;
   const db = await getDb();
 
-  let row: { sessionId: string; orgId: string | null; userId: string; email: string; name: string } | undefined;
+  let row: { sessionId: string; orgId: string | null; userId: string; email: string; name: string; twoFactor: Date | null } | undefined;
   const demo = parseDemoToken(token);
   if (demo) {
-    const [u] = await db.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.id, demo.userId)).limit(1);
+    const [u] = await db.select({ id: users.id, email: users.email, name: users.name, twoFactor: users.totpEnabledAt }).from(users).where(eq(users.id, demo.userId)).limit(1);
     if (!u) return null;
-    row = { sessionId: "demo", orgId: demo.orgId, userId: u.id, email: u.email, name: u.name };
+    row = { sessionId: "demo", orgId: demo.orgId, userId: u.id, email: u.email, name: u.name, twoFactor: u.twoFactor };
   } else {
     [row] = await db
       .select({
@@ -125,11 +146,20 @@ export async function getSession(): Promise<Session | null> {
         userId: users.id,
         email: users.email,
         name: users.name,
+        twoFactor: users.totpEnabledAt,
       })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
       .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, new Date())))
       .limit(1);
+    // When this browser was last seen, at most once every five minutes.
+    if (row) {
+      const stale = new Date(Date.now() - 5 * 60_000);
+      await db
+        .update(sessions)
+        .set({ lastSeenAt: new Date() })
+        .where(and(eq(sessions.id, row.sessionId), or(isNull(sessions.lastSeenAt), lt(sessions.lastSeenAt, stale))));
+    }
   }
   if (!row) return null;
 
@@ -164,7 +194,7 @@ export async function getSession(): Promise<Session | null> {
   }
   return {
     id: row.sessionId,
-    user: { id: row.userId, email: row.email, name: row.name },
+    user: { id: row.userId, email: row.email, name: row.name, twoFactor: !!row.twoFactor },
     org,
     role,
   };

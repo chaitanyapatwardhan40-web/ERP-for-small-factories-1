@@ -1,4 +1,5 @@
 import type { OrgSettings } from "@/lib/db/schema/platform";
+import { withinEdition } from "@/lib/editions";
 
 /**
  * One core, switched by trade. A mode turns screens, Today cards, item
@@ -29,7 +30,7 @@ export const BUSINESS_TYPES: { id: BusinessType; label: string; blurb: string; m
   {
     id: "wholesaler",
     label: "We buy and resell",
-    blurb: "Trading, wholesale, distribution, parts. Purchasing, stock by location and lot, backorders, drop-ship.",
+    blurb: "Trading, wholesale, distribution, parts. Purchasing, stock by location and lot, backorders.",
     modes: { make: false, stock: true, serve: false, retail: false, sellOnline: false },
   },
   {
@@ -61,8 +62,9 @@ export const BUSINESS_TYPES: { id: BusinessType; label: string; blurb: string; m
 /** Companies set up before modes existed behave as a maker who keeps stock. */
 export const DEFAULT_MODES: Modes = { make: true, stock: true, serve: false, retail: false, sellOnline: false };
 
+/** The parts a company has switched on, within what its version allows (src/lib/editions.ts). */
 export function modesOf(settings: OrgSettings | null | undefined): Modes {
-  return { ...DEFAULT_MODES, ...(settings?.modes ?? {}) };
+  return withinEdition({ ...DEFAULT_MODES, ...(settings?.modes ?? {}) }, settings?.edition);
 }
 
 export function businessTypeOf(settings: OrgSettings | null | undefined): BusinessType {

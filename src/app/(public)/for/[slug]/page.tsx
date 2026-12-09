@@ -5,6 +5,8 @@ import { pathFor } from "@/content/walkthrough";
 import { showsDemoLogin } from "@/lib/env";
 import { PRICING, fmtPrice } from "@/lib/pricing";
 import { demoEnterAction } from "@/modules/platform/actions";
+import { EDITION_INFO, editionForType, editionPrice } from "@/lib/editions";
+import type { BusinessType } from "@/lib/modes";
 
 // Whether the sample company can be opened is decided by the server environment at request time.
 export const dynamic = "force-dynamic";
@@ -134,7 +136,7 @@ export default async function ForBusinessPage({ params }: { params: Promise<{ sl
               Start a {PRICING.trialDays}-day trial
             </Link>
             <p className="mt-2 text-center text-xs text-ink-3">
-              {fmtPrice()} a month after, unlimited users.{" "}
+              {EDITION_INFO[editionForType(g.type as BusinessType)].label}: {fmtPrice(editionPrice(editionForType(g.type as BusinessType)))} a month after, unlimited users.{" "}
               <Link href="/pricing" className="text-brand hover:underline">
                 Pricing
               </Link>

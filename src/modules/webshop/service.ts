@@ -92,11 +92,16 @@ export async function availableToSell(db: DbOrTx, orgId: string, itemIds: string
   return out;
 }
 
-/** The company's public order page: on when switched on, at /order/<key>. */
-export async function orderPageFor(db: DbOrTx, key: string) {
+/** Which company an order page address belongs to (looked up across companies, before the fence). */
+export async function orderPageOrg(db: DbOrTx, key: string) {
   if (!/^[\w-]{8,64}$/.test(key)) return null;
   const rows = await db.select({ id: orgs.id, name: orgs.name, settings: orgs.settings }).from(orgs);
-  const org = rows.find((o) => o.settings.orderPage?.enabled && o.settings.orderPage.key === key);
+  return rows.find((o) => o.settings.orderPage?.enabled && o.settings.orderPage.key === key) ?? null;
+}
+
+/** The company's public order page: on when switched on, at /order/<key>. Under the fence only its own company is visible. */
+export async function orderPageFor(db: DbOrTx, key: string) {
+  const org = await orderPageOrg(db, key);
   if (!org) return null;
   const products = await db
     .select({ id: items.id, sku: items.sku, name: items.name, description: items.description, uom: items.uom, price: items.salesPrice, category: items.category })

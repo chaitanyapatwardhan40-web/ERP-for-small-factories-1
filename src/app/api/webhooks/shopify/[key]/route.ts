@@ -2,6 +2,7 @@ import { getDb } from "@/lib/db";
 import { later } from "@/lib/later";
 import { integrationByHookKey } from "@/modules/integrations/service";
 import { receiveShopifyOrder, syncShopifyStock, verifyShopifySignature, type ShopifyOrder } from "@/modules/webshop/shopify";
+import { fenced } from "@/lib/db/fence";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ key: st
   }
   const eventId = req.headers.get("x-shopify-event-id") ?? req.headers.get("x-shopify-webhook-id") ?? `order:${order.id}`;
   try {
-    const r = await db.transaction((tx) => receiveShopifyOrder(tx, conn.orgId, order, eventId));
+    // Under the database fence: the order can only land in the company the address belongs to.
+    const r = await fenced(db, conn.orgId, (tx) => receiveShopifyOrder(tx, conn.orgId, order, eventId));
     if ("order" in r && r.order && "itemIds" in r && r.itemIds?.length) {
       const itemIds = r.itemIds;
       later(async () => {

@@ -4,8 +4,10 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
 
 ## Next
 
-1. **Row-level security.** Add `app.org_id` session setting + policies in a migration; wrap requests in
-   `set local`. Tenancy is currently enforced in application code and tests.
+1. **Row-level security on every screen.** The fence (migration 0008, `src/lib/db/fence.ts`)
+   covers the API, the portal, the order page and incoming webhooks. The screens people use still
+   rely on the application's `orgId` checks; running each request under `fenced()` needs the
+   request's work in one transaction or a role per connection.
 2. **Email in (Resend).** An inbox address that turns forwarded RFQs, customer POs, vendor
    confirmations and invoices into draft records (the inbox agent). Drafts land in a "proposed
    changes" list, never straight into the books. Sending (quotes, acknowledgements, POs, invoices,
@@ -58,6 +60,17 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
    only; webhooks cover five events.
 4. **QuickBooks Desktop** (IIF) for the accountant's export; QuickBooks Online, Xero and plain
    CSV are built.
+
+## Found while getting ready to sell (smaller)
+
+1. **Yearly billing and sales tax on the subscription** (Stripe Tax). Monthly, in the company's
+   currency, is built.
+2. **Erasing a company** from the operator console. Today it is done by hand on request; backups
+   holding it age out in 30 days.
+3. **SSO** (Google, Microsoft) and passkeys. Passwords, limits, reset links and two-factor
+   sign-in are built.
+4. **An outside penetration test and SOC 2.** The trust page says neither has been done.
+5. **Incidents by email** to the owners of the companies affected; the status page shows them.
 
 ## Deferred on purpose
 

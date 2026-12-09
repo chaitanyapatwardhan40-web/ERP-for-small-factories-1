@@ -23,6 +23,9 @@ export default async function PublicLayout({ children }: { children: React.React
             <Link href="/changelog" className="hover:text-ink">
               What changed
             </Link>
+            <Link href="/trust" className="hover:text-ink">
+              Trust
+            </Link>
             <Link href="/status" className="hover:text-ink">
               Status
             </Link>

@@ -1,5 +1,21 @@
 # What changed
 
+## 2026-12-08 · Ready to sell: versions and billing, safer sign-in, backups, status and trust
+
+- Versions: Trade (buy and resell), Make (Trade plus making things), Services, Counter and Everything. Each is one price a month for the whole company, never per person. A new company starts a 30-day trial on the version that fits what it does and can switch freely during it. Parts outside the version stay off in Settings, What you use; their records are kept.
+- Billing (Settings, Billing, for owners): add a card on Stripe's own page. The rest of the trial carries over and the first charge is when it ends. Change version at any time (Stripe settles the difference on the next invoice), cancel at the end of the period, or change the card and see invoices on Stripe's page. When a payment fails there are 14 days to update the card.
+- The owners get an email three days before a trial with no card ends, and another when the company goes read-only.
+- Read-only: when a trial ends with no card, or payments stop, the company can be read but not changed, by people, the API (403 read_only), the assistant, the floor's phones and tablets, or its order page. Nothing is deleted and Export everything stays open. Choosing a version and paying opens it again at once.
+- The go-live guarantee: a company not running on Kitwise by its 30th day (its first invoice from a shipment or a project, or its first day of sales) gets its first three months free. It is applied at checkout, or by the morning job before the first charge.
+- Card payments on invoices go to the company's own Stripe account: connect it in Settings, Connections with a secret key, and Kitwise adds the webhook that records payments. Disconnecting switches the open pay links off first. The site's own Stripe key is only for Kitwise's billing.
+- Sign-in: passwords of at least 10 characters that are not a common one or the email address. After five wrong tries sign-in waits 15 minutes. Forgot your password sends a link that works once, for an hour, and signs the person out everywhere. Two-factor sign-in with an authenticator app and ten recovery codes; an owner can require it for everyone. Your sign-in lists every browser signed in, each with Sign out; an owner can sign a person out everywhere.
+- The database fence: the API, the customer portal, the order page and incoming webhooks run under PostgreSQL row-level security, so a mistake there cannot read or change another company's records.
+- Backups every morning, encrypted (AES-256-GCM), kept 30 days in Vercel Blob or a folder. The restore drill loads the newest into a scratch database and checks every table's count; `npm run restore` loads one into a new, empty database.
+- A status page (/status) with 90 days of uptime, incidents and the last restore drill, and a trust page (/trust): where the data lives, backups, who can see it, what happens if Kitwise closes, and answers for a security questionnaire, read from how the site is set up.
+- The operator console (/operator, for the sign-in addresses in KITWISE_OPERATORS): each company's version, billing and people, never its records. Set a version, bill a company outside Kitwise, give free months or a longer trial, apply the guarantee, send a reset link or sign a person out; post incidents; back up and run the drill.
+- Forms keep what was typed when the server turns it down (a weak password, a missing field), passwords excepted.
+- Recovery codes stay on screen until Done is pressed.
+
 ## 2026-12-08 · The seams: shipping labels, the accountant, a customer portal, orders from outside, an API
 
 - Shipping labels: connect an EasyPost account in Settings, Connections, and every shipment gets a Shipping label card. Weigh the box, get prices from UPS, FedEx and USPS, buy one and print the 4x6 label. The tracking number goes on the shipment and, when it ships, to the customer by email; the carrier's scans come back on their own and show on the shipment and in the portal. The label's cost posts to Shipping and Postage, and can be added to the customer's freight. A label the carrier has not scanned can be voided for a refund. The sample companies buy made-up labels marked SAMPLE.

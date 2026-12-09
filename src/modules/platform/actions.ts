@@ -6,26 +6,37 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { memberships, orgs, users } from "@/lib/db/schema";
 import { verifyPassword } from "@/lib/auth/password";
-import { createSession, destroySession, getSession, switchSessionOrg } from "@/lib/auth/session";
+import { createSession, destroySession, endSessions, getSession, requestOrigin, switchSessionOrg } from "@/lib/auth/session";
 import { requireOrg, assertCan } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
 import { formObject, optNum, optStr, pickAddress, reqStr, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
 import { BUSINESS_TYPES, businessTypeOf, type BusinessType } from "@/lib/modes";
-import { DEMO_LOGIN, showsDemoLogin } from "@/lib/env";
+import { DEMO_LOGIN, isDemo, showsDemoLogin } from "@/lib/env";
 import { safeNext } from "@/lib/next-path";
 
 const BUSINESS_TYPE_IDS = BUSINESS_TYPES.map((t) => t.id) as [BusinessType, ...BusinessType[]];
 import { addMember, createOrg, orgsForUser, registerUser } from "./service";
 import { createPracticeOrg, deletePracticeOrg, resetPracticeOrg } from "./clone";
 import { revalidatePath } from "next/cache";
+import { allows, EDITION_INFO, PART_WORDS } from "@/lib/editions";
+import { cookies } from "next/headers";
+import { passwordProblem } from "@/lib/auth/password-rules";
+import { LIMITS, clearFailures, limitKey, overLimit, recordFailure } from "@/lib/auth/limits";
+import { PENDING_COOKIE, pendingToken } from "@/modules/platform/signin";
 
 export async function registerAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const input = z
-      .object({ name: reqStr, email: z.string().email(), password: z.string().min(8), shopName: reqStr, businessType: z.enum(BUSINESS_TYPE_IDS).optional() })
+      .object({ name: reqStr, email: z.string().email(), password: z.string(), shopName: reqStr, businessType: z.enum(BUSINESS_TYPE_IDS).optional() })
       .parse(formObject(formData));
+    const problem = passwordProblem(input.password, input);
+    if (problem) return { error: problem };
     const db = await getDb();
+    const { ip } = await requestOrigin();
+    const ipKey = limitKey("register", ip);
+    if (await overLimit(db, ipKey, LIMITS.register)) return { error: "Too many new companies from this address in the last hour. Try again later." };
+    await recordFailure(db, ipKey);
     const user = await registerUser(db, input);
     const org = await createOrg(db, { name: input.shopName, ownerUserId: user.id, businessType: input.businessType });
     await createSession(user.id, org.id);
@@ -37,13 +48,29 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
   return withFormErrors(async () => {
     const input = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(formObject(formData));
     const db = await getDb();
-    const [user] = await db.select().from(users).where(eq(users.email, input.email.trim().toLowerCase()));
+    const email = input.email.trim().toLowerCase();
+    const { ip } = await requestOrigin();
+    const emailKey = limitKey("login", email);
+    const ipKey = limitKey("login-ip", ip);
+    if ((await overLimit(db, emailKey, LIMITS.loginEmail)) || (await overLimit(db, ipKey, LIMITS.loginIp))) {
+      return { error: "Too many wrong tries. Wait 15 minutes, or set a new password with Forgot your password." };
+    }
+    const [user] = await db.select().from(users).where(eq(users.email, email));
     if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
+      await recordFailure(db, emailKey, ipKey);
       return { error: "Email or password is wrong." };
+    }
+    await clearFailures(db, emailKey);
+    const next = safeNext(String(formData.get("next") ?? "")) ?? "/";
+    if (user.totpEnabledAt && !isDemo()) {
+      // The password was right; the code from the app comes next.
+      const jar = await cookies();
+      jar.set(PENDING_COOKIE, pendingToken(user.id, next), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 600 });
+      redirect("/login/code");
     }
     const mine = await orgsForUser(db, user.id);
     await createSession(user.id, mine[0]?.id ?? null);
-    redirect(mine.length ? (safeNext(String(formData.get("next") ?? "")) ?? "/") : "/onboarding");
+    redirect(mine.length ? next : "/onboarding");
   });
 }
 
@@ -204,16 +231,20 @@ export async function changeRoleAction(formData: FormData) {
 export async function changePasswordAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const ctx = await requireOrg();
-    const input = z.object({ current: z.string().min(1, "Enter your current password"), next: z.string().min(8, "At least 8 characters"), confirm: z.string() }).parse(formObject(formData));
+    const input = z.object({ current: z.string().min(1, "Enter your current password"), next: z.string(), confirm: z.string() }).parse(formObject(formData));
     if (input.next !== input.confirm) return { error: "New passwords do not match" };
     const db = await getDb();
     const { hashPassword } = await import("@/lib/auth/password");
     const [u] = await db.select().from(users).where(eq(users.id, ctx.userId));
     if (u && showsDemoLogin() && u.email.endsWith("@kitwise.demo")) return { error: "The demo accounts keep their password, so everyone trying the demo can sign in." };
     if (!u || !(await verifyPassword(input.current, u.passwordHash))) return { error: "Current password is wrong" };
-    await db.update(users).set({ passwordHash: await hashPassword(input.next), updatedAt: new Date() }).where(eq(users.id, u.id));
+    const problem = passwordProblem(input.next, u);
+    if (problem) return { error: problem };
+    await db.update(users).set({ passwordHash: await hashPassword(input.next), passwordChangedAt: new Date(), updatedAt: new Date() }).where(eq(users.id, u.id));
+    // Anywhere else this person was signed in with the old password is signed out.
+    const others = await endSessions(u.id, { except: ctx.session.id });
     await audit(db, { orgId: ctx.orgId, userId: ctx.userId, action: "user.password", entityType: "user", entityId: u.id });
-    return { ok: "Password changed." };
+    return { ok: others ? `Password changed. Signed out of ${others} other place${others === 1 ? "" : "s"}.` : "Password changed." };
   });
 }
 
@@ -221,9 +252,11 @@ export async function inviteMemberAction(_prev: ActionState, formData: FormData)
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "settings.edit");
-    const input = z.object({ email: z.string().email(), name: reqStr, role: z.enum(["owner", "office", "shop", "accountant", "readonly"]), password: z.string().min(8, "At least 8 characters") }).parse(formObject(formData));
+    const input = z.object({ email: z.string().email(), name: reqStr, role: z.enum(["owner", "office", "shop", "accountant", "readonly"]), password: z.string() }).parse(formObject(formData));
     const db = await getDb();
     const [existing] = await db.select().from(users).where(eq(users.email, input.email.trim().toLowerCase()));
+    const problem = existing ? null : passwordProblem(input.password, input);
+    if (problem) return { error: `Temporary password: ${problem}` };
     if (!existing) await registerUser(db, { email: input.email, name: input.name, password: input.password });
     await addMember(db, ctx.orgId, input.email, input.role);
     await audit(db, { orgId: ctx.orgId, userId: ctx.userId, action: "member.invite", entityType: "membership", entityId: ctx.orgId, data: { email: input.email, role: input.role } });
@@ -249,6 +282,10 @@ export async function updateModesAction(_prev: ActionState, formData: FormData):
     if (!Object.values(modes).some(Boolean)) throw new Error("Keep at least one part of the system on.");
     const db = await getDb();
     const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
+    // The version decides which parts may be on; a bigger version is chosen in Billing.
+    const edition = org.settings.edition;
+    const outside = (Object.keys(modes) as (keyof typeof modes)[]).filter((k) => modes[k] && !allows(edition, k));
+    if (outside.length) throw new Error(`${EDITION_INFO[edition ?? "everything"].label} does not include ${outside.map((k) => PART_WORDS[k]).join(" or ")}. Change version in Settings → Billing.`);
     await db
       .update(orgs)
       .set({ settings: { ...org.settings, modes, businessType: (businessType ?? org.settings.businessType ?? "other") as typeof org.settings.businessType }, updatedAt: new Date() })

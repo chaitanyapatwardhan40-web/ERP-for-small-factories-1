@@ -111,8 +111,32 @@ The words the code uses, in the sense a shop uses them.
   API; its **source** says which, and its **external reference** (the Shopify order id, the PO
   number) stops it arriving twice.
 - **Connection**: an outside account a company links in Settings, Connections (EasyPost,
-  Shopify). Its keys are **sealed**: stored encrypted, never shown again, not exported.
+  Shopify, its own Stripe account for pay links). Its keys are **sealed**: stored encrypted, never
+  shown again, not exported.
 - **API key**: what another system signs its calls to `/api/v1` with; `kw_live_` on the company,
   `kw_test_` on its practice copy (the **sandbox**). **Webhook**: a call Kitwise makes to another
   system's address when something happens (an order confirmed, shipped, invoiced, received or
   paid), signed so the receiver can check it came from Kitwise.
+- **Version**: what a company pays for, one price a month for everyone in it: **Trade** (buy and
+  resell), **Make** (Trade and making things), **Services**, **Counter**, **Everything**. It bounds
+  the parts the company can switch on. **Trial**: the first 30 days, on the version its kind of
+  business points to, with no card.
+- **Read-only (company)**: a company whose trial ended with no card, or whose payments stopped; it
+  can be read and exported, not changed, until it pays. Not the same as the read-only role.
+- **Go-live**: the day a company first ran on Kitwise, its first invoice from a shipment or a
+  project, or its first day of sales. **Go-live guarantee**: three months free for a company not
+  live by its 30th day.
+- **Paid outside Kitwise**: a company billed by invoice or under an arrangement, set by the
+  operator; open to the date given, or with no end.
+- **Operator**: someone who runs a Kitwise site (the sign-in addresses in `KITWISE_OPERATORS`).
+  The **operator console** at `/operator` shows each company's version, billing and people, never
+  its records.
+- **Two-factor sign-in**: a password and six digits from an authenticator app. A **recovery
+  code** stands in for the app once, when the phone is lost.
+- **The database fence**: PostgreSQL row-level security under the API, the portal, the order page
+  and incoming webhooks, so that work for one company can only see and change that company's
+  rows.
+- **Backup**: the morning's encrypted copy of every table, kept 30 days. **Restore drill**: loading
+  the newest into a scratch database and checking every table's count.
+- **Incident**: something wrong with the site, posted by the operator on `/status` with its
+  updates until resolved.

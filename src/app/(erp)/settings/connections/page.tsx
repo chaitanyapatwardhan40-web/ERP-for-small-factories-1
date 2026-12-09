@@ -16,6 +16,7 @@ import { SHOPIFY_SCOPES, type ShopifyConfig } from "@/modules/webshop/shopify";
 import { connectShopifyAction, disconnectShopifyAction, saveOrderPageAction, syncShopifyAction } from "@/modules/webshop/actions";
 import { savePortalSettingsAction } from "@/modules/portal/actions";
 import { emailConfigured } from "@/modules/messages/provider";
+import { connectStripeAction, disconnectStripeAction } from "@/modules/payments/actions";
 
 export const metadata = { title: "Connections" };
 
@@ -33,6 +34,7 @@ export default async function ConnectionsPage() {
   const easypost = await getIntegration<{ keyEnd?: string; webhookId?: string | null; webhookNote?: string | null }>(db, ctx.orgId, "easypost");
   const mode = await labelMode(db, ctx.orgId);
   const shopify = await getIntegration<ShopifyConfig>(db, ctx.orgId, "shopify");
+  const stripe = await getIntegration<{ keyEnd?: string; webhookId?: string | null; webhookNote?: string | null; live?: boolean }>(db, ctx.orgId, "stripe");
   const linked = shopify ? await db.select({ id: shopLinks.id, itemId: shopLinks.itemId, lastQty: shopLinks.lastQty }).from(shopLinks).where(eq(shopLinks.orgId, ctx.orgId)) : [];
   const shopOrders = await db
     .select({ id: salesOrders.id, number: salesOrders.number, customerPo: salesOrders.customerPo, status: salesOrders.status, subtotal: salesOrders.subtotal, at: salesOrders.createdAt })
@@ -56,7 +58,7 @@ export default async function ConnectionsPage() {
   const box = org.settings.labels?.box ?? { length: 12, width: 10, height: 8 };
   return (
     <>
-      <PageHeader title="Connections" description="Shipping labels, orders from the web, and the customer portal." />
+      <PageHeader title="Connections" description="Shipping labels, card payments on invoices, orders from the web, and the customer portal." />
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           <Card title="Shipping labels (EasyPost)">
@@ -111,6 +113,45 @@ export default async function ConnectionsPage() {
                 </SubmitButton>
               </ActionForm>
             ) : null}
+          </Card>
+
+          <Card title="Card payments on invoices (Stripe)">
+            <div id="stripe" />
+            {stripe ? (
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center gap-2">
+                  <Badge tone={stripe.status === "connected" ? "good" : "bad"}>{stripe.status === "connected" ? "connected" : "problem"}</Badge>
+                  <span className="text-ink-2">
+                    {stripe.config.live ? "Live" : "Test"} key ending {stripe.config.keyEnd ?? "…"}
+                  </span>
+                </div>
+                <p className="text-ink-2">Open invoices can take a pay link for card or bank payment. The money goes to your Stripe account; the payment records itself on the invoice and in the books.</p>
+                <p className="text-xs text-ink-3">{stripe.config.webhookId ? "Payments come back on their own." : (stripe.config.webhookNote ?? "Payments do not record themselves.")}</p>
+                {stripe.lastError ? <p className="text-xs text-bad">{stripe.lastError}</p> : null}
+                {owner ? (
+                  <form action={disconnectStripeAction}>
+                    <Button type="submit" variant="secondary" size="sm">
+                      Disconnect (switches off open pay links)
+                    </Button>
+                  </form>
+                ) : null}
+              </div>
+            ) : blocked ? (
+              <p className="text-sm text-ink-2">{blocked}</p>
+            ) : owner ? (
+              <ActionForm action={connectStripeAction} className="space-y-3">
+                <p className="text-sm text-ink-2">
+                  Customers pay an invoice by card or bank from a link on it, into your own Stripe account. In Stripe, open Developers, API keys and copy the secret key (a test key to try it). Kitwise adds the webhook that records the
+                  payments.
+                </p>
+                <Field label="Stripe secret key">
+                  <Input name="apiKey" type="password" autoComplete="off" placeholder="sk_live_…" required />
+                </Field>
+                <SubmitButton>Connect</SubmitButton>
+              </ActionForm>
+            ) : (
+              <p className="text-sm text-ink-3">Not connected. The owner connects it here.</p>
+            )}
           </Card>
 
           <Card title="Customer portal">

@@ -1,7 +1,9 @@
 import { BUSINESS_TYPES, type BusinessType } from "@/lib/modes";
+import { EDITION_INFO, editionForType, editionPrice } from "@/lib/editions";
+import { fmtPrice } from "@/lib/pricing";
 
 /** "What do you do?" as radio cards; the choice sets the modes. */
-export function BusinessTypePicker({ value = "manufacturer", name = "businessType" }: { value?: BusinessType; name?: string }) {
+export function BusinessTypePicker({ value = "manufacturer", name = "businessType", withVersion = false }: { value?: BusinessType; name?: string; withVersion?: boolean }) {
   return (
     <div className="grid gap-2">
       {BUSINESS_TYPES.map((t) => (
@@ -10,6 +12,11 @@ export function BusinessTypePicker({ value = "manufacturer", name = "businessTyp
           <span>
             <span className="block text-sm font-medium">{t.label}</span>
             <span className="block text-xs text-ink-2">{t.blurb}</span>
+            {withVersion ? (
+              <span className="block text-xs text-ink-3">
+                {EDITION_INFO[editionForType(t.id)].label} version, {fmtPrice(editionPrice(editionForType(t.id)))} a month after the trial
+              </span>
+            ) : null}
           </span>
         </label>
       ))}

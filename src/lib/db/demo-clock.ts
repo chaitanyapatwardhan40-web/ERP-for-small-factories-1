@@ -12,7 +12,7 @@ import type { DbOrTx } from "./index";
 /** Tables whose dates define the calendar rather than record something that happened. */
 const FIXED = new Set(["periods"]);
 /** Rows about real people and real phones, not sample business: they keep their dates. */
-const LIVE = new Set(["sessions", "devices"]);
+const LIVE = new Set(["sessions", "devices", "auth_attempts", "password_resets", "status_checks", "status_incidents", "backups"]);
 
 const rowsOf = <T>(res: unknown): T[] => (Array.isArray(res) ? (res as T[]) : ((res as { rows?: T[] }).rows ?? []));
 const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;

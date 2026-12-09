@@ -50,6 +50,27 @@
       "when": 1796757837010,
       "tag": "0006_seams",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796766365644,
+      "tag": "0007_ready",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796766378633,
+      "tag": "0008_fence",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796770401144,
+      "tag": "0009_trial_mail",
+      "breakpoints": true
     }
   ]
 }

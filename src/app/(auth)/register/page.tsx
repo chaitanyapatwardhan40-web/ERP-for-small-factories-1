@@ -26,11 +26,11 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
       <Field label="Email">
         <Input name="email" type="email" required autoComplete="email" />
       </Field>
-      <Field label="Password" hint="At least 8 characters">
-        <Input name="password" type="password" required minLength={8} autoComplete="new-password" />
+      <Field label="Password" hint="At least 10 characters; a phrase is easiest">
+        <Input name="password" type="password" required minLength={10} autoComplete="new-password" />
       </Field>
-      <Field label="What do you do?" hint="Sets up the parts you need; change it any time in Settings">
-        <BusinessTypePicker value={preset} />
+      <Field label="What do you do?" hint="Sets up the parts you need and the version the trial is on; switch freely during the trial">
+        <BusinessTypePicker value={preset} withVersion />
       </Field>
       <SubmitButton className="w-full">Start the trial</SubmitButton>
       <p className="text-center text-sm text-ink-3">

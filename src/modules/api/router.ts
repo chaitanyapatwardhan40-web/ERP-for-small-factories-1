@@ -14,6 +14,8 @@ import { callsLastMinute, keyFor, logApiCall, RATE_PER_MINUTE } from "./keys";
 import { customerOut, invoiceOut, itemsWithStock, orderOut, purchaseOrderOut, shipmentOut } from "./serialize";
 import { nudgeDeliveries } from "./hooks";
 import { openApiSpec } from "./openapi";
+import { fenced } from "@/lib/db/fence";
+import { accessFor } from "@/modules/billing/access";
 
 /**
  * The REST API, version 1: /api/v1/<resource>. A company key in the
@@ -454,9 +456,15 @@ export async function handleApi(req: Request, method: string, segs: string[], gi
     await log(429);
     return fail(429, "rate_limited", `This key has made ${RATE_PER_MINUTE} calls in the last minute. Wait a minute and go on.`, undefined, { "Retry-After": "60" });
   }
+  // A company whose trial or payments stopped can still be read, not changed.
+  if (method !== "GET" && (await accessFor(db, key.orgId)).state === "locked") {
+    await log(403);
+    return fail(403, "read_only", "This company is read-only until its owner chooses a version in Settings → Billing. Reading still works.");
+  }
   let res: Response;
   try {
-    res = await route({ db, key, orgId: key.orgId, url, req }, method, segs);
+    // Under the database fence: whatever a route asks for, only this company's rows come back or go in.
+    res = await fenced(db, key.orgId, (tx) => route({ db: tx, key, orgId: key.orgId, url, req }, method, segs));
   } catch (e) {
     if (e instanceof ApiError) res = fail(e.status, e.code, e.message, e.details);
     else if (e instanceof z.ZodError) res = fail(422, "invalid", e.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; "));

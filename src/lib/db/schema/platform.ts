@@ -72,6 +72,10 @@ export type OrgSettings = {
   accountantExport?: { format?: "qbo" | "xero"; detail?: boolean; xeroTaxRate?: string; map?: Record<string, string> };
   /** Labels: the box most shipments go in, in inches, and whether the label's cost is added to the invoice. */
   labels?: { box?: { length: number; width: number; height: number }; chargeCustomer?: boolean };
+  /** The version the company pays for: which parts it may switch on (src/lib/editions.ts). Mirrors billing.edition. */
+  edition?: "trade" | "make" | "services" | "counter" | "everything";
+  /** Sign-in rules the owner sets for everyone in the company. */
+  security?: { requireTwoFactor?: boolean };
 };
 
 export const users = pgTable("users", {
@@ -79,6 +83,14 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   passwordHash: text("password_hash").notNull(),
+  passwordChangedAt: ts("password_changed_at"),
+  /** Two-factor sign-in: the authenticator secret, sealed; set but not enabled while it is being confirmed. */
+  totpSecretSealed: text("totp_secret_sealed"),
+  totpEnabledAt: ts("totp_enabled_at"),
+  /** The last 30-second step a code was accepted for, so a code works once. */
+  totpLastStep: integer("totp_last_step"),
+  /** SHA-256 of the unused recovery codes. */
+  recoveryHashes: jsonb("recovery_hashes").$type<string[]>().notNull().default([]),
 });
 
 export const memberships = pgTable(
@@ -107,6 +119,10 @@ export const sessions = pgTable(
     /** The org the user is currently working in. */
     orgId: uuid("org_id").references(() => orgs.id, { onDelete: "set null" }),
     expiresAt: ts("expires_at").notNull(),
+    /** Where the sign-in came from, for the list of places a person is signed in. */
+    userAgent: text("user_agent"),
+    ip: text("ip"),
+    lastSeenAt: ts("last_seen_at"),
   },
   (t) => [index("sessions_user").on(t.userId)],
 );

@@ -8,6 +8,7 @@ import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
 import { PORTAL_COOKIE } from "@/modules/portal/token";
 import { portalOrder, portalWho } from "@/modules/portal/service";
 import { TRACKING_WORDS } from "@/modules/labels/easypost";
+import { fenced } from "@/lib/db/fence";
 
 export default async function PortalOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -15,7 +16,7 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ id
   const db = await getDb();
   const who = await portalWho(db, (await cookies()).get(PORTAL_COOKIE)?.value);
   if (!who) redirect("/portal");
-  const d = await portalOrder(db, who.orgId, who.customer.id, id);
+  const d = await fenced(db, who.orgId, (tx) => portalOrder(tx, who.orgId, who.customer.id, id));
   if (!d) notFound();
   const o = d.order;
   return (

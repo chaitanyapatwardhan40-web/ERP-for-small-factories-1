@@ -9,10 +9,12 @@ import { items, orgs } from "@/lib/db/schema";
 import { assertCan, requireOrg } from "@/lib/tenancy";
 import { bool, formObject, optDate, optStr, pickAddress, reqStr, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
-import { newOrderPageKey, placeWebOrder } from "./service";
+import { newOrderPageKey, orderPageOrg, placeWebOrder } from "./service";
 import { connectShopify, disconnectShopify, matchShopifyProducts, syncShopifyStock, type ShopifyConfig } from "./shopify";
 import { getIntegration, patchIntegrationConfig } from "@/modules/integrations/service";
 import { forgetShop } from "@/modules/api/hooks";
+import { fenced } from "@/lib/db/fence";
+import { accessFor } from "@/modules/billing/access";
 
 const some = (k: number, one: string) => `${k} ${k === 1 ? one : `${one}s`}`;
 
@@ -28,7 +30,9 @@ export async function placeWebOrderAction(_prev: ActionState, formData: FormData
       .filter(([k, v]) => k.startsWith("qty.") && Number(v) > 0)
       .map(([k, v]) => ({ itemId: k.slice(4), qty: Number(v) }));
     const db = await getDb();
-    const r = await db.transaction((tx) =>
+    const org = await orderPageOrg(db, head.key);
+    if (!org || (await accessFor(db, org.id, org.settings)).state === "locked") return { error: "This order page is not taking orders." };
+    const r = await fenced(db, org.id, (tx) =>
       placeWebOrder(tx, head.key, { email: head.email, name: head.name, company: head.company, phone: head.phone, address: pickAddress(raw, "ship"), customerPo: head.customerPo, neededBy: head.neededBy, notes: head.notes, lines, nonce: head.nonce }),
     );
     redirect(`/order/${head.key}?placed=${encodeURIComponent(r.order.number)}`);

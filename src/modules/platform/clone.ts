@@ -11,7 +11,7 @@ import { slugify } from "./service";
  * History and files stay with the real company; a practice copy starts without them. So do its
  * connections and keys: a practice copy must never take Shopify's orders or answer the real API.
  */
-const NOT_COPIED = new Set(["audit_log", "attachments", "memberships", "sessions", "messages", "integrations", "api_keys", "webhook_endpoints", "shop_links"]);
+const NOT_COPIED = new Set(["audit_log", "attachments", "memberships", "sessions", "messages", "integrations", "api_keys", "webhook_endpoints", "shop_links", "billing"]);
 
 /** The copy's settings: the source's, less what would make it face the outside (the order page, the portal). */
 function practiceSettings(settings: typeof orgs.$inferSelect.settings, sourceId: string) {

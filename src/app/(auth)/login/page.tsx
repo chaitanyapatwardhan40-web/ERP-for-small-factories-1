@@ -10,12 +10,17 @@ export const metadata = { title: "Sign in" };
 // Demo mode is decided by the server environment at request time.
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const { next: asked } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; reset?: string }> }) {
+  const { next: asked, reset } = await searchParams;
   const next = safeNext(asked);
   const demo = showsDemoLogin();
   return (
     <div className="space-y-5">
+      {reset ? (
+        <div role="status" className="rounded border border-good/30 bg-good-soft px-3 py-2 text-sm text-good">
+          Password set. Sign in with it.
+        </div>
+      ) : null}
       {demo ? (
         <section aria-label="Sample businesses">
           <h1 className="text-[15px] font-semibold">Open a sample business</h1>
@@ -66,6 +71,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <SubmitButton className="w-full" variant={demo ? "secondary" : undefined}>
           Sign in
         </SubmitButton>
+        {!demo ? (
+          <p className="text-center text-sm">
+            <Link href="/login/forgot" className="text-brand hover:underline">
+              Forgot your password?
+            </Link>
+          </p>
+        ) : null}
         {demo ? (
           <div className="rounded border border-line bg-paper px-3 py-2 text-xs text-ink-2">
             <div className="mb-1 font-medium text-ink">Demo accounts, to see what each role can do</div>
@@ -76,9 +88,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               <span>Office: sell, buy, bill</span>
               <span className="mono">floor@kitwise.demo</span>
               <span>Floor, warehouse or counter</span>
+              <span className="mono">accountant@kitwise.demo</span>
+              <span>Accountant: looks everywhere, works in the books</span>
             </div>
             <div className="mt-1">
-              Password <span className="mono">kitwise-demo</span> for all three. Switch between the four companies from the company name at the top.
+              Password <span className="mono">kitwise-demo</span> for all four. Switch between the four companies from the company name at the top.
             </div>
           </div>
         ) : null}

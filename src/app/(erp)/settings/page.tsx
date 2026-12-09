@@ -13,19 +13,22 @@ import { changePasswordAction, changeRoleAction, createPracticeAction, deletePra
 import { practiceFor, practiceOf } from "@/modules/platform/clone";
 import { saveEmailSettingsAction, sendDigestNowAction } from "@/modules/messages/actions";
 import { emailConfigured } from "@/modules/messages/provider";
-import { stripeConfigured } from "@/modules/payments/stripe";
+import { payLinksOn } from "@/modules/payments/stripe";
 import { businessTypeOf, modesOf } from "@/lib/modes";
 import { fmtDateTime } from "@/lib/money";
 import { FrontLineCard } from "@/components/settings/front-line-card";
+import { allows, EDITION_INFO } from "@/lib/editions";
+import { requireTwoFactorAction, signMemberOutAction } from "@/modules/platform/account-actions";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const ctx = await requireOrg();
   const db = await getDb();
+  const cardOn = await payLinksOn(db, ctx.orgId);
   const [[org], members, recent] = await Promise.all([
     db.select().from(orgs).where(eq(orgs.id, ctx.orgId)),
-    db.select({ m: memberships, name: users.name, email: users.email }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, ctx.orgId)),
+    db.select({ m: memberships, name: users.name, email: users.email, twoFactor: users.totpEnabledAt }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, ctx.orgId)),
     db.select({ a: auditLog, who: users.name }).from(auditLog).leftJoin(users, eq(users.id, auditLog.userId)).where(eq(auditLog.orgId, ctx.orgId)).orderBy(desc(auditLog.createdAt)).limit(40),
   ]);
   const s = org.settings;
@@ -137,10 +140,11 @@ export default async function SettingsPage() {
           <div id="people" />
           <Card title="People with access">
             <ul className="mb-3 space-y-1.5 text-sm">
-              {members.map(({ m, name, email }) => (
+              {members.map(({ m, name, email, twoFactor }) => (
                 <li key={m.id} className="flex items-center justify-between gap-2">
                   <span>
                     <span className="font-medium">{name}</span> <span className="text-xs text-ink-3">{email}</span>
+                    <span className="ml-1 text-[11px] text-ink-3">{twoFactor ? "· two-factor on" : "· two-factor off"}</span>
                   </span>
                   <span className="flex items-center gap-2">
                     {m.userId !== ctx.userId ? (
@@ -160,6 +164,14 @@ export default async function SettingsPage() {
                     ) : (
                       <Badge tone="info">{m.role}</Badge>
                     )}
+                    {m.userId !== ctx.userId && ctx.role === "owner" ? (
+                      <ActionForm action={signMemberOutAction}>
+                        <input type="hidden" name="userId" value={m.userId} />
+                        <button type="submit" className="text-xs text-ink-2 hover:underline" title="Signs them out on every browser and phone">
+                          sign out
+                        </button>
+                      </ActionForm>
+                    ) : null}
                     {m.userId !== ctx.userId ? (
                       <form action={removeMemberAction}>
                         <input type="hidden" name="id" value={m.id} />
@@ -183,7 +195,7 @@ export default async function SettingsPage() {
                     </option>
                   ))}
                 </Select>
-                <Input name="password" type="text" placeholder="Temporary password" required minLength={8} />
+                <Input name="password" type="text" placeholder="Temporary password (10+ characters)" required minLength={10} />
               </div>
               <SubmitButton variant="secondary" className="w-full">
                 Add person
@@ -207,17 +219,32 @@ export default async function SettingsPage() {
                       ["stock", "We keep stock and ship it", "Inventory, what to buy, sales orders, shipments"],
                       ["serve", "We do projects or services", "Projects, time and expenses, progress billing"],
                       ["retail", "We sell over the counter", "Daily sales from the till, recipes that use up stock"],
-                      ["sellOnline", "We sell online", "Sales orders and shipping; web-order intake when it arrives"],
+                      ["sellOnline", "We sell online", "Sales orders and shipping; the order page and Shopify are under Connections"],
                     ] as const
-                  ).map(([key, label, hint]) => (
-                    <label key={key} className="flex items-start gap-2 text-sm">
-                      <input type="checkbox" name={key} defaultChecked={modes[key]} className="mt-1 accent-brand" />
-                      <span>
-                        <span className="block font-medium">{label}</span>
-                        <span className="block text-xs text-ink-3">{hint}</span>
-                      </span>
-                    </label>
-                  ))}
+                  ).map(([key, label, hint]) =>
+                    allows(s.edition, key) ? (
+                      <label key={key} className="flex items-start gap-2 text-sm">
+                        <input type="checkbox" name={key} defaultChecked={modes[key]} className="mt-1 accent-brand" />
+                        <span>
+                          <span className="block font-medium">{label}</span>
+                          <span className="block text-xs text-ink-3">{hint}</span>
+                        </span>
+                      </label>
+                    ) : (
+                      <div key={key} className="flex items-start gap-2 text-sm text-ink-3">
+                        <input type="checkbox" disabled className="mt-1" aria-label={label} />
+                        <span>
+                          <span className="block font-medium">{label}</span>
+                          <span className="block text-xs">
+                            Not in {EDITION_INFO[s.edition ?? "everything"].label}.{" "}
+                            <Link href="/settings/billing" className="text-brand hover:underline">
+                              Change version
+                            </Link>
+                          </span>
+                        </span>
+                      </div>
+                    ),
+                  )}
                 </div>
                 <input type="hidden" name="businessType" value={businessTypeOf(s)} />
                 <SubmitButton variant="secondary" className="w-full">
@@ -249,12 +276,18 @@ export default async function SettingsPage() {
             <p className="mt-2 text-xs text-ink-3">The digest: what is late, cash and receivables, what shipped or was billed, what was quoted, the trends, and the views pinned to Today. Views can also be emailed daily or on Mondays from their list.</p>
           </Card>
           <Card title="Card payments">
-            {stripeConfigured() ? (
+            {cardOn ? (
               <p className="text-sm text-ink-2">
-                <span className="text-good">Stripe is set up.</span> Add a pay link on any open invoice; it prints and emails with the invoice, and the payment records itself when the customer pays.
+                <span className="text-good">Your Stripe account is connected.</span> Add a pay link on any open invoice; it prints and emails with the invoice, the money goes to your account, and the payment records itself when the customer pays.
               </p>
             ) : (
-              <p className="text-sm text-ink-2">Let customers pay an invoice by card or bank from a link on it. Add STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET (webhook: /api/webhooks/stripe, event checkout.session.completed) and the link appears on every open invoice.</p>
+              <p className="text-sm text-ink-2">
+                Let customers pay an invoice by card or bank from a link on it, into your own Stripe account. Connect it in{" "}
+                <Link href="/settings/connections#stripe" className="text-brand hover:underline">
+                  Connections
+                </Link>
+                .
+              </p>
             )}
           </Card>
           <Card title="Practice workspace">
@@ -323,10 +356,31 @@ export default async function SettingsPage() {
               <p className="mt-3 text-xs text-ink-3">An owner can export everything from here.</p>
             )}
           </Card>
+          <Card title="Sign-in">
+            <div className="mb-3 space-y-2 text-sm">
+              <p>
+                <Link href="/account/security" className="text-brand hover:underline">
+                  Your sign-in
+                </Link>
+                : two-factor sign-in with an authenticator app ({ctx.session.user.twoFactor ? "on" : "off"}), and every browser you are signed in on.
+              </p>
+              {ctx.role === "owner" ? (
+                <ActionForm action={requireTwoFactorAction} className="space-y-2">
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" name="required" defaultChecked={!!s.security?.requireTwoFactor} className="mt-1 accent-brand" />
+                    <span>Everyone in {org.name} signs in with a code from an authenticator app</span>
+                  </label>
+                  <SubmitButton variant="secondary" size="sm">
+                    Save
+                  </SubmitButton>
+                </ActionForm>
+              ) : null}
+            </div>
+          </Card>
           <Card title="Your password">
             <ActionForm action={changePasswordAction} className="space-y-2">
               <Input name="current" type="password" placeholder="Current password" autoComplete="current-password" required />
-              <Input name="next" type="password" placeholder="New password (8+ characters)" autoComplete="new-password" required minLength={8} />
+              <Input name="next" type="password" placeholder="New password (10+ characters)" autoComplete="new-password" required minLength={10} />
               <Input name="confirm" type="password" placeholder="Repeat new password" autoComplete="new-password" required />
               <SubmitButton variant="secondary" className="w-full">
                 Change password

@@ -455,6 +455,9 @@ export async function seedDemo(target?: DbOrTx) {
   await seedSeams(db, people);
   // The day this data was generated, so demo mode can roll it forward when it loads (demo-clock.ts).
   await db.execute(sql`update orgs set settings = jsonb_set(settings, '{demoBuiltOn}', to_jsonb(${today()}::text))`);
+  // Sample companies are open to everyone trying the demo: no version, no trial.
+  await db.execute(sql`update orgs set settings = settings - 'edition'`);
+  await db.execute(sql`delete from billing`);
   console.log("Sign in: owner@kitwise.demo / kitwise-demo (also office@, floor@ and accountant@ with the same password)");
 }
 

@@ -35,7 +35,7 @@ import { deleteProject, invoiceProject, listProjects, logTime, runningTimers, st
 import { retailSummary } from "@/modules/retail/service";
 import { helpFor, searchHelp } from "@/content/help";
 import { backorders } from "@/modules/sales/backorders";
-import { can } from "@/lib/tenancy";
+import { assertCan } from "@/lib/tenancy";
 import { addDays, fmtDate, fmtMoney, fmtQty, today } from "@/lib/money";
 import { shortageReport, latePoLines, createPurchaseOrder, deletePurchaseOrder, receivePurchaseOrder, payBill, setPoStatus, PO_OPEN_STATUSES } from "@/modules/purchasing/service";
 import { todaySummary } from "@/modules/reports/service";
@@ -771,9 +771,8 @@ async function shipConfirm(db: DbOrTx, ctx: Ctx, orderId: string, invoice: boole
 
 /** Run a confirmed action. Every branch goes through the same services the screens use. */
 export async function execute(db: DbOrTx, ctx: Ctx, command: string, args: Record<string, unknown>): Promise<{ message: string; href?: string }> {
-  const need = (cap: string) => {
-    if (!can(ctx.role, cap)) throw new Error(`Your role cannot do this (${cap}).`);
-  };
+  // The same check as every screen: the role, and a company that is read-only does nothing.
+  const need = (cap: string) => assertCan(ctx, cap);
   const s = (k: string) => String(args[k] ?? "");
   const n = (k: string) => Number(args[k] ?? 0);
   switch (command) {

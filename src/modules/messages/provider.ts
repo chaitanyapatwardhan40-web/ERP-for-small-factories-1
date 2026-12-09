@@ -25,7 +25,7 @@ export function resendSender(fetchFn: typeof fetch = fetch): Sender | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
   return async (mail) => {
-    const res = await fetchFn("https://api.resend.com/emails", {
+    const res = await fetchFn(`${(process.env.RESEND_API_BASE ?? "https://api.resend.com").replace(/\/$/, "")}/emails`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${key}`,

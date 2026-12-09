@@ -7,6 +7,7 @@ import { isDemo } from "@/lib/env";
 import { devices, employees, orgs, type DeviceKind, type OrgSettings } from "@/lib/db/schema";
 import { modesOf, type Modes } from "@/lib/modes";
 import { actingUser, deviceToken, parseDeviceToken, parsePersonToken, personToken, SIGNED_IN_MINUTES } from "./service";
+import { accessFor } from "@/modules/billing/access";
 
 export const DEVICE_COOKIE = "kw_device";
 export const PERSON_COOKIE = "kw_go";
@@ -75,6 +76,8 @@ export async function requireGo(): Promise<GoCtx> {
   const employee = await currentPerson(device);
   if (!employee) redirect("/go");
   const db = await getDb();
+  // A company whose trial or payments stopped is read-only; the floor sees why instead of its work.
+  if ((await accessFor(db, device.orgId, device.settings)).state === "locked") redirect("/go/locked");
   const userId = await actingUser(db, device.orgId, device, employee);
   return { orgId: device.orgId, device, employee, actor: { orgId: device.orgId, userId }, modes: modesOf(device.settings) };
 }

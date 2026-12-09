@@ -8,6 +8,7 @@ import { pathFor } from "@/content/walkthrough";
 import { guideFor } from "@/content/business";
 import { SUPPORT, PRICING, fmtPrice } from "@/lib/pricing";
 import { HelpSearch } from "@/components/help-search";
+import { EDITIONS, editionPrice } from "@/lib/editions";
 
 export const metadata = { title: "Help" };
 
@@ -58,7 +59,7 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
           </Card>
           <Card title="Plan and promises">
             <ul className="space-y-1 text-sm text-ink-2">
-              <li>{fmtPrice()} a month per company, unlimited users, every module. {PRICING.trialDays}-day trial.</li>
+              <li>From {fmtPrice(Math.min(...EDITIONS.map(editionPrice)))} a month per company by version, unlimited users. {PRICING.trialDays}-day trial. Your version and the card are in Billing.</li>
               <li>Export everything any time from Settings.</li>
             </ul>
             <div className="mt-2 flex gap-3 text-sm">

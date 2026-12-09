@@ -9,6 +9,7 @@ import { PORTAL_COOKIE } from "@/modules/portal/token";
 import { portalOverview, portalWho } from "@/modules/portal/service";
 import { requestPortalLinkAction, uploadPortalPoAction } from "@/modules/portal/actions";
 import { TRACKING_WORDS } from "@/modules/labels/easypost";
+import { fenced } from "@/lib/db/fence";
 
 export default async function PortalHome({ searchParams }: { searchParams: Promise<{ expired?: string }> }) {
   const sp = await searchParams;
@@ -31,7 +32,7 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
       </div>
     );
   }
-  const o = await portalOverview(db, who.orgId, who.customer.id);
+  const o = await fenced(db, who.orgId, (tx) => portalOverview(tx, who.orgId, who.customer.id));
   const openOrders = o.orders.filter((x) => !["shipped", "invoiced", "closed"].includes(x.status));
   return (
     <div className="space-y-5">

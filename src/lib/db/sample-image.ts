@@ -28,17 +28,24 @@ export const PUT_BACK_HOUR = 7;
 
 let ordered: Table[] | undefined;
 
+/** Not part of the companies: sign-ins, phones, and the running of the service. A put-back leaves them alone. */
+const PLUMBING = new Set(["sessions", "devices", "auth_attempts", "password_resets", "status_checks", "status_incidents", "backups"]);
+
 /**
  * Every table except sessions and devices, each one after the tables it points
  * at. A phone set up for the floor stays set up when the samples are put back.
  */
 export function tableOrder(): Table[] {
-  if (ordered) return ordered;
+  return (ordered ??= orderTables(PLUMBING));
+}
+
+/** Every table but the ones skipped, each after the tables it points at (backups use it with a shorter skip list). */
+export function orderTables(skip: Set<string>): Table[] {
   const all: Table[] = [];
   for (const v of Object.values(schema) as unknown[]) {
     if (!is(v, PgTable)) continue;
     const c = getTableConfig(v);
-    if (c.name === "sessions" || c.name === "devices") continue;
+    if (skip.has(c.name)) continue;
     all.push({ name: c.name, table: v, columns: c.columns.length, scoped: c.columns.some((col) => col.name === "org_id") });
   }
   const names = new Set(all.map((t) => t.name));
@@ -57,7 +64,7 @@ export function tableOrder(): Table[] {
     }
     left = left.filter((t) => !done.has(t.name));
   }
-  return (ordered = out);
+  return out;
 }
 
 const orgIdOf = (t: PgTable) => (t as unknown as { orgId: PgColumn }).orgId;

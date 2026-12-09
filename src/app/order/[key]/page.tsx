@@ -5,7 +5,9 @@ import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, Input, Textarea } from "@/components/ui/fields";
 import { AddressFields } from "@/components/forms/address-fields";
 import { OrderLines } from "@/components/webshop/order-lines";
-import { orderPageFor } from "@/modules/webshop/service";
+import { orderPageFor, orderPageOrg } from "@/modules/webshop/service";
+import { fenced } from "@/lib/db/fence";
+import { accessFor } from "@/modules/billing/access";
 import { placeWebOrderAction } from "@/modules/webshop/actions";
 
 /**
@@ -17,7 +19,10 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const { key } = await params;
   const sp = await searchParams;
   const db = await getDb();
-  const page = await orderPageFor(db, key);
+  const org = await orderPageOrg(db, key);
+  if (!org || (await accessFor(db, org.id, org.settings)).state === "locked") notFound();
+  // The rest is read under the database fence: only this company's products can show.
+  const page = await fenced(db, org.id, (tx) => orderPageFor(tx, key));
   if (!page) notFound();
   const company = page.org.settings.company?.legalName || page.org.name;
   return (

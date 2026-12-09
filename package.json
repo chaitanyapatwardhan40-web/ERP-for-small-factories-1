@@ -18,6 +18,7 @@
     "db:seed": "tsx --tsconfig tsconfig.json src/lib/db/seed.ts",
     "db:reset": "rm -rf .data && npm run db:seed",
     "demo:snapshot": "tsx --tsconfig tsconfig.json scripts/demo-snapshot.ts",
+    "restore": "tsx --tsconfig tsconfig.json scripts/restore.ts",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
     "test:watch": "vitest"
   },

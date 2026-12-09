@@ -1,6 +1,8 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
-import { locations, memberships, orgs, units, users, workCenters } from "@/lib/db/schema";
+import { billing, locations, memberships, orgs, units, users, workCenters } from "@/lib/db/schema";
+import { EDITION_INFO, editionFor, editionForType } from "@/lib/editions";
+import { TRIAL_DAYS } from "@/modules/billing/access";
 import { hashPassword } from "@/lib/auth/password";
 import { seedBooks } from "@/modules/books/service";
 import { BUSINESS_TYPES, businessTypeOf, modesOf, type BusinessType, type Modes } from "@/lib/modes";
@@ -31,6 +33,10 @@ export async function registerUser(db: DbOrTx, input: { email: string; name: str
 export async function createOrg(db: DbOrTx, input: { name: string; ownerUserId: string; overheadPct?: number; taxRatePct?: number; businessType?: BusinessType; modes?: Partial<Modes> }) {
   const type = BUSINESS_TYPES.find((t) => t.id === (input.businessType ?? "manufacturer")) ?? BUSINESS_TYPES[0];
   const modes: Modes = { ...type.modes, ...(input.modes ?? {}) };
+  // The trial starts on the version that fits what the company said it does, or a bigger one if it asked for more parts.
+  const typeEdition = editionForType(type.id);
+  const fits = (Object.keys(modes) as (keyof Modes)[]).every((k) => !modes[k] || EDITION_INFO[typeEdition].parts.includes(k));
+  const edition = fits ? typeEdition : editionFor(modes);
   let slug = slugify(input.name);
   const [taken] = await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.slug, slug));
   if (taken) slug = `${slug}-${Math.random().toString(36).slice(2, 6)}`;
@@ -48,10 +54,12 @@ export async function createOrg(db: DbOrTx, input: { name: string; ownerUserId: 
         defaultMarginPct: 30,
         businessType: type.id,
         modes,
+        edition,
       },
     })
     .returning();
   await db.insert(memberships).values({ orgId: org.id, userId: input.ownerUserId, role: "owner" });
+  await db.insert(billing).values({ orgId: org.id, edition, status: "trialing", trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 86_400_000) });
   await seedBooks(db, org.id);
   await db.insert(locations).values([
     { orgId: org.id, code: "MAIN", name: "Main stock", type: "stock" },

@@ -6,7 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { attachments, items, locations, purchaseOrders, salesOrderLines, workOrderMaterials, workOrderOperations, workOrders, type DeviceKind } from "@/lib/db/schema";
-import { requireOrg, assertCan } from "@/lib/tenancy";
+import { requireOrg, assertCan, Locked } from "@/lib/tenancy";
 import { destroySession } from "@/lib/auth/session";
 import { formLines, formObject, optNum, optStr, reqStr, withFormErrors } from "@/lib/forms";
 import { NeedsConfirmation } from "@/lib/errors";
@@ -39,6 +39,7 @@ export async function enrolThisBrowserAction(_prev: ActionState, formData: FormD
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     if (ctx.role !== "owner" && ctx.role !== "office") return { error: "Ask an owner or the office to set this device up." };
+    if (ctx.locked) throw new Locked(ctx.access.why);
     const input = deviceInput.parse(formObject(formData));
     const db = await getDb();
     const d = await createDevice(db, ctx, { name: input.name ?? "", kind: input.kind as DeviceKind, locationId: input.locationId ?? null, enrolNow: true });

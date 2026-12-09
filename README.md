@@ -24,6 +24,29 @@ switching one off hides its screens and keeps its data.
 guide for each kind of business (also the public `/for` pages) and `src/content/walkthrough.ts`
 one full cycle for each on its sample company.
 
+## Versions and billing
+
+Each company is on one version, at one price a month for everyone in it:
+
+| Version | Parts it can switch on | For |
+| --- | --- | --- |
+| Trade | stock, selling online | buying and reselling |
+| Make | make, stock, selling online | making or assembling things |
+| Services | serve | projects and time |
+| Counter | retail, stock | selling over the counter |
+| Everything | all five | a mix |
+
+Prices are `NEXT_PUBLIC_PRICE_TRADE`, `_MAKE`, `_SERVICES`, `_COUNTER` and `_EVERYTHING`, in dollars
+a month; any left unset is `NEXT_PUBLIC_PRICE_MONTHLY`. They are built into the pages, so a change
+needs a redeploy. A new company gets a 30-day trial on the version its kind of business points to
+(`src/lib/editions.ts`). The owner adds a card or changes version in Settings → Billing, through
+Stripe Checkout and Stripe's customer portal (`src/modules/billing`). A trial that ends with no
+card, or payments that stop for 14 days, make the company read-only until it pays: `assertCan`
+refuses every change, the API answers 403 `read_only`, and the floor's devices show a paused
+screen. The operator console (`/operator`, for the sign-in addresses in `KITWISE_OPERATORS`) sets
+a company's version, bills it outside Kitwise, gives free months or a longer trial, and posts
+incidents to `/status`.
+
 ## Modules
 
 | Area | Screens |
@@ -41,11 +64,12 @@ one full cycle for each on its sample company.
 | The front line | `/go` on phones and tablets: a device set up from a one-time link, a PIN per person, big buttons for start, pause and done on a job step, received, moved, counted, shipped, a project timer and an expense with a photo of the receipt; the camera reads the QR codes on travelers, pick lists, pack lists, receiving copies, count sheets and labels |
 | Work in process | Every line on the Work in Process account traced to its job, so the jobs add up to the account, each with its own ledger; unbilled hours and expenses by project at cost and at bill value |
 | Did we make money | Price against estimated and actual cost on every sales order, work order and project, with the variance explained in a line; margin by order on Reports; saved views pinned to Today or emailed on a schedule; four trends on Today (on-time delivery, work in progress or unbilled work, count accuracy, quote win rate); the Monday digest |
-| Email and payments | Quotes, acknowledgements, purchase orders, invoices and statements emailed from their pages with delivered, opened and bounced shown on the document (Resend); a card pay link on open invoices whose payment records itself (Stripe) |
+| Email and payments | Quotes, acknowledgements, purchase orders, invoices and statements emailed from their pages with delivered, opened and bounced shown on the document (Resend); a card pay link on open invoices, paid into the company's own Stripe account, whose payment records itself |
+| Billing and sign-in | Versions with a 30-day trial, a card through Stripe Checkout, version changes, cancel at period end, the go-live guarantee (three months free when a company is not running by its 30th day), read-only when unpaid; passwords of 10 or more characters, limits on wrong tries, reset by email, two-factor sign-in with recovery codes (an owner can require it), every browser signed in with sign out; the operator console |
 | Connections | Shipping labels from UPS, FedEx and USPS through EasyPost: prices, buy, print 4x6, tracking on the shipment and emailed to the customer, scans back on their own, cost to Shipping and Postage, void for a refund. A customer portal (orders, shipments with tracking, invoices with the pay link, statement, quotes, a PO sent as a file). An order page customers order from. Shopify orders in as drafts and stock levels back to the store. A read-only accountant login and the month's journal in QuickBooks Online's or Xero's import format. A REST API with keys, a limit per minute and a log of every call, signed webhooks when an order is confirmed, shipped, invoiced, received or paid, and a developer page with an OpenAPI file |
 | Day one | A trial from the pricing page with a setup checklist on Today; import of what QuickBooks, Xero and Sage 100 export (customers, vendors, items, open invoices, unpaid bills, trial balance) and of any spreadsheet (products, BOMs, price lists, stock counts, people), with a check of what will happen before anything is written; duplicate warnings on new customers, vendors and items, and a merge for the ones that slipped through |
 | Walkthrough | One full cycle per kind of business on its sample company, step by step, with what to click and what each step posts to the books. |
-| Help and trust | Searchable how-to entries in the app (the assistant answers "how do I…" from them), support with a one-business-day promise, a public pricing page with the "never extra" list and the data promise, Export everything (every table as CSV and JSON) from Settings, a public status page and changelog. |
+| Help and trust | Searchable how-to entries in the app (the assistant answers "how do I…" from them), support with a one-business-day promise, a public pricing page with the versions, the "never extra" list and the data promise, Export everything (every table as CSV and JSON) from Settings, a status page with 90 days of uptime and incidents, a trust page read from the site's own set-up, nightly encrypted backups with a restore drill, PostgreSQL row-level security under the parts outsiders reach, and a changelog. |
 | Assistant | Ctrl/Cmd+K on any screen: open records by number, ask about late orders, stock, shortages, receivables, the schedule, work in process or count accuracy, and run common actions (receive a PO, ship and invoice, create POs for shortages, make an item, clock someone in, start a count) after a one-click confirmation. Works offline; an optional API key adds free-form phrasing. |
 
 ## Run it locally
@@ -94,14 +118,36 @@ the phone up, and use a sample PIN (listed on the PIN pad: Grace Kim 2222 at Nor
 codes on printed travelers, pick lists and labels open the right screen; the camera needs the
 site on https, which Vercel gives.
 
-**Labels and Shopify.** Both need a database (not demo mode) and a company of its own: the sample
-companies buy sample labels marked SAMPLE and cannot connect. Sign up for a company, then in
+**Labels, Shopify and pay links.** All need a database (not demo mode) and a company of its own:
+the sample companies buy sample labels marked SAMPLE and cannot connect. Pay links on invoices use
+the company's own Stripe secret key, pasted in *Settings → Connections*. Sign up for a company, then in
 *Settings → Connections* paste an EasyPost API key (Account → API Keys; a test key makes labels
 that are not charged), and for Shopify the store address with the client ID and secret of an app
 made in the store owner's Dev Dashboard and installed on the store (scopes `read_orders`,
 `read_products`, `read_inventory`, `write_inventory`, `read_locations`), or the access token of an app made in the
 store admin before 2026. Tracking scans and new Shopify orders are sent to `APP_URL`, so they need
 the app on https. Set `KITWISE_SECRET_KEY` once: the keys are stored sealed under it.
+
+**For paying customers.** Use a database as above but without `KITWISE_SEED`, on Vercel Pro
+(the free Hobby plan is for non-commercial use), and set these in *Settings → Environment
+Variables*, then redeploy:
+
+| Variable | What it is for |
+| --- | --- |
+| `KITWISE_SECRET_KEY` | A long random string, set once and kept: sealed keys, the two-factor step, backups |
+| `APP_URL` | The site's https address, for links in email and for webhooks |
+| `SUPPORT_EMAIL` | Shown on the pricing, help, billing and trust pages |
+| `KITWISE_OPERATORS` | Your sign-in email (several with commas): opens `/operator` |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Your Stripe account, for companies paying you. The webhook goes to `/api/webhooks/stripe` with `checkout.session.completed`, `customer.subscription.created`, `.updated`, `.deleted`, `invoice.paid` and `invoice.payment_failed`; switch on Stripe's customer portal |
+| `NEXT_PUBLIC_PRICE_*` | The prices, above |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob: uploaded files and the nightly backups |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Email: password reset links, documents, the digest |
+
+Vercel sets `CRON_SECRET` for the morning job (`vercel.json`), which makes the backup, applies the
+go-live guarantee, emails owners whose trial is ending, sends the digest and runs the quarterly
+restore drill. Point an uptime monitor at `/api/health`; its checks also
+fill the uptime on `/status`. Without Stripe, trials still run and end, and the operator console
+sets a company to paid outside Kitwise.
 
 `npm run demo:snapshot` rebuilds `data/demo.tar.gz` from the seed. The image records the day it
 was built, and every date in it is moved forward to today when it is loaded

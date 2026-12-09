@@ -11,7 +11,7 @@ import { shipments } from "./shipping";
  * and the API with its keys and outgoing webhooks.
  */
 
-export const INTEGRATION_KINDS = ["easypost", "shopify"] as const;
+export const INTEGRATION_KINDS = ["easypost", "shopify", "stripe"] as const;
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
 
 /** One row per company and service. Keys are sealed (src/lib/secrets.ts): never shown again, never exported, never copied. */

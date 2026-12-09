@@ -33,7 +33,8 @@ async function createPostgres(url: string): Promise<Db> {
     // Apply pending migrations under a lock, on a dedicated connection that
     // bypasses the pooler: the lock lives as long as that one connection.
     const { migrate } = await import("drizzle-orm/postgres-js/migrator");
-    const one = postgres(directDatabaseUrl() ?? url, { max: 1, prepare: false });
+    // Notices ("policy ... does not exist, skipping") are expected while migrating; they are not errors.
+    const one = postgres(directDatabaseUrl() ?? url, { max: 1, prepare: false, onnotice: () => {} });
     try {
       await one`select pg_advisory_lock(${LOCK_MIGRATE})`;
       await migrate(drizzle({ client: one, schema }), { migrationsFolder: MIGRATIONS });

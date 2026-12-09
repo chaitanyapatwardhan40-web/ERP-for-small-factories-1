@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { bomLines, bomRevisions, items, locations, orgs, routingOperations, routings, workCenters, ITEM_TYPES } from "@/lib/db/schema";
-import { requireOrg, assertCan } from "@/lib/tenancy";
+import { requireOrg, assertCan, can } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
 import { bool, formObject, optNum, optStr, reqStr, typed, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
@@ -253,6 +253,8 @@ export async function setBackflushAction(formData: FormData) {
 
 export async function recostItemAction(formData: FormData) {
   const ctx = await requireOrg();
+  // A plain button with no message area: without the right (or in a read-only company) it does nothing.
+  if (ctx.locked || !can(ctx.role, "master.edit")) return;
   const itemId = String(formData.get("itemId") ?? "");
   await recost(ctx.orgId, itemId);
   revalidatePath(`/items/${itemId}`);

@@ -40,22 +40,36 @@ export function ActionForm({
 }) {
   const [state, formAction] = useActionState(action, initial);
   const ref = useRef<HTMLFormElement>(null);
+  const sent = useRef<FormData | null>(null);
+  const send = (formData: FormData) => {
+    sent.current = formData;
+    return formAction(formData);
+  };
   useEffect(() => {
-    // React resets a form once its action answers; a warning puts what was typed back so "anyway" sends it again.
-    const values = state?.warn?.values;
+    // React resets a form once its action answers. After a warning or an error, what was typed goes back,
+    // so "anyway" sends it again and a mistake is fixed without typing everything twice. Passwords stay empty.
     const form = ref.current;
-    if (!values || !form) return;
-    for (const [k, v] of Object.entries(values)) {
-      const el = form.elements.namedItem(k);
-      if (!el) continue;
-      if (el instanceof HTMLInputElement) {
-        if (el.type === "checkbox") el.checked = v === "on" || v === "true";
-        else if (el.type !== "hidden" && el.type !== "file") el.value = v;
-      } else if (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof RadioNodeList) el.value = v;
+    const warned = state?.warn?.values;
+    const typed = warned ? null : state?.error ? sent.current : null;
+    if (!form || (!warned && !typed)) return;
+    const all = (name: string) => (warned ? (warned[name] !== undefined ? [warned[name]] : []) : typed!.getAll(name).map(String));
+    const seen = new Map<string, number>();
+    for (const el of Array.from(form.elements)) {
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) || !el.name) continue;
+      if (el instanceof HTMLInputElement && ["hidden", "file", "password", "submit", "button"].includes(el.type)) continue;
+      const values = all(el.name);
+      if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) {
+        if (warned && el.type === "checkbox") el.checked = values[0] === "on" || values[0] === "true" || values[0] === el.value;
+        else el.checked = values.includes(el.value);
+        continue;
+      }
+      const i = seen.get(el.name) ?? 0;
+      seen.set(el.name, i + 1);
+      if (values[i] !== undefined) el.value = values[i];
     }
   }, [state]);
   return (
-    <form action={formAction} className={className} ref={ref} data-keep={keep}>
+    <form action={send} className={className} ref={ref} data-keep={keep}>
       {state?.error ? (
         <div role="alert" className={`mb-4 rounded border border-bad/30 bg-bad-soft px-3 py-2 text-bad ${large ? "text-base" : "text-sm"}`}>
           {state.error}

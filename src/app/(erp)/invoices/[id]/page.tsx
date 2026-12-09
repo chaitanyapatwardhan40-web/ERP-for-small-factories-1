@@ -15,13 +15,14 @@ import { unappliedPayments } from "@/modules/shipping/service";
 import { fmtDate, fmtMoney, fmtQty, today } from "@/lib/money";
 import { SendDocumentCard } from "@/components/forms/send-document";
 import { createPayLinkAction } from "@/modules/messages/actions";
-import { stripeConfigured } from "@/modules/payments/stripe";
+import { payLinksOn } from "@/modules/payments/stripe";
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   uuidOr404(id);
   const ctx = await requireOrg();
   const db = await getDb();
+  const cardOn = await payLinksOn(db, ctx.orgId);
   const [row] = await db.select({ inv: invoices, customer: customers }).from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId)).where(and(eq(invoices.id, id), eq(invoices.orgId, ctx.orgId)));
   if (!row) notFound();
   const { inv, customer } = row;
@@ -198,7 +199,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                     {inv.payLinkUrl}
                   </a>
                 </>
-              ) : stripeConfigured() ? (
+              ) : cardOn ? (
                 <ActionForm action={createPayLinkAction}>
                   <input type="hidden" name="id" value={inv.id} />
                   <p className="mb-2 text-sm text-ink-2">A link to pay {fmtMoney(open)} by card or bank, for the print and the email. The payment records itself when it arrives.</p>
@@ -207,7 +208,13 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   </SubmitButton>
                 </ActionForm>
               ) : (
-                <p className="text-sm text-ink-3">Card payments are not set up. Add STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET and a pay link can go on every invoice.</p>
+                <p className="text-sm text-ink-3">
+                  Card payments are not set up. Connect the company&apos;s Stripe account in{" "}
+                  <Link href="/settings/connections#stripe" className="text-brand hover:underline">
+                    Settings, Connections
+                  </Link>{" "}
+                  and a pay link can go on every open invoice; the money goes straight to that account.
+                </p>
               )}
             </Card>
           ) : null}

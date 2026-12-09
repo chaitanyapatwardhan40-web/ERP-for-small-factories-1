@@ -12,6 +12,8 @@ import { bool, errorMessage, formObject, optDate, optStr, reqStr, withFormErrors
 import type { ActionState } from "@/components/ui/form";
 import { PORTAL_COOKIE } from "./token";
 import { officePortalLink, portalAddresses, portalCookieFor, portalWho, redeemPortalLink, requestPortalLinks, submitPortalPo } from "./service";
+import { accessFor } from "@/modules/billing/access";
+import { fenced } from "@/lib/db/fence";
 
 async function setPortalCookie(value: string, expires: Date) {
   (await cookies()).set(PORTAL_COOKIE, value, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", expires });
@@ -53,8 +55,9 @@ export async function uploadPortalPoAction(_prev: ActionState, formData: FormDat
     const input = z.object({ poNumber: reqStr, neededBy: optDate, note: optStr }).parse(formObject(formData));
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) return { error: "Attach the purchase order." };
+    if ((await accessFor(db, who.orgId)).state === "locked") return { error: "POs cannot be sent here right now. Email it to the company instead." };
     const data = Buffer.from(await file.arrayBuffer());
-    const order = await db.transaction((tx) => submitPortalPo(tx, who, { poNumber: input.poNumber, neededBy: input.neededBy ?? null, note: input.note ?? null, file: { name: file.name, type: file.type, data } }));
+    const order = await fenced(db, who.orgId, (tx) => submitPortalPo(tx, who, { poNumber: input.poNumber, neededBy: input.neededBy ?? null, note: input.note ?? null, file: { name: file.name, type: file.type, data } }));
     revalidatePath("/portal");
     return { ok: `Thank you. PO ${input.poNumber} is with us as order ${order.number}; we will confirm it shortly.` };
   });

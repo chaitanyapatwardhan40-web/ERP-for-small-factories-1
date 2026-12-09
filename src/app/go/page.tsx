@@ -13,11 +13,15 @@ import { currentDevice, currentPerson, requireGo } from "@/modules/frontline/ses
 import { enrolThisBrowserAction, goSignOutAction, goTimerAction, pinSignInAction } from "@/modules/frontline/actions";
 import { arriving, jobsFor, openCounts, projectsFor, runningJob, runningTimer, toShip } from "@/modules/frontline/work";
 import { SAMPLE_PINS } from "@/modules/frontline/samples";
+import { accessFor } from "@/modules/billing/access";
+import { redirect } from "next/navigation";
 
 export default async function GoHome({ searchParams }: { searchParams: Promise<{ done?: string; join?: string; next?: string }> }) {
   const sp = await searchParams;
   const device = await currentDevice();
   if (!device) return <SetUp expired={sp.join === "expired"} />;
+  // A company whose trial or payments stopped: the floor sees why, before anyone signs in.
+  if ((await accessFor(await getDb(), device.orgId, device.settings)).state === "locked") redirect("/go/locked");
   const person = await currentPerson(device);
   if (!person) return <PinPad orgId={device.orgId} sample={!!device.settings.demoBuiltOn} next={sp.next} message={sp.done} />;
   return <Home done={sp.done} />;

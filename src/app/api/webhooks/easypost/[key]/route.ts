@@ -4,6 +4,7 @@ import { inboundEvents } from "@/lib/db/schema";
 import { integrationByHookKey } from "@/modules/integrations/service";
 import { verifyEasypostSignature } from "@/modules/labels/easypost";
 import { applyTracking, type TrackerUpdate } from "@/modules/labels/service";
+import { fenced } from "@/lib/db/fence";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ key: st
   }
   const topic = event.description ?? "unknown";
   const eventId = event.id ?? `${topic}:${event.result?.tracking_code ?? ""}:${event.result?.updated_at ?? ""}`;
-  const result = await db.transaction(async (tx) => {
+  const result = await fenced(db, conn.orgId, async (tx) => {
     const [fresh] = await tx.insert(inboundEvents).values({ orgId: conn.orgId, provider: "easypost", eventId, topic, status: "done" }).onConflictDoNothing().returning();
     if (!fresh) return { duplicate: true };
     if (!topic.startsWith("tracker.") || !event.result) {

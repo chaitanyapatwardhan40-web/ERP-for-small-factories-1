@@ -198,10 +198,14 @@ through `exportRows`, so Today, the digest and the emailed table show exactly wh
 `documentSummary` → `composeDocumentEmail` → `sendMessage` (Resend over HTTP, `messages` row,
 status queued/sent/unsent/failed) → webhook `applyProviderEvent` (delivered/opened/bounced, never
 backwards). Public links are HMAC tokens over org, kind and id (`/d/<token>`), rendering the same
-document components the print pages use (`src/components/documents`). Stripe: price + payment link
-per invoice, webhook `checkout.session.completed` → `recordCustomerPayment` (idempotent on the
-payment intent), link deactivated when the invoice closes. The digest and scheduled views run from
-`/api/cron/digest` under `CRON_SECRET`.
+document components the print pages use (`src/components/documents`). Stripe, on the company's own
+account (`connectStripe`: the key checked, a webhook endpoint made on that account and its secret
+sealed with the key): price + payment link per invoice; the company's webhook
+(`/api/webhooks/stripe/<key>`, fenced, its invoices only) `checkout.session.completed` →
+`recordCustomerPayment` (idempotent on the payment intent), link deactivated when the invoice
+closes or the account is disconnected. The site's `STRIPE_SECRET_KEY` is Kitwise's billing only.
+The digest and scheduled views run from `/api/cron/digest` under `CRON_SECRET`, after the backup
+and the billing round, and skip read-only companies.
 
 ## Shipping labels (`src/modules/labels`)
 `labelMode`: `sample` on demo and sample companies (prices from `sampleRates` by weight and a zone
@@ -268,3 +272,69 @@ describes it and `/developers` explains it. Webhooks (`webhook_endpoints`, https
 secret shown once) get `order.confirmed`, `shipment.shipped`, `invoice.created`,
 `receipt.created` and `payment.received`, signed (`Kitwise-Signature: t=<unix>,v1=<hex
 HMAC-SHA256 of "t.body">`), retried with backoff, each delivery listed with the answer.
+`handleApi` also answers 403 `read_only` to a change for a read-only company, and runs each route
+under the database fence.
+
+## Versions and billing (`src/lib/editions.ts`, `src/modules/billing`)
+A version bounds the parts a company may switch on (`withinEdition`, applied in `modesOf`):
+Trade (stock, sellOnline), Make (make, stock, sellOnline), Services (serve), Counter (retail,
+stock), Everything. Prices from `NEXT_PUBLIC_PRICE_<VERSION>`, else `NEXT_PUBLIC_PRICE_MONTHLY`.
+`billing` holds one row per company (`settings.edition` mirrors its version): status
+(`trialing`, `active`, `past_due`, `canceled`, `manual`), trial end, Stripe customer and
+subscription, period end, cancel at period end, when a payment first failed, paid to (manual),
+free until (`comp_until`), the monthly price, when it went live and when the guarantee was
+given. `stateOf(row, now)` is pure: ok, trial (days left) or locked (and why); 14 days of grace
+after a failed payment; a cancelled subscription runs to its period end; free months open any
+state. `accessFor` gives sample companies no bill and makes a practice copy follow its source;
+a company from before versions gets a fresh 30-day trial on the smallest version holding what
+it uses. `assertCan` throws `Locked` for every capability but `billing.manage` while locked.
+Stripe is plain REST (`stripe.ts`): a price per version, amount and currency found by
+`lookup_key` or made; Checkout in subscription mode with the rest of the trial as `trial_end`
+(when over 48 hours away) and the go-live coupon when due; subscription updates with
+`create_prorations`; cancel at period end; the customer portal. `/api/webhooks/stripe` syncs
+`customer.subscription.*`, `invoice.paid`, `invoice.payment_failed` and subscription checkouts
+(`syncSubscription`); the return from Checkout reads the session before Billing renders
+(`/settings/billing/return`). Go-live is the first non-void invoice from a shipment or a
+project, or the first posted day of sales; the guarantee (coupon `kitwise_golive_3m`, 100% off
+for three months) is due from two days before the 30th day if the company is not live, applied
+at checkout or by `billingHousekeeping` in the morning job, which also emails the owners of a
+trial with no card once three days before it ends (`trial_mail_at`) and once when it locks
+(`locked_mail_at`). `operatorUpdate` is the operator's version, manual billing, longer trial (which
+clears both, so they are told again), free months, guarantee and note.
+
+## Sign-in (`src/lib/auth`, `src/modules/platform/signin.ts`, `account-actions.ts`)
+`passwordProblem`: 10 to 200 characters, not in the common list, not one repeated character or
+a run of keys, not containing the email's local part, not the name alone. `auth_attempts` holds
+failures under a hashed key: 5 per email or 30 per address in 15 minutes for passwords, 5 per
+person for codes, 10 sign-ups an hour per address, 3 reset links an hour per email and 10 per
+address. Two-factor: RFC 6238 (SHA-1, 6 digits, 30 seconds, one step either side), the secret
+sealed on the user, `totp_last_step` refusing a code used before, ten recovery codes stored as
+SHA-256 hashes and spent once. A password that is right for a two-factor user sets the signed
+`kw_2fa` cookie (10 minutes) and asks for the code on `/login/code`. Reset links
+(`password_resets`, hashed, an hour, once) end every session. Sessions record the browser, the
+address and when last seen (at most every 5 minutes). `settings.security.requireTwoFactor`
+sends anyone without it to `/account/security?required=1`.
+
+## The database fence (`drizzle/0008_fence.sql`, `src/lib/db/fence.ts`)
+Role `kitwise_fenced` (no login, granted to the login role) and `kitwise_org()` (the
+transaction's `kitwise.org` setting). `kitwise_fence_all()` enables row-level security on every
+table with an `org_id` (and on `orgs` by `id`) with the policy `kitwise_fence` for that role
+only; the login role owns the tables and is not fenced. `fenced(db, orgId, fn)` runs `fn` in a
+transaction as `kitwise_fenced` with `kitwise.org` set: only that company's rows are seen,
+written or deleted, and nothing outside company tables can be read. Used by the API, the
+portal, the order page and the EasyPost, Shopify and company Stripe webhooks. When the role
+cannot be taken on (a database user without the right), `fenced` runs unfenced and
+`fenceStatus` says off, on the operator's status page and the trust page.
+
+## Backups, status and the operator (`src/modules/ops`, `src/app/operator`)
+`runBackup`: every table except sessions, sign-in attempts and logs, as JSON, gzipped and
+sealed with AES-256-GCM (`KWB1` header) under `KITWISE_BACKUP_KEY` or `KITWISE_SECRET_KEY`;
+stored in Vercel Blob or `KITWISE_BACKUP_DIR`; 30 days kept; a `backups` row each time.
+`restoreInto` loads one into an empty database in foreign-key order; `restoreDrill` restores
+the newest into a scratch embedded database and compares every table's count; `npm run
+restore` is the real thing; the morning job runs the drill when none has passed in 90 days.
+`recordCheck` (from `/api/health` and the morning job) keeps one
+row a minute; `uptimeByDay` counts 10-minute windows with a good check. Incidents have a
+title, impact, status and updates. `/operator` is a 404 unless the signed-in email is in
+`KITWISE_OPERATORS`, and shows no company records.
+

@@ -96,6 +96,7 @@ export const NAV: NavGroup[] = [
       { href: "/go", label: "Front line (phones)" },
       { href: "/settings/connections", label: "Connections" },
       { href: "/settings/api", label: "API and webhooks" },
+      { href: "/settings/billing", label: "Billing" },
       { href: "/settings", label: "Settings" },
     ],
   },

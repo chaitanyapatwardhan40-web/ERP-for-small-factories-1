@@ -99,6 +99,22 @@ scripts/              demo snapshot builder
     (`src/modules/api/hooks.ts`), which queues webhook deliveries and a Shopify stock update to run
     with `later()` after the response. Deliveries that fail are retried with backoff from the
     (erp) layout and the morning cron.
+18. **A read-only company changes nothing.** `requireOrg()` gives `ctx.locked` and `ctx.access`
+    (`src/modules/billing/access.ts`); `assertCan` throws `Locked` for every capability except
+    `billing.manage`. A write that checks roles by hand, or runs without a person (the API, an
+    order page, a device), checks the lock itself: `accessFor(db, orgId).state === "locked"`.
+    Events from outside about money or goods already moving (a payment, a tracking scan, a
+    Shopify order) are still recorded. Parts outside the company's version stay off: `modesOf`
+    clamps by `settings.edition`, and only `setEdition` changes it.
+19. **Work for outsiders runs under the fence.** A route an outsider drives (the API, the portal,
+    the order page, a webhook) does its company's work inside `fenced(db, orgId, fn)`
+    (`src/lib/db/fence.ts`), called with the database itself, never inside another transaction.
+    A migration that adds a table with an `org_id` ends with `SELECT kitwise_fence_all();` so the
+    new table is fenced too (the test "fences every table that belongs to a company" fails
+    otherwise).
+20. **Kitwise's money and a company's money never share a key.** The site's `STRIPE_SECRET_KEY`
+    bills companies for Kitwise; a company's invoices are paid into its own Stripe account,
+    through its sealed connection and its own webhook (`/api/webhooks/stripe/<key>`).
 
 ## Conventions
 
@@ -149,7 +165,7 @@ free-text fallback knows it exists.
 
 ## Not in scope yet
 
-Row-level security policies (tenancy is enforced in the application layer and by tests), email
+Row-level security on the screens people use (the fence covers what outsiders reach), email
 in, bank feeds, a live accounting sync (the export covers the month), EDI, a vendor portal,
 finite scheduling, multi-currency, sales-tax services, payroll, unit conversions, a till. See
 `docs/specs/roadmap.md`.

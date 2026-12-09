@@ -10,7 +10,8 @@ import { trends } from "@/modules/reports/trends";
 import { listViews, renderView, saveView, updateView, viewHref } from "@/modules/views/service";
 import { applyProviderEvent, composeDocumentEmail, documentSummary, documentToken, parseDocumentToken, sendDocument, sendMessage } from "@/modules/messages/service";
 import { statusForEvent, verifyResendSignature, type OutboundEmail } from "@/modules/messages/provider";
-import { createPayLink, handleStripeEvent, verifyStripeSignature } from "@/modules/payments/stripe";
+import { connectStripe, createPayLink, disconnectStripe, handleStripeEvent, payLinksOn, verifyStripeSignature } from "@/modules/payments/stripe";
+import { fenced } from "@/lib/db/fence";
 import { buildDigest, runScheduled } from "@/modules/digest/service";
 
 /**
@@ -186,55 +187,102 @@ describe("email", () => {
 });
 
 describe("card payments", () => {
-  it("puts a pay link on an invoice and records the payment when the webhook arrives, once", async () => {
-    process.env.STRIPE_SECRET_KEY = "sk_test_x";
-    const calls: string[] = [];
+  it("takes payments into the company's own Stripe account: connect, pay link, payment recorded once, disconnect", async () => {
+    process.env.STRIPE_SECRET_KEY = "sk_test_kitwise_own_billing";
+    const before = process.env.APP_URL;
+    process.env.APP_URL = "https://kitwise.test";
+    const companyKey = "sk_test_company_account_1";
+    const calls: { url: string; method: string; auth: string; body: string }[] = [];
+    let links = 0;
     const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
-      calls.push(String(url));
+      const u = String(url);
       const body = String(init?.body ?? "");
-      if (String(url).endsWith("/prices")) return new Response(JSON.stringify({ id: "price_1" }), { status: 200 });
-      if (String(url).endsWith("/payment_links")) return new Response(JSON.stringify({ id: "plink_1", url: "https://buy.stripe.com/test_1", body }), { status: 200 });
-      return new Response(JSON.stringify({ id: "plink_1", active: false }), { status: 200 });
+      calls.push({ url: u, method: init?.method ?? "GET", auth: String((init?.headers as Record<string, string>)?.authorization ?? ""), body });
+      const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+      if (!String((init?.headers as Record<string, string>)?.authorization).endsWith(companyKey)) return json({ error: { message: "Invalid API Key provided" } }, 401);
+      if (u.includes("/payment_links?")) return json({ data: [] });
+      if (u.endsWith("/webhook_endpoints")) return json({ id: "we_1", secret: "whsec_company_1" });
+      if (u.endsWith("/webhook_endpoints/we_1")) return json({ id: "we_1", deleted: true });
+      if (u.endsWith("/prices")) return json({ id: "price_1" });
+      if (u.endsWith("/payment_links")) {
+        links++;
+        return json({ id: `plink_${links}`, url: `https://buy.stripe.com/test_${links}` });
+      }
+      return json({ id: "plink_1", active: false });
     }) as typeof fetch;
-    const [inv] = await db
+    const [org] = await db.select().from(orgs).where(eq(orgs.id, make));
+    const issued = await db
       .select()
       .from(invoices)
       .where(and(eq(invoices.orgId, make), eq(invoices.status, "issued")))
       .orderBy(desc(invoices.total))
-      .limit(1);
-    const open = Number(inv.total) - Number(inv.amountPaid);
-    const link = await createPayLink(db, { orgId: make, userId }, inv.id, fakeFetch, "https://example.test");
-    expect(link.url).toBe("https://buy.stripe.com/test_1");
-    expect(link.amount).toBeCloseTo(open, 2);
-    const [withLink] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
-    expect(withLink.payLinkUrl).toBe("https://buy.stripe.com/test_1");
-    const event = {
-      id: "evt_1",
-      type: "checkout.session.completed",
-      data: {
-        object: {
-          id: "cs_1",
-          payment_status: "paid",
-          amount_total: Math.round(open * 100),
-          currency: "usd",
-          payment_intent: "pi_1",
-          payment_link: "plink_1",
-          metadata: { invoiceId: inv.id, orgId: make },
+      .limit(2);
+    const inv = issued[0];
+    try {
+      // Sample companies are open to everyone, so they connect nothing; and without a connection there is no pay link.
+      await expect(connectStripe(db, { orgId: make, userId }, companyKey, fakeFetch)).rejects.toThrow(/Sample companies/);
+      await expect(createPayLink(db, { orgId: make, userId }, inv.id, fakeFetch)).rejects.toThrow(/Connect your Stripe account/);
+      expect(await payLinksOn(db, make)).toBe(false);
+      await db.update(orgs).set({ settings: { ...org.settings, demoBuiltOn: undefined } }).where(eq(orgs.id, make));
+      await expect(connectStripe(db, { orgId: make, userId }, "not a key", fakeFetch)).rejects.toThrow(/secret key/);
+      await expect(connectStripe(db, { orgId: make, userId }, "sk_test_somebody_elses", fakeFetch)).rejects.toThrow(/did not take that key/);
+      const conn = await connectStripe(db, { orgId: make, userId }, companyKey, fakeFetch);
+      expect(conn.config).toMatchObject({ webhookId: "we_1", keyEnd: "nt_1", live: false });
+      const hook = calls.find((c) => c.url.endsWith("/webhook_endpoints"))!;
+      expect(new URLSearchParams(hook.body).get("url")).toBe(`https://kitwise.test/api/webhooks/stripe/${(conn.config as { hookKey: string }).hookKey}`);
+      expect(await payLinksOn(db, make)).toBe(true);
+
+      const open = Number(inv.total) - Number(inv.amountPaid);
+      const link = await createPayLink(db, { orgId: make, userId }, inv.id, fakeFetch, "https://example.test");
+      expect(link.url).toBe("https://buy.stripe.com/test_1");
+      expect(link.amount).toBeCloseTo(open, 2);
+      // The link is made on the company's account, never on Kitwise's own.
+      expect(calls.filter((c) => c.url.endsWith("/payment_links") || c.url.endsWith("/prices")).every((c) => c.auth === `Bearer ${companyKey}`)).toBe(true);
+      const [withLink] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
+      expect(withLink.payLinkUrl).toBe("https://buy.stripe.com/test_1");
+      const event = {
+        id: "evt_1",
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: "cs_1",
+            payment_status: "paid",
+            amount_total: Math.round(open * 100),
+            currency: "usd",
+            payment_intent: "pi_1",
+            payment_link: "plink_1",
+            metadata: { invoiceId: inv.id, orgId: make },
+          },
         },
-      },
-    };
-    const r1 = await handleStripeEvent(db, event, fakeFetch);
-    expect(r1.handled).toBe(true);
-    const [paid] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
-    expect(paid.status).toBe("paid");
-    expect(paid.payLinkUrl).toBeNull();
-    const [pay] = await db.select().from(customerPayments).where(eq(customerPayments.id, r1.paymentId!));
-    expect(pay.method).toBe("card");
-    expect(pay.reference).toBe("pi_1");
-    const r2 = await handleStripeEvent(db, event, fakeFetch);
-    expect(r2.note).toBe("already recorded");
-    expect(calls.some((c) => c.includes("payment_links/plink_1"))).toBe(true);
-    delete process.env.STRIPE_SECRET_KEY;
+      };
+      // Another company's webhook cannot record this company's payment.
+      expect((await handleStripeEvent(db, event, fakeFetch, "00000000-0000-4000-8000-000000000000")).note).toBe("not this company's invoice");
+      const r1 = await fenced(db, make, (tx) => handleStripeEvent(tx, event, fakeFetch, make));
+      expect(r1.handled).toBe(true);
+      const [paid] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
+      expect(paid.status).toBe("paid");
+      expect(paid.payLinkUrl).toBeNull();
+      const [pay] = await db.select().from(customerPayments).where(eq(customerPayments.id, r1.paymentId!));
+      expect(pay.method).toBe("card");
+      expect(pay.reference).toBe("pi_1");
+      const r2 = await handleStripeEvent(db, event, fakeFetch, make);
+      expect(r2.note).toBe("already recorded");
+      expect(calls.some((c) => c.url.endsWith("payment_links/plink_1") && c.auth === `Bearer ${companyKey}`)).toBe(true);
+
+      // Disconnecting switches off the open links first.
+      await createPayLink(db, { orgId: make, userId }, issued[1].id, fakeFetch);
+      expect(await disconnectStripe(db, { orgId: make, userId }, fakeFetch)).toEqual({ linksOff: 1 });
+      expect(calls.some((c) => c.url.endsWith("payment_links/plink_2") && new URLSearchParams(c.body).get("active") === "false")).toBe(true);
+      expect(calls.some((c) => c.url.endsWith("webhook_endpoints/we_1") && c.method === "DELETE")).toBe(true);
+      const [off] = await db.select().from(invoices).where(eq(invoices.id, issued[1].id));
+      expect(off.payLinkUrl).toBeNull();
+      expect(await payLinksOn(db, make)).toBe(false);
+    } finally {
+      await db.update(orgs).set({ settings: org.settings }).where(eq(orgs.id, make));
+      delete process.env.STRIPE_SECRET_KEY;
+      if (before === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = before;
+    }
   });
 
   it("checks Stripe's signature header", () => {
