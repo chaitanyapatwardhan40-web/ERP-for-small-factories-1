@@ -140,3 +140,15 @@ The words the code uses, in the sense a shop uses them.
   the newest into a scratch database and checking every table's count.
 - **Incident**: something wrong with the site, posted by the operator on `/status` with its
   updates until resolved.
+- **Reading**: what Kitwise made of a vendor's bill or a customer's PO dropped on the page: what
+  the document says, what it matched, and the file. It is a **proposal**: nothing is recorded
+  until a person confirms it; then it becomes a bill or a draft order with the document attached.
+  **Set aside**: a reading not wanted. The **AI reader** is the language model that reads photos
+  and scans where the site has an AI key; without it, PDFs are read from their own text.
+- **Price variance**: what a vendor billed above (or below) the PO price for goods received; it
+  goes to cost of goods sold.
+- **Flag**: something on Today that is likely to go wrong (a PO likely late, a job over its hours,
+  a customer paying more slowly, a part about to run out), with the numbers it rests on. **Not
+  now** puts one aside for two weeks.
+- **Number question**: one number broken down ("sales by customer this quarter"), answered with
+  a chart, the numbers, how it was worked out and the query that ran.

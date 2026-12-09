@@ -75,7 +75,7 @@ export const STEPS: Step[] = [
     doing: [
       "Press Create POs: one purchase order per vendor, costs from each vendor’s price list.",
       "On a PO: Mark sent, copy the email draft, then Receive when the goods arrive (per-line location, lot number, packing slip).",
-      "Bill the received goods, then pay the bill from Vendor bills.",
+      "Bill the received goods: on Vendor bills drop the vendor's bill to have it read and matched to the PO (Try a sample bill makes one from yesterday's delivery), or press Create bill on the PO. Then pay the bill.",
     ],
     see: [
       "Receiving posts Inventory and Accrued purchases; the bill moves it to Payables; paying posts Cash.",
@@ -285,10 +285,16 @@ const TRADING: Step[] = [
     phone: ["Customers see their own invoices, statement and tracking in the portal. On a customer's page press See the portal as this customer."],
   },
   {
-    title: "Pay the supplier",
+    title: "Read the supplier's bill, then pay it",
     where: { href: "/bills", label: "Vendor bills" },
-    doing: ["Vendor bills lists what you owe by due date.", "Open one and press Pay with the amount and date."],
-    see: ["Payables aging goes down and so does cash; the bill keeps a link to its purchase order and receipt."],
+    doing: [
+      "Summit Smallwares' bill for yesterday's delivery is not in yet: press Try a sample bill. It is made from that delivery and read like a real one, beside the PDF: each line matched to its PO line by their part number, and the cutting boards billed above the PO price, pointed out.",
+      "Press Record the bill. Open it and press Pay with the amount and date.",
+    ],
+    see: [
+      "The difference on the cutting boards goes to cost of goods sold; the bill keeps their PDF and a link to its purchase order and receipt.",
+      "Payables aging goes down when it is paid, and so does cash.",
+    ],
   },
   {
     title: "Count the shelf",
@@ -300,6 +306,16 @@ const TRADING: Step[] = [
     see: ["The ledger posts the value of each difference. Accuracy shows by place, main floor and mezzanine, and trends on Today."],
     ask: "count accuracy",
     phone: ["On /go tap Count and open today's sheet, or scan a shelf label and press Count this place.", "Type what is there, line by line. The sheet is blind: the book never shows."],
+  },
+  {
+    title: "See what is worth a look",
+    where: { href: "/", label: "Today" },
+    doing: [
+      "Worth a look on Today lists what is likely to go wrong, each with the numbers behind it: Lowcountry Catering paying more slowly than it used to, a Summit Smallwares order likely to be late going by its last deliveries, cups selling faster than their reorder points allow for.",
+      "Not now puts one aside for two weeks. Ask the assistant: sales by customer this quarter. The answer is a chart with how it was worked out; Pin to Today keeps it here.",
+    ],
+    see: ["Nothing here changes a record: each flag links to the customer, order or product it is about."],
+    ask: "anything I should know",
   },
   {
     title: "Look at the books",

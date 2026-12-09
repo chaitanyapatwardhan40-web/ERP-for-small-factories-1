@@ -359,25 +359,63 @@ export async function receivePurchaseOrder(
  * Bill a PO: received-and-unbilled item lines clear accrued purchases;
  * service lines and freight/tax post to expense. One PO can be billed
  * several times as partial deliveries arrive.
+ *
+ * With `lines`, the bill is what the vendor's own bill says: those PO lines
+ * only, at the quantities and prices given. Goods still clear accrued
+ * purchases at the PO price, and the difference to what was billed posts as
+ * a price variance. `extras` are charges on the bill that are on no PO line
+ * (a fuel surcharge, a pallet fee), posted to expense.
  */
 export async function createBillFromPo(
   db: DbOrTx,
   actor: Actor,
-  input: { poId: string; billDate: string; dueDate?: string | null; vendorRef?: string | null; tax?: number; freight?: number; notes?: string | null },
+  input: {
+    poId: string;
+    billDate: string;
+    dueDate?: string | null;
+    vendorRef?: string | null;
+    tax?: number;
+    freight?: number;
+    notes?: string | null;
+    lines?: { poLineId: string; qty: number; unitCost: number }[];
+    extras?: { description: string; amount: number; expenseSubtype?: AccountSubtype }[];
+  },
 ) {
   const [po] = await db.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, input.poId), eq(purchaseOrders.orgId, actor.orgId)));
   if (!po) throw new PurchasingError("PO not found");
   const [vendor] = await db.select().from(vendors).where(eq(vendors.id, po.vendorId));
   const poLines = await db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, po.id)).orderBy(asc(purchaseOrderLines.lineNo));
-  const billableItems = poLines.filter((l) => l.lineType === "item" && Number(l.qtyReceived) - Number(l.qtyBilled) > 1e-9);
-  const billableServices = poLines.filter((l) => l.lineType === "service" && Number(l.qty) - Number(l.qtyBilled) > 1e-9);
+  const openQty = (l: (typeof poLines)[number]) => round4(l.lineType === "item" ? Number(l.qtyReceived) - Number(l.qtyBilled) : Number(l.qty) - Number(l.qtyBilled));
+  type Billed = { l: (typeof poLines)[number]; qty: number; unitCost: number };
+  let billed: Billed[];
+  if (input.lines) {
+    billed = [];
+    const seen = new Set<string>();
+    for (const want of input.lines) {
+      const l = poLines.find((p) => p.id === want.poLineId);
+      if (!l) throw new PurchasingError("A billed line is not on this PO");
+      if (seen.has(l.id)) throw new PurchasingError(`Line ${l.lineNo} (${l.description}) is on the bill twice: put it on one line.`);
+      seen.add(l.id);
+      const qty = round4(Number(want.qty));
+      if (qty <= 0) continue;
+      if (qty > openQty(l) + 1e-9)
+        throw new PurchasingError(`Line ${l.lineNo} (${l.description}): the bill is for ${qty}, and ${openQty(l)} ${l.lineType === "item" ? "is received and not billed" : "is ordered and not billed"}. Receive the rest first, or bill ${openQty(l)}.`);
+      if (Number(want.unitCost) < 0) throw new PurchasingError("A price on the bill is below zero");
+      billed.push({ l, qty, unitCost: round4(Number(want.unitCost)) });
+    }
+  } else {
+    billed = poLines.filter((l) => (l.lineType === "item" || l.lineType === "service") && openQty(l) > 1e-9).map((l) => ({ l, qty: openQty(l), unitCost: Number(l.unitCost) }));
+  }
+  const extras = (input.extras ?? []).map((e) => ({ ...e, amount: round4(Number(e.amount)) })).filter((e) => e.amount !== 0);
   const tax = round4(Number(input.tax ?? 0));
   const freight = round4(Number(input.freight ?? 0));
-  if (!billableItems.length && !billableServices.length && tax <= 0 && freight <= 0) throw new PurchasingError("Nothing received and unbilled on this PO");
+  if (!billed.length && !extras.length && tax <= 0 && freight <= 0) throw new PurchasingError("Nothing received and unbilled on this PO");
   const number = await nextNumber(db, actor.orgId, "bill");
-  const itemsSubtotal = round4(billableItems.reduce((s, l) => s + (Number(l.qtyReceived) - Number(l.qtyBilled)) * Number(l.unitCost), 0));
-  const servicesSubtotal = round4(billableServices.reduce((s, l) => s + (Number(l.qty) - Number(l.qtyBilled)) * Number(l.unitCost), 0));
-  const subtotal = round4(itemsSubtotal + servicesSubtotal);
+  const goods = billed.filter((b) => b.l.lineType === "item");
+  const services = billed.filter((b) => b.l.lineType === "service");
+  const itemsAtPo = round4(goods.reduce((s, b) => s + b.qty * Number(b.l.unitCost), 0));
+  const variance = round4(goods.reduce((s, b) => s + b.qty * (b.unitCost - Number(b.l.unitCost)), 0));
+  const subtotal = round4(billed.reduce((s, b) => s + b.qty * b.unitCost, 0) + extras.reduce((s, e) => s + e.amount, 0));
   const [bill] = await db
     .insert(vendorBills)
     .values({
@@ -396,27 +434,35 @@ export async function createBillFromPo(
       notes: input.notes ?? null,
     })
     .returning();
-  for (const l of [...billableItems, ...billableServices]) {
-    const q = l.lineType === "item" ? round4(Number(l.qtyReceived) - Number(l.qtyBilled)) : round4(Number(l.qty) - Number(l.qtyBilled));
+  for (const b of billed) {
     await db.insert(vendorBillLines).values({
       orgId: actor.orgId,
       billId: bill.id,
-      poLineId: l.id,
-      itemId: l.itemId,
-      description: l.description,
-      qty: q,
-      unitCost: Number(l.unitCost),
-      amount: round4(q * Number(l.unitCost)),
+      poLineId: b.l.id,
+      itemId: b.l.itemId,
+      description: b.l.description,
+      qty: b.qty,
+      unitCost: b.unitCost,
+      amount: round4(b.qty * b.unitCost),
     });
-    await db.update(purchaseOrderLines).set({ qtyBilled: round4(Number(l.qtyBilled) + q), updatedAt: new Date() }).where(eq(purchaseOrderLines.id, l.id));
+    await db.update(purchaseOrderLines).set({ qtyBilled: round4(Number(b.l.qtyBilled) + b.qty), updatedAt: new Date() }).where(eq(purchaseOrderLines.id, b.l.id));
   }
-  if (itemsSubtotal > 0) {
-    await postEvent(db, { orgId: actor.orgId, event: "purchase.bill", amount: itemsSubtotal, date: input.billDate, memo: `${bill.number} ${vendor?.name ?? ""}`, sourceType: "bill", sourceId: bill.id });
+  for (const e of extras) await db.insert(vendorBillLines).values({ orgId: actor.orgId, billId: bill.id, description: e.description, qty: 1, unitCost: e.amount, amount: e.amount });
+  if (itemsAtPo > 0) {
+    await postEvent(db, { orgId: actor.orgId, event: "purchase.bill", amount: itemsAtPo, date: input.billDate, memo: `${bill.number} ${vendor?.name ?? ""}`, sourceType: "bill", sourceId: bill.id });
   }
-  for (const l of billableServices) {
-    const amount = round4((Number(l.qty) - Number(l.qtyBilled)) * Number(l.unitCost));
+  // Billed above the PO price: the difference is a cost of the goods; below it, the reverse.
+  if (variance > 0) await postEvent(db, { orgId: actor.orgId, event: "purchase.price_variance", amount: variance, date: input.billDate, memo: `${bill.number} billed above the PO price`, sourceType: "bill", sourceId: bill.id });
+  if (variance < 0)
+    await postEvent(db, { orgId: actor.orgId, event: "purchase.price_variance", amount: -variance, date: input.billDate, memo: `${bill.number} billed below the PO price`, sourceType: "bill", sourceId: bill.id, debitSubtype: "accounts_payable", creditSubtype: "cogs" });
+  for (const b of services) {
+    const amount = round4(b.qty * b.unitCost);
     if (amount <= 0) continue;
-    await postEvent(db, { orgId: actor.orgId, event: "purchase.expense_bill", amount, date: input.billDate, memo: `${bill.number} ${l.description}`, sourceType: "bill", sourceId: bill.id, debitSubtype: (l.expenseSubtype as AccountSubtype | null) ?? "operating_expense" });
+    await postEvent(db, { orgId: actor.orgId, event: "purchase.expense_bill", amount, date: input.billDate, memo: `${bill.number} ${b.l.description}`, sourceType: "bill", sourceId: bill.id, debitSubtype: (b.l.expenseSubtype as AccountSubtype | null) ?? "operating_expense" });
+  }
+  for (const e of extras) {
+    if (e.amount > 0) await postEvent(db, { orgId: actor.orgId, event: "purchase.expense_bill", amount: e.amount, date: input.billDate, memo: `${bill.number} ${e.description}`, sourceType: "bill", sourceId: bill.id, debitSubtype: e.expenseSubtype ?? "operating_expense" });
+    else await postEvent(db, { orgId: actor.orgId, event: "purchase.expense_bill", amount: -e.amount, date: input.billDate, memo: `${bill.number} ${e.description}`, sourceType: "bill", sourceId: bill.id, debitSubtype: "accounts_payable", creditSubtype: e.expenseSubtype ?? "operating_expense" });
   }
   if (tax > 0) {
     await postEvent(db, { orgId: actor.orgId, event: "purchase.expense_bill", amount: tax, date: input.billDate, memo: `${bill.number} tax`, sourceType: "bill", sourceId: bill.id });
@@ -424,7 +470,7 @@ export async function createBillFromPo(
   if (freight > 0) {
     await postEvent(db, { orgId: actor.orgId, event: "purchase.expense_bill", amount: freight, date: input.billDate, memo: `${bill.number} freight in`, sourceType: "bill", sourceId: bill.id, debitSubtype: "cogs" });
   }
-  await audit(db, { ...actor, action: "bill.create", entityType: "bill", entityId: bill.id });
+  await audit(db, { ...actor, action: "bill.create", entityType: "bill", entityId: bill.id, data: variance ? { priceVariance: variance } : undefined });
   return bill;
 }
 
@@ -432,11 +478,23 @@ export async function createBillFromPo(
 export async function createExpenseBill(
   db: DbOrTx,
   actor: Actor,
-  input: { vendorId: string; billDate: string; dueDate?: string | null; vendorRef?: string | null; description: string; amount: number; expenseSubtype?: AccountSubtype; notes?: string | null },
+  input: {
+    vendorId: string;
+    billDate: string;
+    dueDate?: string | null;
+    vendorRef?: string | null;
+    description: string;
+    amount: number;
+    expenseSubtype?: AccountSubtype;
+    notes?: string | null;
+    /** The bill's own lines, when there are several; they add up to `amount`. */
+    lines?: { description: string; qty: number; unitCost: number }[];
+  },
 ) {
   const vendor = await loadVendor(db, actor, input.vendorId);
   const amount = round4(Number(input.amount));
   if (amount <= 0) throw new PurchasingError("Amount must be positive");
+  if (input.lines?.length && Math.abs(round4(input.lines.reduce((s, l) => s + l.qty * l.unitCost, 0)) - amount) > 0.01) throw new PurchasingError("The lines do not add up to the amount");
   const number = await nextNumber(db, actor.orgId, "bill");
   const [bill] = await db
     .insert(vendorBills)
@@ -454,7 +512,9 @@ export async function createExpenseBill(
       notes: input.notes ?? null,
     })
     .returning();
-  await db.insert(vendorBillLines).values({ orgId: actor.orgId, billId: bill.id, description: input.description, qty: 1, unitCost: amount, amount });
+  if (input.lines?.length) {
+    for (const l of input.lines) await db.insert(vendorBillLines).values({ orgId: actor.orgId, billId: bill.id, description: l.description, qty: round4(l.qty), unitCost: round4(l.unitCost), amount: round4(l.qty * l.unitCost) });
+  } else await db.insert(vendorBillLines).values({ orgId: actor.orgId, billId: bill.id, description: input.description, qty: 1, unitCost: amount, amount });
   await postEvent(db, {
     orgId: actor.orgId,
     event: "purchase.expense_bill",

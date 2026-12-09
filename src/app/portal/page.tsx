@@ -11,6 +11,9 @@ import { requestPortalLinkAction, uploadPortalPoAction } from "@/modules/portal/
 import { TRACKING_WORDS } from "@/modules/labels/easypost";
 import { fenced } from "@/lib/db/fence";
 
+/** A PO sent here is read once the customer has their answer, which can take most of a minute. */
+export const maxDuration = 60;
+
 export default async function PortalHome({ searchParams }: { searchParams: Promise<{ expired?: string }> }) {
   const sp = await searchParams;
   const db = await getDb();

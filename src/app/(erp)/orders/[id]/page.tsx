@@ -2,7 +2,7 @@ import Link from "@/components/ui/link";
 import { uuidOr404 } from "@/lib/ids";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { requireOrg } from "@/lib/tenancy";
+import { can, requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { attachments, customers, invoices, items, orderChanges, salesOrderLines, salesOrders, shipments, users, workOrderOperations, workOrders } from "@/lib/db/schema";
 import { pickItems, pickLocations } from "@/lib/pick";
@@ -24,6 +24,11 @@ import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today } from "@/lib/money";
 import { MarginCard } from "@/components/margin-card";
 import { SendDocumentCard } from "@/components/forms/send-document";
 import { orderMargin } from "@/modules/reports/margin";
+import { canRead, extractedOf, readForOrder } from "@/modules/reading/service";
+import { readAttachedPoAction } from "@/modules/reading/actions";
+
+/** Reading the PO attached to a draft can take most of a minute. */
+export const maxDuration = 60;
 
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -76,6 +81,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const anyToShip = lines.some((l) => openQty(l.l) > 0);
   const stockLocs = locs.filter((l) => l.type === "stock" || l.type === "shipping" || l.type === "staging");
   const creditWarning = Number(customer.creditLimit) > 0 && arOpen + Number(o.subtotal) > Number(customer.creditLimit);
+  // A customer's PO on a draft with no lines yet: read it, or look at its reading.
+  const poFile = o.status === "draft" && !lines.length ? docs.filter((d) => d.kind === "customer-po").sort((a, b) => +b.createdAt - +a.createdAt)[0] : undefined;
+  const poRead = poFile ? await readForOrder(db, ctx.orgId, o.id) : null;
+  const poReadable = !!poFile && (poRead?.status === "ready" || canRead({ name: poFile.filename, type: poFile.mime }));
 
   return (
     <>
@@ -125,12 +134,31 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           </>
         }
       />
+      {poFile && poReadable && can(ctx.role, "sales.edit") ? (
+        <Card className="mb-4">
+          {poRead?.status === "ready" ? (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-ink-2">
+                The customer&apos;s PO has been read: {extractedOf(poRead).lines.length === 1 ? "1 line" : `${extractedOf(poRead).lines.length} lines`}
+                {extractedOf(poRead).total !== null ? `, ${fmtMoney(extractedOf(poRead).total)}` : ""}. Look at the reading beside the PO, then fill in this order from it.
+              </span>
+              <LinkButton href={`/orders/read/${poRead.id}`}>Look at the reading</LinkButton>
+            </div>
+          ) : (
+            <ActionForm action={readAttachedPoAction} className="flex flex-wrap items-center gap-3">
+              <input type="hidden" name="orderId" value={o.id} />
+              <span className="text-sm text-ink-2">The customer&apos;s PO ({poFile.filename}) is attached. Read it to fill in the lines, or type them in with Edit.</span>
+              <SubmitButton variant="secondary">Read the PO</SubmitButton>
+            </ActionForm>
+          )}
+        </Card>
+      ) : null}
       {o.status === "draft" ? (
         <Card className="mb-4">
           <ActionForm action={confirmOrderFormAction} className="flex flex-wrap items-center gap-3">
             <input type="hidden" name="id" value={o.id} />
             <span className="text-sm text-ink-2">
-              {o.source === "portal" && !lines.length ? "Sent through the customer portal with the PO attached below: type its lines in with Edit, then confirm." : o.source !== "office" ? `Draft from ${o.source === "shopify" ? "Shopify" : `the ${SOURCE_WORDS[o.source]}`}: check it, then confirm.` : "Draft order."}
+              {o.source === "portal" && !lines.length ? (poReadable ? "Sent through the customer portal: fill in its lines from the PO, then confirm." : "Sent through the customer portal with the PO attached below: type its lines in with Edit, then confirm.") : o.source !== "office" ? `Draft from ${o.source === "shopify" ? "Shopify" : `the ${SOURCE_WORDS[o.source]}`}: check it, then confirm.` : "Draft order."}
               {o.holdReason ? <span className="ml-1 text-warn">{o.holdReason}.</span> : creditWarning ? <span className="ml-1 text-warn">Confirming would exceed the credit limit ({fmtMoney(customer.creditLimit)}; {fmtMoney(arOpen)} open).</span> : null}
             </span>
             {(o.holdReason || creditWarning || customer.creditHold) && ctx.role === "owner" ? (

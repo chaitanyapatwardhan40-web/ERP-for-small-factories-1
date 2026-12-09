@@ -1,3 +1,7 @@
+import { aiConfigured, aiText } from "@/lib/ai";
+import { flagsFor } from "@/modules/flags/service";
+import { summarize, type Summary } from "@/modules/reports/summary";
+import { parseSummary } from "@/modules/reports/summary-spec";
 import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import {
@@ -65,7 +69,9 @@ export type AssistantResult =
   | { type: "answer"; title: string; lines?: string[]; rows?: { label: string; detail?: string; href?: string }[]; href?: string }
   | { type: "confirm"; title: string; summary: string[]; action: { command: string; args: Record<string, unknown> } }
   | { type: "done"; message: string; href?: string }
-  | { type: "help"; message: string; suggestions: Suggestion[] };
+  | { type: "help"; message: string; suggestions: Suggestion[] }
+  /** A number question: chart, rows and the working, with a way to keep it as a view. */
+  | { type: "figure"; summary: Summary; name: string };
 
 export type PageContext = { pathname: string };
 
@@ -181,7 +187,7 @@ async function pageRecord(db: DbOrTx, orgId: string, pathname: string) {
 
 const money = (n: number) => fmtMoney(n);
 
-export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: PageContext): Promise<AssistantResult> {
+export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: PageContext, opts: { model?: boolean } = {}): Promise<AssistantResult> {
   const text = rawText.trim().replace(/\s+/g, " ");
   const lower = text.toLowerCase();
   const orgId = ctx.orgId;
@@ -429,6 +435,11 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
   }
 
   // --- Lookups.
+  if (/^(anything (i|we) should know( about)?|what should (i|we) (know|worry about|look at)|(what('s| is) )?worth a look|flags?|what needs (my |our )?attention|anything (wrong|worrying))\??$/.test(lower)) {
+    const flags = await flagsFor(db, orgId);
+    if (!flags.length) return { type: "answer", title: "Nothing stands out", lines: ["No PO looks likely to be late, no job is running over its hours, no customer is paying more slowly and nothing is about to run out."], href: "/" };
+    return { type: "answer", title: `${flags.length} thing${flags.length === 1 ? "" : "s"} worth a look`, rows: flags.map((f) => ({ label: f.title, detail: f.evidence, href: f.href })), href: "/" };
+  }
   if (/^(late orders?|what('s| is) late|overdue orders?)$/.test(lower)) {
     const s = await todaySummary(db, orgId);
     return { type: "answer", title: `${s.late.length} late order${s.late.length === 1 ? "" : "s"}`, rows: s.late.slice(0, 12).map((o) => ({ label: o.number, detail: `${o.customerName} · promised ${fmtDate(o.promisedDate)} · ${money(Number(o.subtotal))}`, href: `/orders/${o.id}` })), href: "/orders" };
@@ -624,6 +635,14 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     return { type: "answer", title: `${rows.length} clocked in`, rows: rows.map((r) => ({ label: r.emp, detail: `${r.wo} · ${r.op} · since ${new Date(r.since).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` })), href: "/shop-floor" };
   }
 
+  // --- A number question: "sales by customer this quarter", "hours by project in November".
+  const numbers = parseSummary(text, today());
+  if (numbers && "problem" in numbers) return help(numbers.problem, modes);
+  if (numbers) {
+    const summary = await summarize(db, orgId, numbers);
+    return { type: "figure", summary, name: summary.title.replace(/ \(.*\)$/, "") };
+  }
+
   // --- Find a customer / vendor / item by name.
   const find = lower.match(/^(?:find|search|lookup|look up|customer|vendor|supplier|item|part|sku)\s+(.+)$/);
   if (find) {
@@ -643,9 +662,9 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
   const bare = await findAny(db, orgId, lower);
   if (bare) return { type: "navigate", href: bare.href, label: bare.label };
 
-  // --- Language model fallback, when configured.
-  const llm = await llmInterpret(text, page, here);
-  if (llm) return interpret(db, ctx, llm, page);
+  // --- Language model fallback, when configured: it rephrases once, into words the lines above understand.
+  const llm = opts.model === false ? null : await llmInterpret(text, page, here);
+  if (llm) return interpret(db, ctx, llm, page, { model: false });
   return help(`I didn't understand "${text}".`, modes);
 }
 
@@ -695,7 +714,7 @@ async function findAny(db: DbOrTx, orgId: string, needle: string) {
 
 /** Suggestions that fit what the company does. */
 function suggestionsFor(m: Modes): { label: string; text: string }[] {
-  const out: { label: string; text: string }[] = [];
+  const out: { label: string; text: string }[] = [{ label: "Anything I should know", text: "anything I should know" }];
   if (m.serve) out.push({ label: "Unbilled work", text: "unbilled" }, { label: "Open projects", text: "open projects" }, { label: "Hours this week", text: "hours this week" }, { label: "Log time", text: "log 2 hours on PRJ-00001" });
   if (m.retail) out.push({ label: "How were sales", text: "sales" }, { label: "Best sellers", text: "best sellers" }, { label: "Enter a day", text: "enter a day" });
   if (m.make || m.stock || m.sellOnline) out.push({ label: "Late orders", text: "late orders" });
@@ -955,17 +974,25 @@ export async function execute(db: DbOrTx, ctx: Ctx, command: string, args: Recor
   }
 }
 
+/**
+ * A number question in any words: read by the rules first; failing that, and
+ * where the site has a model, rephrased by it into words the rules read. The
+ * model only picks the measure, the breakdown and the period; the sums are
+ * the same query either way.
+ */
+export async function askNumbers(text: string, asOf = today()) {
+  const direct = parseSummary(text, asOf);
+  if (direct) return direct;
+  const rephrased = await llmInterpret(text, { pathname: "/summary" }, null);
+  return rephrased ? parseSummary(rephrased, asOf) : null;
+}
+
 /** Optional: let a language model rephrase free text into one of the known commands. */
 async function llmInterpret(text: string, page: PageContext, here: { kind: string; label: string } | null): Promise<string | null> {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return null;
+  if (!aiConfigured()) return null;
   try {
-    const { default: Anthropic } = await import("@anthropic-ai/sdk");
-    const client = new Anthropic({ apiKey: key });
-    const model = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5";
-    const res = await client.messages.create({
-      model,
-      max_tokens: 120,
+    const res = await aiText({
+      maxTokens: 120,
       system: `You translate a user's request inside a small-factory ERP into ONE command line the app understands, or NONE.
 Known command shapes (examples):
 - go to <screen>  (screens: purchase orders, orders, quotes, customers, vendors, items, inventory, work orders, schedule, shop floor, shipments, invoices, bills, ledger, reports, bank, quality, ncrs, gauges, people, maintenance, settings)
@@ -973,15 +1000,17 @@ Known command shapes (examples):
 - receive PO-00012 | ship SO-00057 | invoice SH-00087 | confirm SO-00057 | release WO-00050 | close short PO-00012 reason | pay BILL-00012 | payment 500 on INV-00087 | mark Q-00003 sent | Q-00003 won | Q-00003 lost: reason | add 5 SKU to SO-00057
 - receive this | ship this | confirm this | release this | delete this (when the user is on that document's page); delete PO-00012 | delete Q-00003 | delete WO-00050 (drafts only)
 - clock in <employee> on WO-00050 op 20 | make 10 SKU due 2026-12-01 | create POs for shortages from <vendor>
+- anything I should know (what is likely to go wrong: a late PO, a job over its hours, a slow payer, a part running out)
+- <measure> by <breakdown> <period>, for any question about how much: measures sales, orders, purchases, payments, hours; breakdowns customer, product, vendor, rep, project, person, month, week; periods this week, last week, this month, last month, this quarter, last quarter, this year, last year, last 30 days, last 90 days, last 12 months, Q3 2026, November 2026 (e.g. "sales by customer this quarter", "purchases by vendor last year", "hours by person last month")
 - late orders | what to buy | stock SKU | open POs from <vendor> | late deliveries | who owes us | bills due | cash | summary | schedule for <work center> | gauges due | pm due | open ncrs | who is clocked in
 - note on <customer>: text | follow up with <customer> tomorrow: text | downtime on <machine>: reason | find <name>
 - log 2.5 hours on PRJ-00003 [for <employee>]: notes | start timer on PRJ-00003 | stop timer | invoice PRJ-00003 | unbilled | open projects | hours this week (service businesses)
 - sales | best sellers | enter a day (counter-sales businesses)
 - how do I <thing> (answers from help: receive a delivery, invoice a shipment, add a user, export everything)
 Reply with the command line only, or NONE.`,
-      messages: [{ role: "user", content: `Page: ${page.pathname}${here ? ` (${here.kind} ${here.label})` : ""}\nRequest: ${text}` }],
+      content: `Page: ${page.pathname}${here ? ` (${here.kind} ${here.label})` : ""}\nRequest: ${text}`,
     });
-    const out = res.content.find((c) => c.type === "text")?.text.trim() ?? "";
+    const out = res.text.trim();
     if (!out || out === "NONE" || out.length > 200) return null;
     return out;
   } catch {

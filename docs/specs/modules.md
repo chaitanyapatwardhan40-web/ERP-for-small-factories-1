@@ -193,6 +193,37 @@ stage, so its hours are cost only).
 ## Views (`src/modules/views`)
 `views` table: a list's export kind plus its filters as JSON, pinned, schedule, address. Rendered
 through `exportRows`, so Today, the digest and the emailed table show exactly what the list shows.
+Kind `summary` holds a number question (`measure`, `by`, `period`); `renderView` carries its
+`Summary` for the chart and its total.
+
+## Reading documents (`src/modules/reading`, `src/lib/ai.ts`)
+`readDocument` takes a PDF or photo for a `bill` or an `order`: size and type checks, a sha256
+(the same file for the same kind and draft returns the earlier reading), 200 a company a day,
+then `readWithModel` when `ANTHROPIC_API_KEY` is set (a document or image block, structured
+output against `READ_SCHEMA`, 50-second timeout; on a failure the text reader is used and the
+reading says so), else `readFromLines` over `pdfLines` (unpdf text positions grouped into lines
+and cells: a header row's columns, label/value pairs, totals read from the bottom). `matchBill` /
+`matchOrder` make the proposal; nothing is written but the `document_reads` row (extracted,
+proposal, file, reader, model) and the audit entry. `confirmBillRead` → `createBillFromPo` (lines
+and extras, a price variance to `purchase.price_variance`) or `createExpenseBill`;
+`confirmOrderRead` → `createOrder` (source `document`) or `updateDraftOrder` for the portal's
+draft; both attach the file and mark the reading confirmed. `readPortalPo` runs after the
+portal's answer (`later`), under the fence. `addPartyFromRead` adds the sender and matches again.
+`src/lib/ai.ts` is plain HTTP to the Messages API (`ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`,
+default claude-sonnet-5-5), with a fallback to JSON in words when structured output is refused.
+
+## Flags (`src/modules/flags`)
+`flagsFor(db, orgId, { asOf, all })`: four rules over what is recorded (`poLate`, `jobCost` with
+`projectBurn`, `slowPayers`, `goingShort`), each flag `{ key, kind, title, evidence, href, at }`,
+the biggest of each kind first. `dismissFlag` writes `flag_dismissals` (company, key, until).
+Read-only; used by Today, the digest and the assistant.
+
+## Number questions (`src/modules/reports/summary-spec.ts`, `summary.ts`)
+`parseSummary(text, asOf)`: measure, breakdown and period from words, or a reason the breakdown
+does not fit, or null. `summarize(db, orgId, spec)`: one grouped query per source (two for
+sales with counter sales and for hours), rows biggest first with the rest as one, or every
+month or week of the period, the total summed before rounding, `how` in words and `sql` as it
+ran. `askNumbers` tries the words first and, with a key, the model's rephrasing once.
 
 ## Messages (`src/modules/messages`), payments (`src/modules/payments`), digest (`src/modules/digest`)
 `documentSummary` → `composeDocumentEmail` → `sendMessage` (Resend over HTTP, `messages` row,

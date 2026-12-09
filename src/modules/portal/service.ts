@@ -206,7 +206,8 @@ export const PO_MAX_BYTES = 10 * 1024 * 1024;
 /**
  * A customer sends a purchase order through the portal: it arrives as a draft
  * order with their PO number, the file attached and a note saying who sent it.
- * The office types the lines from the file and confirms.
+ * A PDF (or a photo, with the AI reader) is then read for the draft; the
+ * office looks at the reading, or types the lines in, and confirms.
  */
 export async function submitPortalPo(db: DbOrTx, who: { orgId: string; customerId: string; email: string }, input: { poNumber: string; neededBy?: string | null; note?: string | null; file: { name: string; type: string; data: Buffer } }) {
   const po = input.poNumber.trim();
@@ -228,7 +229,7 @@ export async function submitPortalPo(db: DbOrTx, who: { orgId: string; customerI
     orderDate: today(),
     requestedDate: input.neededBy || null,
     notes: input.note?.trim() || null,
-    internalNotes: `Sent through the customer portal by ${who.email}. The PO is attached: type its lines in, then confirm.`,
+    internalNotes: `Sent through the customer portal by ${who.email}. The PO is attached.`,
     lines: [],
     allowEmpty: true,
     source: "portal",
@@ -246,7 +247,7 @@ export async function submitPortalPo(db: DbOrTx, who: { orgId: string; customerI
     note: `From ${who.email}`,
   });
   await audit(db, { ...actor, action: "portal.po", entityType: "order", entityId: order.id, data: { email: who.email, po } });
-  return order;
+  return { ...order, stored };
 }
 
 /** For the office: a sign-in link to copy or send, valid a week, for one address at the customer. */

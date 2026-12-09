@@ -4,6 +4,10 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "@/components/ui/link";
 import { askAssistantAction, confirmAssistantAction, type AssistantState } from "@/modules/assistant/actions";
+import { saveViewAction } from "@/modules/views/actions";
+import { ActionForm, SubmitButton } from "@/components/ui/form";
+import { SummaryChart, SummaryTable, SummaryWorking } from "@/components/charts/summary-chart";
+import { figure } from "@/lib/figures";
 
 /**
  * The assistant panel: Ctrl/Cmd+K or the button opens a box on every screen.
@@ -127,6 +131,38 @@ export function AssistantPanel({ placeholder }: { placeholder: string }) {
                       Open the full screen
                     </Link>
                   ) : null}
+                </div>
+              ) : null}
+              {result?.type === "figure" ? (
+                <div className="space-y-3">
+                  <div>
+                    <div className="font-medium">{result.summary.title}</div>
+                    <div className="text-xs text-ink-3">
+                      {figure(result.summary.total, result.summary.unit)} in all
+                    </div>
+                  </div>
+                  <SummaryChart summary={result.summary} />
+                  {result.summary.spec.by === "month" || result.summary.spec.by === "week" ? (
+                    <details>
+                      <summary className="cursor-pointer text-xs text-ink-2">The numbers</summary>
+                      <div className="mt-1 max-h-60 overflow-y-auto">
+                        <SummaryTable summary={result.summary} />
+                      </div>
+                    </details>
+                  ) : null}
+                  <SummaryWorking summary={result.summary} onNavigate={() => setOpen(false)} />
+                  <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+                    <Link href={result.summary.href} onClick={() => setOpen(false)} className="inline-flex h-8 items-center rounded border border-line px-3 text-sm hover:bg-paper">
+                      Open as a page
+                    </Link>
+                    <ActionForm action={saveViewAction} className="contents" keep="accountant">
+                      <input type="hidden" name="kind" value="summary" />
+                      <input type="hidden" name="params" value={JSON.stringify(result.summary.spec)} />
+                      <input type="hidden" name="name" value={result.name} />
+                      <input type="hidden" name="pin" value="on" />
+                      <SubmitButton size="sm">Pin to Today</SubmitButton>
+                    </ActionForm>
+                  </div>
                 </div>
               ) : null}
               {result?.type === "confirm" ? (

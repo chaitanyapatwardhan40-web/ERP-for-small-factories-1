@@ -22,6 +22,8 @@ const CAPS: Record<string, Role[]> = {
   "documents.edit": ["owner", "office", "shop"],
   "notes.add": ["owner", "office", "shop", "accountant"],
   "views.edit": ["owner", "office", "shop", "accountant"],
+  /** Putting a flag on Today aside for a while. */
+  "flags.dismiss": ["owner", "office", "accountant"],
 };
 
 /**

@@ -46,6 +46,8 @@ import { addDays, today } from "@/lib/money";
 import { seedCafe, seedServices, seedWholesaler } from "./seed-more";
 import { seedFrontLine } from "./seed-frontline";
 import { seedSeams } from "./seed-seams";
+import { seedReading } from "./seed-reading";
+import { seedFlags } from "./seed-flags";
 
 // Deterministic pseudo-random so the demo looks the same every time.
 let seed = 42;
@@ -453,6 +455,10 @@ export async function seedDemo(target?: DbOrTx) {
   await seedFrontLine(db, people);
   // Labels, the portal, the order page and the accountant's login.
   await seedSeams(db, people);
+  // A delivery waiting for its bill, to try reading a vendor's bill on.
+  await seedReading(db);
+  // One of each thing the flags on Today look for.
+  await seedFlags(db);
   // The day this data was generated, so demo mode can roll it forward when it loads (demo-clock.ts).
   await db.execute(sql`update orgs set settings = jsonb_set(settings, '{demoBuiltOn}', to_jsonb(${today()}::text))`);
   // Sample companies are open to everyone trying the demo: no version, no trial.

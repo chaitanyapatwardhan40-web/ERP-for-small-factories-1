@@ -15,7 +15,7 @@ import { items } from "./items";
 import { leads } from "./crm";
 
 export const QUOTE_STATUSES = ["draft", "sent", "accepted", "lost", "expired"] as const;
-export const ORDER_SOURCES = ["office", "web", "shopify", "portal", "api"] as const;
+export const ORDER_SOURCES = ["office", "web", "shopify", "portal", "api", "document"] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 export const ORDER_STATUSES = [
   "draft",

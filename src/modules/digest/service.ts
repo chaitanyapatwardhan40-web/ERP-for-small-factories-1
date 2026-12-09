@@ -11,10 +11,11 @@ import { renderView, viewHref } from "@/modules/views/service";
 import type { Sender } from "@/modules/messages/provider";
 import { resendSender } from "@/modules/messages/provider";
 import { accessFor } from "@/modules/billing/access";
+import { flagsFor } from "@/modules/flags/service";
 
 /**
- * The Monday digest: what is late, the cash, what went out last week and what
- * was quoted, plus the views pinned to Today. Built from the same queries as
+ * The Monday digest: what is late, what is worth a look, the cash, what went
+ * out last week and what was quoted, plus the views pinned to Today. Built from the same queries as
  * Today, so it never says something the screen would not.
  */
 export type Digest = {
@@ -54,6 +55,14 @@ export async function buildDigest(db: DbOrTx, orgId: string, asOf = today()): Pr
       ),
     });
   }
+
+  // Worth a look: the same flags as Today, put-aside ones left out.
+  const flags = await flagsFor(db, orgId, { asOf });
+  if (flags.length)
+    sections.push({
+      title: `Worth a look: ${flags.length} thing${flags.length === 1 ? "" : "s"}`,
+      lines: flags.slice(0, 6).map((f) => `${f.title}. ${f.evidence}`),
+    });
 
   // Cash
   sections.push({

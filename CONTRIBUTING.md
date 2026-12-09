@@ -34,6 +34,8 @@ src/lib/nav.ts        the menu, filtered by those parts
 src/content           text as data: help entries, one walkthrough per kind of business, the business guides
 src/modules/<m>       service.ts (domain logic, takes db/tx + actor), actions.ts ("use server"), tests
 src/modules/assistant command parser (service.ts) and the confirm-then-execute actions behind Ctrl/Cmd+K
+src/modules/reading   vendors' bills and customers' POs read into proposals (PDF text, or the model)
+src/modules/flags     the rules behind Worth a look on Today
 docs/                 glossary, module specs, posting rules, the screen-by-screen audit
 drizzle/              SQL migrations
 scripts/              demo snapshot builder
@@ -115,6 +117,14 @@ scripts/              demo snapshot builder
 20. **Kitwise's money and a company's money never share a key.** The site's `STRIPE_SECRET_KEY`
     bills companies for Kitwise; a company's invoices are paid into its own Stripe account,
     through its sealed connection and its own webhook (`/api/webhooks/stripe/<key>`).
+21. **The model reads; rules and people decide.** The language model (`src/lib/ai.ts`) only
+    reads a document into `READ_SCHEMA` or rephrases a request into words the rules already
+    understand. Matching, sums and every write are code, and a reading becomes a bill or an order
+    only through its confirm step, logged with its source document. Everything works without
+    `ANTHROPIC_API_KEY`; a model call that fails falls back to the same path, and none runs past
+    50 seconds (pages that read set `maxDuration = 60`).
+22. **A flag says what it rests on.** A rule in `src/modules/flags` returns its evidence in
+    numbers and a link to the record, and changes nothing.
 
 ## Conventions
 
@@ -161,11 +171,13 @@ regular expressions, answers lookups from the same services the screens use, and
 `confirm` result for anything that writes; `execute` runs the confirmed command inside one
 transaction and checks the role with `can`. Add a command in three places: a pattern in
 `interpret`, a case in `execute`, and a line in the language-model system prompt so the optional
-free-text fallback knows it exists.
+free-text fallback knows it exists. The fallback is asked once per request; what it returns goes
+through `interpret` again. Number questions go through `parseSummary` and come back as a
+`figure` result (`src/modules/reports/summary.ts`).
 
 ## Not in scope yet
 
 Row-level security on the screens people use (the fence covers what outsiders reach), email
-in, bank feeds, a live accounting sync (the export covers the month), EDI, a vendor portal,
+in (reading is built; the inbox is not), bank feeds, a live accounting sync (the export covers the month), EDI, a vendor portal,
 finite scheduling, multi-currency, sales-tax services, payroll, unit conversions, a till. See
 `docs/specs/roadmap.md`.

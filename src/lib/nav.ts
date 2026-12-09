@@ -69,6 +69,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/books", label: "Ledger" },
       { href: "/books/reports", label: "Reports" },
+      { href: "/summary", label: "Number questions" },
       { href: "/books/wip", label: "WIP & unbilled", modes: ["make", "serve"] },
       { href: "/books/accounts", label: "Chart & rules" },
     ],

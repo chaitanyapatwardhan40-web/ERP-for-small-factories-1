@@ -1,21 +1,31 @@
 import Link from "@/components/ui/link";
 import { desc, eq } from "drizzle-orm";
-import { requireOrg } from "@/lib/tenancy";
+import { can, requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { vendorBills, vendors } from "@/lib/db/schema";
 import { apAging } from "@/modules/shipping/service";
 import { Card, EmptyState, PageHeader, Stat, StatusBadge } from "@/components/ui/page";
 import { LinkButton } from "@/components/ui/button";
 import { fmtDate, fmtMoney, today } from "@/lib/money";
+import { aiConfigured } from "@/lib/ai";
+import { orgProfile } from "@/modules/platform/service";
+import { waitingList } from "@/modules/reading/service";
+import { ReadUpload } from "@/components/reading/read-upload";
+import { WaitingReads } from "@/components/reading/read-parts";
 
 export const metadata = { title: "Vendor bills" };
+/** Reading a bill with the AI reader can take most of a minute. */
+export const maxDuration = 60;
 
 export default async function BillsPage() {
   const ctx = await requireOrg();
   const db = await getDb();
-  const [rows, aging] = await Promise.all([
+  const reads = can(ctx.role, "purchasing.edit") || can(ctx.role, "books.edit");
+  const [rows, aging, waiting, profile] = await Promise.all([
     db.select({ b: vendorBills, vendorName: vendors.name }).from(vendorBills).innerJoin(vendors, eq(vendors.id, vendorBills.vendorId)).where(eq(vendorBills.orgId, ctx.orgId)).orderBy(desc(vendorBills.billDate), desc(vendorBills.number)),
     apAging(db, ctx.orgId),
+    reads ? waitingList(db, ctx.orgId, "bill") : Promise.resolve([]),
+    orgProfile(db, ctx.orgId),
   ]);
   const t = today();
   return (
@@ -29,6 +39,12 @@ export default async function BillsPage() {
         <Stat label="61–90" value={fmtMoney(aging.buckets.d61_90)} tone={aging.buckets.d61_90 ? "warn" : undefined} />
         <Stat label="Over 90" value={fmtMoney(aging.buckets.over90)} tone={aging.buckets.over90 ? "bad" : undefined} />
       </div>
+      {reads && (!ctx.locked || waiting.length) ? (
+        <Card title="Read a vendor's bill" className="mb-4">
+          {!ctx.locked ? <ReadUpload kind="bill" sample={profile.sample} ai={aiConfigured()} /> : null}
+          <WaitingReads kind="bill" rows={waiting} />
+        </Card>
+      ) : null}
       {rows.length ? (
         <Card padded={false}>
           <table className="data">

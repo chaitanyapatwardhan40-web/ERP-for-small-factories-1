@@ -9,9 +9,11 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
    rely on the application's `orgId` checks; running each request under `fenced()` needs the
    request's work in one transaction or a role per connection.
 2. **Email in (Resend).** An inbox address that turns forwarded RFQs, customer POs, vendor
-   confirmations and invoices into draft records (the inbox agent). Drafts land in a "proposed
-   changes" list, never straight into the books. Sending (quotes, acknowledgements, POs, invoices,
-   statements, views, the digest) is built; campaigns still copy a draft.
+   confirmations and invoices into draft records (the inbox agent). Reading a vendor's bill or a
+   customer's PO into a proposal a person confirms is built (`src/modules/reading`); the inbox
+   would hand each attachment to it, so drafts land under Read and waiting, never straight into
+   the books. Sending (quotes, acknowledgements, POs, invoices, statements, views, the digest) is
+   built; campaigns still copy a draft.
 3. **Implementer v2.** Drawings → items (part number read from the title block), old quotes →
    price history, the inventory valuation report as opening stock with lots. The QuickBooks, Xero
    and Sage 100 exports (customers, vendors, items, open AR/AP, trial balance) load today.
@@ -71,6 +73,17 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
    sign-in are built.
 4. **An outside penetration test and SOC 2.** The trust page says neither has been done.
 5. **Incidents by email** to the owners of the companies affected; the status page shows them.
+
+## Found while reading documents and flagging (smaller)
+
+1. **Line by line on a long document.** Readings over 30 pages are refused; a stock list of
+   hundreds of lines is better imported.
+2. **The PO's ship-to into the order's address.** It goes into the internal notes today.
+3. **Freight and tax on a customer's PO** onto the draft (they are shown, not carried).
+4. **Flags people can tune**: the days late, the share of deliveries, the slower-payer margin.
+   The rules are fixed today and say what they rest on.
+5. **More number questions**: margin and units, by location or class, and a year against the
+   one before.
 
 ## Deferred on purpose
 

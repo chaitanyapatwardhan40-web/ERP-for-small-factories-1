@@ -22,7 +22,7 @@ function providers() {
       neon ? ["Neon", "The database"] : null,
       process.env.STRIPE_SECRET_KEY ? ["Stripe", "Your subscription to Kitwise. Pay links on your invoices use your own Stripe account, if you connect one."] : null,
       process.env.RESEND_API_KEY ? ["Resend", "Email the app sends for you"] : null,
-      process.env.ANTHROPIC_API_KEY ? ["Anthropic", "The import assistant and free-form questions to the assistant, when used"] : null,
+      process.env.ANTHROPIC_API_KEY ? ["Anthropic", "Reading the bills and purchase orders you drop in, the import assistant, and free-form questions to the assistant, when used"] : null,
       ["EasyPost, Shopify and a company's own Stripe account", "Only for a company that connects them itself"],
     ].filter(Boolean) as [string, string][],
   };
@@ -36,6 +36,10 @@ const qa = (fence: string): [string, string][] => [
       : "Yes. Every query the application makes is limited to your company. (PostgreSQL row-level security, a second check under that one, is not available on this site's database user.)",
   ],
   ["Is data encrypted in transit and at rest?", "In transit, always: HTTPS for every page and TLS to the database. At rest, by the database and storage providers, and backups are encrypted again by us (AES-256-GCM) with a key only the server holds."],
+  [
+    "Does the AI change our records on its own?",
+    "No. It reads documents (a vendor's bill, a customer's PO) and rephrases questions. What it reads is shown beside the document as a proposal, and nothing is recorded until a person confirms it; each reading is kept with its document and who confirmed it. Without an AI key, PDFs are read from their own text, on the server.",
+  ],
   ["Do you support multi-factor sign-in?", "Yes: codes from an authenticator app, with recovery codes. An owner can require it for everyone in the company. Single sign-on (SSO) is not offered yet."],
   ["How are passwords kept?", "Hashed with scrypt and a salt per person; never stored or shown. New passwords must be at least 10 characters and not a common one; wrong tries are limited."],
   ["Who at Kitwise can see our records?", "No one by default. The people who run the service see each company's name, version and billing and who its people are, not its records. To look at your records, for support, someone at your company adds them as a person, and the audit log shows it."],

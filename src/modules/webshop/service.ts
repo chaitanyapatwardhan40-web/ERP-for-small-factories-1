@@ -179,4 +179,4 @@ export async function ordersFromOutside(db: DbOrTx, orgId: string) {
     .orderBy(asc(salesOrders.createdAt));
 }
 
-export const SOURCE_WORDS: Record<string, string> = { web: "order page", shopify: "Shopify", portal: "portal", api: "API", office: "office" };
+export const SOURCE_WORDS: Record<string, string> = { web: "order page", shopify: "Shopify", portal: "portal", api: "API", office: "office", document: "customer's PO" };

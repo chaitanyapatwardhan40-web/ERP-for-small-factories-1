@@ -1,5 +1,6 @@
 import "server-only";
 import { ENTITIES, type EntityKind, type Mapping } from "./mapping";
+import { aiConfigured, aiText, jsonIn } from "@/lib/ai";
 
 export type AiAdvice = { kind: EntityKind; mapping: Mapping; notes: string[]; model: string };
 
@@ -9,12 +10,8 @@ export type AiAdvice = { kind: EntityKind; mapping: Mapping; notes: string[]; mo
  * any failure falls back to the heuristics silently.
  */
 export async function adviseMapping(headers: string[], sample: Record<string, string>[], guess: EntityKind): Promise<AiAdvice | null> {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return null;
+  if (!aiConfigured()) return null;
   try {
-    const { default: Anthropic } = await import("@anthropic-ai/sdk");
-    const client = new Anthropic({ apiKey: key });
-    const model = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-5";
     const catalog = Object.entries(ENTITIES)
       .map(([k, e]) => `${k}: ${e.fields.map((f) => `${f.key}${f.required ? "*" : ""}`).join(", ")}`)
       .join("\n");
@@ -28,10 +25,8 @@ Entity kinds and their fields (* = required):
 ${catalog}
 
 Reply with JSON only: {"kind": <entity kind>, "mapping": {<field key>: <header or null>}, "notes": [<short notes about data quality, duplicates, units, anything the shop should check>]}`;
-    const msg = await client.messages.create({ model, max_tokens: 1200, messages: [{ role: "user", content: prompt }] });
-    const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-    const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-    const parsed = JSON.parse(json) as { kind?: string; mapping?: Record<string, string | null>; notes?: string[] };
+    const { text, model } = await aiText({ system: "You map spreadsheet columns for an ERP import and reply with JSON only.", content: prompt, maxTokens: 1200 });
+    const parsed = jsonIn(text) as { kind?: string; mapping?: Record<string, string | null>; notes?: string[] };
     const kind = (parsed.kind && parsed.kind in ENTITIES ? parsed.kind : guess) as EntityKind;
     const mapping: Mapping = {};
     for (const f of ENTITIES[kind].fields) {

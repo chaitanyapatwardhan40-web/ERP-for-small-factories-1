@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { requireOrg } from "@/lib/tenancy";
+import { can, requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { todaySummary } from "@/modules/reports/service";
 import { latePoLines } from "@/modules/purchasing/service";
@@ -18,6 +18,10 @@ import { setupChecklist } from "@/modules/platform/setup";
 import { trends } from "@/modules/reports/trends";
 import { pinnedViews, renderView, viewHref } from "@/modules/views/service";
 import { TrendsCard } from "@/components/trends";
+import { FlagsCard } from "@/components/flags-card";
+import { SummaryChart } from "@/components/charts/summary-chart";
+import { figure } from "@/lib/figures";
+import { flagsFor } from "@/modules/flags/service";
 import { Card, PageHeader, Stat, StatusBadge, EmptyState } from "@/components/ui/page";
 import { addDays, fmtDate, fmtDateTime, fmtMoney, fmtQty } from "@/lib/money";
 
@@ -82,7 +86,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
           .where(and(eq(invoices.orgId, ctx.orgId), ne(invoices.status, "void"), gte(invoices.issueDate, addDays(s.date, -30))))
       : Promise.resolve([]),
   ]);
-  const [trendRows, pins] = await Promise.all([trends(db, ctx.orgId, modes, s.date), pinnedViews(db, ctx.orgId)]);
+  const [trendRows, pins, flags] = await Promise.all([trends(db, ctx.orgId, modes, s.date), pinnedViews(db, ctx.orgId), flagsFor(db, ctx.orgId, { asOf: s.date })]);
   const pinned = (await Promise.all(pins.map(async (v) => ({ v, r: await renderView(db, ctx.orgId, v, 8) })))).filter((x) => x.r);
   const outside = await ordersFromOutside(db, ctx.orgId);
   const [latePos, followUps] = await Promise.all([
@@ -194,6 +198,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         <Stat label="Payables" value={fmtMoney(s.apOpen)} hint={`${fmtMoney(s.apDueWeek)} due within 7 days`} />
         {goods || modes.retail ? <Stat label={modes.make ? "Inventory + WIP" : "Inventory"} value={fmtMoney(s.inventoryValue + s.wip)} hint={modes.make ? `${fmtMoney(s.wip)} in WIP` : "at average cost"} /> : null}
       </div>
+      <FlagsCard flags={flags} canDismiss={can(ctx.role, "flags.dismiss")} />
       <div className="grid gap-4 lg:grid-cols-2">
         <TrendsCard trends={trendRows} />
         {pinned.map(({ v, r }) => (
@@ -201,17 +206,21 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             key={v.id}
             title={
               <span>
-                {v.name} <span className="font-normal text-ink-3">· {r!.count}</span>
+                {v.name} <span className="font-normal text-ink-3">· {r!.summary ? figure(r!.summary.total, r!.summary.unit) : r!.count}</span>
               </span>
             }
             actions={
               <Link href={`${viewHref(v)}${viewHref(v).includes("?") ? "&" : "?"}view=${v.id}`} className="text-xs text-brand hover:underline">
-                Open the list
+                {r!.summary ? "Open" : "Open the list"}
               </Link>
             }
             padded={false}
           >
-            {r!.rows.length ? (
+            {r!.summary ? (
+              <div className="p-4">
+                <SummaryChart summary={r!.summary} />
+              </div>
+            ) : r!.rows.length ? (
               <div className="overflow-x-auto">
                 <table className="data">
                   <thead>

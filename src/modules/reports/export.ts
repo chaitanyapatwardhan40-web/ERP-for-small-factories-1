@@ -63,6 +63,13 @@ export async function exportRows(db: DbOrTx, orgId: string, kind: string, p: Rec
       const rows = await journalExport(db, orgId, p.from ?? `${t.slice(0, 4)}-01-01`, p.to ?? t);
       return { filename: "journal", columns: ["Date", "Entry", "Memo", "Event", "Account code", "Account", "Debit", "Credit", "Line memo", "Status"], rows: rows.map((r) => [r.date, r.number, r.memo, r.event, r.code, r.account, Number(r.debit), Number(r.credit), r.lineMemo, r.status]) };
     }
+    case "summary": {
+      // A number question saved as a view: the same rows as the summary page.
+      const { specOf } = await import("./summary-spec");
+      const { summaryExport } = await import("./summary");
+      const spec = specOf(p);
+      return spec ? summaryExport(db, orgId, spec) : null;
+    }
     default:
       return null;
   }

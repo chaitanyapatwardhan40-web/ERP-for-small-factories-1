@@ -1,5 +1,19 @@
 # What changed
 
+## 2026-12-09 · Bills and POs read for you, flags on Today, number questions
+
+- Vendor bills: drop the vendor's bill (a PDF, or a photo where the AI reader is set up) on Vendor bills. It is read and shown beside the document: the vendor, their invoice number and dates, and each line matched to the PO and to what was received, by their part number, our SKU or the words, with the reason shown. What differs is pointed out: a price above the PO, more billed than received, a line not on the PO, a total that does not add up, an invoice already recorded. Change anything, then Record the bill: it is recorded as left, with the document attached. A price above the PO posts the difference to cost of goods sold.
+- The owner and the accountant record bills. The office can read them; they wait under Vendor bills for the books. Set aside a reading that is not wanted.
+- Customer POs: drop the customer's PO on Sales orders. The customer, the products (by their part number, our SKU, the barcode, what they ordered before under that name, or the words), quantities, prices and dates are read into a proposal, with their price beside ours and Use ours. Make the draft order, then confirm it as usual.
+- A PO sent through the customer portal is read as soon as it arrives. The draft order says so; Look at the reading, then Fill in the order. A PO already on the order page can be read with Read the PO.
+- Without an AI key, PDFs are read from their own text on the server; photos and scans are typed in beside the document. With `ANTHROPIC_API_KEY` set, PDFs and photos are read by the model (`ANTHROPIC_MODEL` picks one; the default is claude-sonnet-5-5). The model only reads the page: matching is done by rules, and nothing is recorded until a person confirms. If it does not answer, the PDF's own text is used. Up to 200 documents a day per company; files up to 4 MB from the page.
+- A sender who is not on file can be added from the document as a vendor or customer, with the name, email and address it gives.
+- The sample companies have a delivery waiting for its bill, and Try a sample bill and Try a sample PO make one from their own records.
+- Worth a look, on Today: what is likely to go wrong, each with the numbers it rests on. A PO likely to be late from the vendor's last deliveries; a work order or project running over its hours, with what it costs; a customer paying more slowly than they used to; a part used faster than its reorder point allows for. Not now puts one aside for two weeks. The same list is in the Monday digest and in the assistant ("anything I should know").
+- Number questions: ask the assistant "sales by customer this quarter", "purchases by vendor last year" or "hours by project in November", or open Number questions under Books. Sales (invoices and counter sales), orders taken, purchases, payments received and hours, by customer, product, vendor, rep, project, person, month or week. The answer is a chart and the numbers, with how it was worked out and the query that ran. Pin it to Today or have it emailed like any saved view. With an AI key, other wordings are mapped to the same question; the sums are the same query either way.
+- The bill page shows the vendor's document, and the accountant can pay and void bills there.
+- The trust page says what goes to Anthropic when the AI key is set, and that the AI changes nothing on its own.
+
 ## 2026-12-08 · Ready to sell: versions and billing, safer sign-in, backups, status and trust
 
 - Versions: Trade (buy and resell), Make (Trade plus making things), Services, Counter and Everything. Each is one price a month for the whole company, never per person. A new company starts a 30-day trial on the version that fits what it does and can switch freely during it. Parts outside the version stay off in Settings, What you use; their records are kept.

@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { requireOrg } from "@/lib/tenancy";
+import { can, requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { listOrders } from "@/modules/sales/service";
 import { orgModes } from "@/modules/platform/service";
@@ -7,8 +7,15 @@ import { Card, EmptyState, PageHeader, StatusBadge } from "@/components/ui/page"
 import { LinkButton } from "@/components/ui/button";
 import { ListToolbar } from "@/components/ui/list-toolbar";
 import { fmtDate, fmtMoney, today } from "@/lib/money";
+import { aiConfigured } from "@/lib/ai";
+import { orgProfile } from "@/modules/platform/service";
+import { waitingList } from "@/modules/reading/service";
+import { ReadUpload } from "@/components/reading/read-upload";
+import { WaitingReads } from "@/components/reading/read-parts";
 
 export const metadata = { title: "Sales orders" };
+/** Reading a customer's PO with the AI reader can take most of a minute. */
+export const maxDuration = 60;
 
 const FILTERS = [
   ["", "All"],
@@ -27,11 +34,19 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const db = await getDb();
   const rows = await listOrders(db, ctx.orgId, { status: status || undefined, q: sp.q, program: sp.program, customerId: sp.customerId });
   const modes = await orgModes(db, ctx.orgId);
+  const reads = can(ctx.role, "sales.edit");
+  const [waiting, profile] = await Promise.all([reads ? waitingList(db, ctx.orgId, "order") : Promise.resolve([]), orgProfile(db, ctx.orgId)]);
   const filters = FILTERS.filter(([v]) => modes.make || v !== "in_production");
   const t = today();
   return (
     <>
       <PageHeader title="Sales orders" description={`${rows.length} orders`} actions={<LinkButton href="/orders/new">New order</LinkButton>} />
+      {reads && (!ctx.locked || waiting.length) ? (
+        <Card title="Read a customer's PO" className="mb-4">
+          {!ctx.locked ? <ReadUpload kind="order" sample={profile.sample} ai={aiConfigured()} /> : null}
+          <WaitingReads kind="order" rows={waiting} />
+        </Card>
+      ) : null}
       <div className="mb-3 flex flex-wrap gap-1">
         {filters.map(([v, label]) => (
           <Link key={v} href={v ? `/orders?status=${v}` : "/orders"} className={`rounded-full border px-3 py-1 text-xs ${(status ?? "") === v ? "border-brand bg-brand-soft text-brand-dark" : "border-line bg-white text-ink-2"}`}>

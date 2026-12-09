@@ -11,12 +11,12 @@ export const PRICING = {
   includes: [
     "Unlimited users; people on the floor, in the warehouse or in the field cost nothing",
     "Everything in your version: the screens for what you do, plus customers, quotes, invoices, payments, vendors, the books, CRM, people and documents",
-    "The assistant, with no outside service and no add-on fee",
+    "The assistant, and vendors' bills and customers' POs read for you to check, with no add-on fee",
     "Migration help: we load your QuickBooks, Sage or spreadsheet exports with you",
     "Updates, applied for you; you never run an upgrade",
     "Support from a person who has run a business like yours, within one business day",
   ],
-  neverExtra: ["Users or seats", "Features inside your version", "Support", "The assistant", "Data export", "Upgrades", "Setup or implementation"],
+  neverExtra: ["Users or seats", "Features inside your version", "Support", "The assistant and document reading", "Data export", "Upgrades", "Setup or implementation"],
   dataPromise: [
     "Your data is yours. Export everything your company holds, every table as CSV and JSON, in one click, any time, even after a trial ends.",
     "Cancel any month. On cancellation you get a final export and a copy of your database on request.",
