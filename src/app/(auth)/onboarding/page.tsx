@@ -3,7 +3,7 @@ import { getSession } from "@/lib/auth/session";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input } from "@/components/ui/fields";
 import { createOrgAction } from "@/modules/platform/actions";
-import { BusinessTypePicker } from "@/components/forms/business-type";
+import { ShopTypePicker } from "@/components/forms/shop-type";
 
 export const metadata = { title: "Set up your company" };
 
@@ -12,12 +12,12 @@ export default async function OnboardingPage() {
   if (!session) redirect("/login");
   return (
     <ActionForm action={createOrgAction} className="space-y-4">
-      <p className="text-sm text-ink-2">Name your company. Locations, a chart of accounts and posting rules are created for you.</p>
+      <p className="text-sm text-ink-2">Name your shop. Locations, work centers, a chart of accounts and posting rules are created for you.</p>
       <Field label="Company name">
-        <Input name="shopName" required placeholder="Northline Kitting & Assembly" />
+        <Input name="shopName" required placeholder="Your shop" />
       </Field>
-      <Field label="What do you do?">
-        <BusinessTypePicker />
+      <Field label="What does your shop do?" hint="Sets up work centers with starting rates and your first inspection plans">
+        <ShopTypePicker />
       </Field>
       <FormGrid>
         <Field label="Overhead % of labour" hint="Applied to work orders at completion">

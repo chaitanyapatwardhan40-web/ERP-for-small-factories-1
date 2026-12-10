@@ -1,5 +1,19 @@
 # What changed
 
+## 2026-12-10 · Made for job shops, and job costs that add up
+
+- Kitwise is now for shops of 5 to 50 people that make to order: job shops first (machining, fabrication, molding) and contract manufacturers. Sign-up asks what the shop does and sets it up to match: work centers with starting rates (saw, mills, lathes, deburr and inspection for a machine shop; laser, shear, brake and welding for a fabricator; presses and trim for a molder; kitting, assembly, wire, test and pack for an assembler), an OUT work center for steps a vendor does, and first-article and final inspection plans. Today asks the new shop to check the rates.
+- One plan, at one price a month for the whole shop, everyone in it included (`NEXT_PUBLIC_PRICE_MONTHLY`, $349 until it is set). Pricing, sign-up, Help and Billing show the one plan. A company on an older version keeps it, at the same price.
+- Batch size on a made part: how many are usually run at once. The standard cost spreads the setup over it; a quote or a job spreads it over its own quantity, and a sub-assembly is costed at its own batch size.
+- A quote line for a made part is costed at the line's quantity, with material, labour, outside work and overhead kept apart. Change the quantity and the cost follows; type over a cost to keep your own. A line saved without costs (an import, the assistant, the API) is costed the same way.
+- Labour on a job is costed at the work center's rate, the rate the estimate used, so a job differs from its estimate only by its hours and its material. A step with no work center, or a work center with no rate, uses the person's rate.
+- Costs are rounded once, at the end: an order's estimate, its job's estimate and the quote agree to the cent.
+- What to buy shows each part's lead time: the item's own, else the vendor's for that part, else the vendor's.
+- Guides for job shops and for contract manufacturers replace the trading, services and café guides on /for; the old addresses go to the new pages. The walkthrough, Help, Today and the sign-in page talk about shops.
+- Counter sales are removed: Daily sales and their records, the café sample (Second Street Coffee), the Counter version and its posting rules. A company that was on Counter moves to Trade, which keeps its products and stock.
+- Sign-up no longer offers trading or services. Companies already set up that way keep working as they were, and the sample wholesaler and service firm stay until a job-shop sample replaces them.
+- The sample shop's made parts have batch sizes (brackets, shafts and panels 20 to 25 at a time, frames and housings 10, kits 5), and its list prices sit about 30% over the new standard costs. Its figures differ from the demo film.
+
 ## 2026-12-10 · Sample companies on a database that already has a company
 
 - With `KITWISE_SEED=demo`, the four sample companies and their logins now load into a database that already holds a company someone signed up. Before, they loaded only into an empty one, so switching them on after the first sign-up left owner@kitwise.demo refused. Companies already there are left as they are.

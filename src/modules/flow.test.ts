@@ -131,13 +131,13 @@ describe("quote to cash, with the books posting from every event", () => {
 
     const [op] = await db.select().from(workOrderOperations).where(eq(workOrderOperations.workOrderId, wo.id));
     await recordLabor(db, actor, { operationId: op.id, employeeId: id.emp, hours: 2, qtyGood: 10, operationComplete: true });
-    // labour 2h * $25 = 50 -> WIP 154
-    expect(await balanceOfSubtype(db, actor.orgId, "wip")).toBeCloseTo(154, 4);
+    // labour at the work center's rate, the one the estimate used (not Pat's $25): 2h * $50 = 100 -> WIP 204
+    expect(await balanceOfSubtype(db, actor.orgId, "wip")).toBeCloseTo(204, 4);
 
     const done = await completeWorkOrder(db, actor, { workOrderId: wo.id, qtyGood: 10, qtyScrap: 0, locationId: main, overheadPct: 10 });
-    // overhead 10% of labour = 5 -> total 159, unit cost 15.9
-    expect(done.totalCost).toBeCloseTo(159, 4);
-    expect(done.unitCost).toBeCloseTo(15.9, 4);
+    // overhead 10% of labour = 10 -> total 214, unit cost 21.4
+    expect(done.totalCost).toBeCloseTo(214, 4);
+    expect(done.unitCost).toBeCloseTo(21.4, 4);
     expect(await balanceOfSubtype(db, actor.orgId, "wip")).toBeCloseTo(0, 4);
     expect(await onHand(db, actor.orgId, id.kit)).toBe(10);
     const [woRow] = await db.select().from(workOrders).where(eq(workOrders.id, wo.id));
@@ -145,7 +145,7 @@ describe("quote to cash, with the books posting from every event", () => {
 
     const sh = await shipOrderInFull(db, actor, order.id, main, { carrier: "UPS", tracking: "1Z" });
     expect(await onHand(db, actor.orgId, id.kit)).toBe(0);
-    expect(await balanceOfSubtype(db, actor.orgId, "cogs")).toBeCloseTo(159, 4);
+    expect(await balanceOfSubtype(db, actor.orgId, "cogs")).toBeCloseTo(214, 4);
     const orderAfterShip = await db.query.salesOrders.findFirst({ where: (t, { eq }) => eq(t.id, order.id) });
     expect(orderAfterShip?.status).toBe("shipped");
 
@@ -179,9 +179,9 @@ describe("quote to cash, with the books posting from every event", () => {
     expect(bs.totalAssets).toBeCloseTo(bs.totalLiabilities + bs.totalEquity, 4);
 
     const pnl = await profitAndLoss(db, actor.orgId, "2026-01-01", "2026-12-31");
-    // revenue 255 - cogs 159 - (labour absorbed -50, overhead absorbed -5 are credits, i.e. negative expense)
+    // revenue 255 - cogs 214 - (labour absorbed -100, overhead absorbed -10 are credits, i.e. negative expense)
     expect(pnl.totalRevenue).toBeCloseTo(255, 4);
-    expect(pnl.netIncome).toBeCloseTo(255 - 159 + 50 + 5, 4);
+    expect(pnl.netIncome).toBeCloseTo(255 - 214 + 100 + 10, 4);
 
     const balances = await accountBalances(db, actor.orgId);
     const tax = balances.find((b) => b.subtype === "sales_tax_payable");
@@ -205,5 +205,12 @@ describe("quote to cash, with the books posting from every event", () => {
     expect(plate!.onHand).toBe(10);
     // need: point 5 - (10 - 30) = 25, at least reorder qty 20 -> 25
     expect(plate!.suggestedQty).toBe(25);
+    // No lead time of its own and no vendor: none shown. With a preferred vendor, the vendor's (what its POs use).
+    expect(plate!.leadTimeDays).toBe(0);
+    await db.update(items).set({ preferredVendorId: id.vend }).where(eq(items.id, id.plate));
+    expect((await shortageReport(db, actor.orgId)).find((r) => r.sku === "PLATE")!.leadTimeDays).toBe(7);
+    // The part's own lead time, when it has one, comes before the vendor's.
+    await db.update(items).set({ leadTimeDays: 3 }).where(eq(items.id, id.plate));
+    expect((await shortageReport(db, actor.orgId)).find((r) => r.sku === "PLATE")!.leadTimeDays).toBe(3);
   });
 });

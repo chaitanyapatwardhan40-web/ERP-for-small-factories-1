@@ -8,7 +8,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "Kitwise", template: "%s · Kitwise" },
-  description: "Quotes, orders, jobs, purchasing, inventory, shipping, invoicing and books for small businesses that sell, make, buy and bill.",
+  description: "Quotes, jobs, the shop floor, purchasing, stock, quality, shipping, invoicing and the books for job shops and contract manufacturers.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -8,7 +8,6 @@ import { orderMargins } from "@/modules/reports/margin";
 import { orgModes } from "@/modules/platform/service";
 import { keepsStock } from "@/lib/modes";
 import { listProjects } from "@/modules/projects/service";
-import { retailSummary } from "@/modules/retail/service";
 import { inventoryLedgerValue } from "@/modules/inventory/service";
 import { cashFlow, closeChecklist, salesTaxReport, vendor1099Report } from "@/modules/books/extras";
 import { Card, PageHeader, Tabs, Stat } from "@/components/ui/page";
@@ -27,10 +26,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const year = Number(to.slice(0, 4));
   const modes = await orgModes(db, ctx.orgId);
   const stocked = keepsStock(modes);
-  const [byInvoice, projectRows, counter, byOrder] = await Promise.all([
+  const [byInvoice, projectRows, byOrder] = await Promise.all([
     stocked && !modes.make ? customerMarginsShipped(db, ctx.orgId, from, to) : Promise.resolve([]),
     modes.serve ? listProjects(db, ctx.orgId) : Promise.resolve([]),
-    modes.retail ? retailSummary(db, ctx.orgId, 30, t) : Promise.resolve(null),
     modes.make || modes.stock || modes.sellOnline ? orderMargins(db, ctx.orgId, from, to, 40) : Promise.resolve([]),
   ]);
   const unbilledWork = projectRows.filter((r) => r.p.billing === "tm" && !["complete", "cancelled"].includes(r.p.status)).reduce((n, r) => n + r.s.unbilled, 0);
@@ -92,8 +90,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         )}
         {modes.serve && !stocked ? (
           <Stat label="Unbilled work" value={fmtMoney(unbilledWork)} hint="logged, not yet invoiced or in the books" />
-        ) : counter && !modes.make ? (
-          <Stat label="Counter margin, 30 d" value={counter.marginPct === null ? "—" : `${counter.marginPct.toFixed(0)}%`} hint={`${fmtMoney(counter.revenue)} sold`} />
         ) : (
           <Stat label="On-time delivery, 90 d" value={otd.pct === null ? "—" : `${otd.pct.toFixed(0)}%`} hint={`${otd.onTime}/${otd.total} shipments`} />
         )}
@@ -409,39 +405,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <p className="px-3 py-2 text-xs text-ink-3">Earned is billed plus unbilled on time and materials; on an open fixed-price job, the share of the price the hours worked represent.</p>
           </Card>
         ) : null}
-        {counter ? (
-          <Card title="Counter sales by item, last 30 days" padded={false}>
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th className="num">Sold</th>
-                  <th className="num">Sales</th>
-                  <th className="num">Stock used</th>
-                  <th className="num">Margin</th>
-                </tr>
-              </thead>
-              <tbody>
-                {counter.top.map((r) => (
-                  <tr key={r.itemId ?? r.description}>
-                    <td>{r.itemId ? <Link href={`/items/${r.itemId}`} className="text-brand hover:underline">{r.description}</Link> : r.description}</td>
-                    <td className="num">{fmtQty(r.qty)}</td>
-                    <td className="num">{fmtMoney(r.amount)}</td>
-                    <td className="num">{fmtMoney(r.cost)}</td>
-                    <td className="num">{r.amount > 0 ? `${fmtMoney(r.amount - r.cost)} (${(((r.amount - r.cost) / r.amount) * 100).toFixed(0)}%)` : "—"}</td>
-                  </tr>
-                ))}
-                {!counter.top.length ? (
-                  <tr>
-                    <td colSpan={5} className="text-ink-3">
-                      No days entered yet.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </Card>
-        ) : null}
         {modes.serve ? (
           <Card title="Margin by customer, all projects" padded={false}>
             <table className="data">
@@ -520,7 +483,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                 ) : null}
               </tbody>
             </table>
-            <p className="px-3 py-2 text-xs text-ink-3">Invoiced for shipments in the period, against what those goods cost at average cost.{counter ? " Counter sales are in the table by item." : ""}</p>
+            <p className="px-3 py-2 text-xs text-ink-3">Invoiced for shipments in the period, against what those goods cost at average cost.</p>
           </Card>
         )}
         <Card title={`Cash flow · ${fmtDate(from)} – ${fmtDate(to)}`} padded={false}>

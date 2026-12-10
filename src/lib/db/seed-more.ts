@@ -1,6 +1,7 @@
 /**
- * Three more sample companies, one per kind of business, so the demo can be
- * opened as a wholesaler, a service firm or a café as well as a manufacturer.
+ * Two more sample companies from the time Kitwise was sold to every kind of
+ * business: a wholesaler and a service firm. They leave the demo once it has
+ * a job-shop sample (checkpoint 10).
  * Like the first, everything goes through the services the app uses, so each
  * company's stock, projects and books agree by construction.
  *
@@ -12,19 +13,14 @@ import type { DbOrTx } from "./index";
 import {
   accounts,
   activities,
-  assets,
-  bomLines,
-  bomRevisions,
   customerAddresses,
   customerPrices,
   customers,
-  dailySales,
   employeeTrainings,
   employees,
   items,
   leads,
   locations,
-  maintenanceTasks,
   memberships,
   orgs,
   projects,
@@ -42,7 +38,6 @@ import { createBillFromPo, createExpenseBill, createPurchaseOrder, payBill, rece
 import { confirmOrder, createOrder, createQuote } from "@/modules/sales/service";
 import { createInvoiceFromShipment, createShipment, recordCustomerPayment, shipOrderInFull, shipShipment } from "@/modules/shipping/service";
 import { addExpense, createProject, invoiceProject, logTime, projectFromQuote, setProjectStatus } from "@/modules/projects/service";
-import { recordDailySale } from "@/modules/retail/service";
 import { addDays, today } from "@/lib/money";
 
 export type DemoUsers = { owner: { id: string }; office: { id: string }; floor: { id: string } };
@@ -56,7 +51,6 @@ const rnd = () => {
 const pick = <T,>(arr: readonly T[]) => arr[Math.floor(rnd() * arr.length)];
 const between = (a: number, b: number) => a + Math.floor(rnd() * (b - a + 1));
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const r4 = (n: number) => Math.round(n * 10000) / 10000;
 const at = (iso: string, hour = 15) => new Date(`${iso}T${String(hour).padStart(2, "0")}:00:00`);
 const dayOfWeek = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay();
 const isWeekday = (iso: string) => dayOfWeek(iso) !== 0 && dayOfWeek(iso) !== 6;
@@ -82,7 +76,7 @@ async function patchSettings(db: DbOrTx, orgId: string, patch: Partial<OrgSettin
   await db.update(orgs).set({ settings: { ...(o?.s ?? {}), ...patch } }).where(eq(orgs.id, orgId));
 }
 
-async function newCompany(db: DbOrTx, u: DemoUsers, name: string, businessType: "wholesaler" | "services" | "cafe", taxRatePct = 0) {
+async function newCompany(db: DbOrTx, u: DemoUsers, name: string, businessType: "wholesaler" | "services", taxRatePct = 0) {
   const org = await createOrg(db, { name, ownerUserId: u.owner.id, overheadPct: 0, taxRatePct, businessType });
   await db.insert(memberships).values([
     { orgId: org.id, userId: u.office.id, role: "office" },
@@ -670,263 +664,5 @@ export async function seedServices(db: DbOrTx, u: DemoUsers) {
   });
   const n = await db.select({ id: projects.id }).from(projects).where(eq(projects.orgId, org.id));
   console.log(`Seeded Brightline Electric: ${n.length} projects`);
-  return org;
-}
-
-// ---------------------------------------------------------------------------------------------
-// 3. Café: counter sales, recipes and supplier orders.
-// ---------------------------------------------------------------------------------------------
-
-export async function seedCafe(db: DbOrTx, u: DemoUsers) {
-  const { org, main, actor } = await newCompany(db, u, "Second Street Coffee", "cafe", 8);
-  const T = today();
-  const DAYS = 35;
-  const start = addDays(T, -DAYS);
-  await openingCash(db, org.id, 24000, addDays(start, -5));
-
-  const vend = await addVendors(db, org.id, [
-    ["Ridgeline Roasters", 15, 3],
-    ["Meadowbrook Dairy", 7, 1],
-    ["Flour & Fold Bakery", 7, 1],
-    ["Pacific Paper & Packaging", 30, 5],
-    ["Sweet Stream Syrups", 30, 7],
-    ["Brewline Equipment Service", 15, 2],
-    ["Second Street Holdings", 5, 1],
-    ["City Utilities", 20, 1],
-  ]);
-
-  // Ingredients and supplies: sku, name, unit, cost per unit, vendor, days one delivery covers, pack size
-  const ING: [string, string, string, number, string, number, number][] = [
-    ["BEAN-ESP", "Espresso blend beans", "kg", 21.5, "Ridgeline Roasters", 7, 5],
-    ["BEAN-DRIP", "House drip beans", "kg", 18.5, "Ridgeline Roasters", 7, 5],
-    ["MILK-WHOLE", "Whole milk", "L", 1.1, "Meadowbrook Dairy", 3, 10],
-    ["MILK-OAT", "Oat milk", "L", 2.7, "Meadowbrook Dairy", 3, 6],
-    ["SYR-VAN", "Vanilla syrup", "L", 11.5, "Sweet Stream Syrups", 14, 0.75],
-    ["SYR-CAR", "Caramel syrup", "L", 11.5, "Sweet Stream Syrups", 14, 0.75],
-    ["SAUCE-CHOC", "Chocolate sauce", "L", 9.8, "Sweet Stream Syrups", 14, 2],
-    ["CHAI-CONC", "Chai concentrate", "L", 6.2, "Sweet Stream Syrups", 14, 1],
-    ["MATCHA", "Matcha powder", "kg", 110, "Sweet Stream Syrups", 14, 0.5],
-    ["TEA-BAG", "Tea bags, assorted", "ea", 0.19, "Sweet Stream Syrups", 14, 100],
-    ["CUP-HOT-12", "Hot cup 12 oz", "ea", 0.098, "Pacific Paper & Packaging", 14, 1000],
-    ["CUP-HOT-16", "Hot cup 16 oz", "ea", 0.112, "Pacific Paper & Packaging", 14, 1000],
-    ["LID-HOT", "Hot cup lid", "ea", 0.041, "Pacific Paper & Packaging", 14, 1000],
-    ["CUP-COLD-16", "Cold cup 16 oz", "ea", 0.128, "Pacific Paper & Packaging", 14, 1000],
-    ["LID-COLD", "Cold cup lid", "ea", 0.044, "Pacific Paper & Packaging", 14, 1000],
-    ["SLEEVE", "Cup sleeve", "ea", 0.047, "Pacific Paper & Packaging", 14, 1200],
-  ];
-  // Bought in and sold as is: sku, name, category, cost, price, vendor, days a delivery covers, pack, sold on an ordinary weekday
-  const BUY: [string, string, string, number, number, string, number, number, number][] = [
-    ["CROISSANT", "Butter croissant", "Bakery", 1.45, 3.75, "Flour & Fold Bakery", 2, 12, 22],
-    ["CROISSANT-CH", "Chocolate croissant", "Bakery", 1.7, 4.25, "Flour & Fold Bakery", 2, 12, 14],
-    ["MUFFIN-BLU", "Blueberry muffin", "Bakery", 1.25, 3.5, "Flour & Fold Bakery", 2, 12, 16],
-    ["BANANA-BRD", "Banana bread, slice", "Bakery", 1.05, 3.25, "Flour & Fold Bakery", 2, 10, 9],
-    ["COOKIE-CC", "Chocolate chip cookie", "Bakery", 0.85, 2.75, "Flour & Fold Bakery", 2, 12, 18],
-    ["BAGEL-CC", "Bagel with cream cheese", "Bakery", 1.35, 3.95, "Flour & Fold Bakery", 2, 12, 12],
-    ["BEANS-12OZ", "House beans, 12 oz bag", "Retail", 8.9, 16.5, "Ridgeline Roasters", 7, 12, 3],
-    ["WATER-BTL", "Bottled water", "Retail", 0.42, 2.0, "Pacific Paper & Packaging", 14, 24, 8],
-    ["CUP-REUSE", "Reusable cup", "Retail", 5.4, 12.0, "Pacific Paper & Packaging", 14, 12, 0.5],
-  ];
-  // Made to order: sku, name, category, price, recipe [ingredient, qty], sold on an ordinary weekday
-  const MENU: [string, string, string, number, [string, number][], number][] = [
-    ["ESPRESSO", "Espresso, double", "Coffee", 3.25, [["BEAN-ESP", 0.018]], 6],
-    ["AMERICANO", "Americano 12 oz", "Coffee", 3.75, [["BEAN-ESP", 0.018], ["CUP-HOT-12", 1], ["LID-HOT", 1]], 16],
-    ["LATTE-12", "Latte 12 oz", "Coffee", 4.95, [["BEAN-ESP", 0.018], ["MILK-WHOLE", 0.24], ["CUP-HOT-12", 1], ["LID-HOT", 1], ["SLEEVE", 1]], 34],
-    ["LATTE-16", "Latte 16 oz", "Coffee", 5.45, [["BEAN-ESP", 0.018], ["MILK-WHOLE", 0.34], ["CUP-HOT-16", 1], ["LID-HOT", 1], ["SLEEVE", 1]], 22],
-    ["CAPPUCCINO", "Cappuccino", "Coffee", 4.75, [["BEAN-ESP", 0.018], ["MILK-WHOLE", 0.16], ["CUP-HOT-12", 1], ["LID-HOT", 1]], 14],
-    ["LATTE-OAT", "Oat milk latte 12 oz", "Coffee", 5.75, [["BEAN-ESP", 0.018], ["MILK-OAT", 0.24], ["CUP-HOT-12", 1], ["LID-HOT", 1], ["SLEEVE", 1]], 15],
-    ["LATTE-VAN", "Vanilla latte 12 oz", "Coffee", 5.5, [["BEAN-ESP", 0.018], ["MILK-WHOLE", 0.23], ["SYR-VAN", 0.02], ["CUP-HOT-12", 1], ["LID-HOT", 1], ["SLEEVE", 1]], 12],
-    ["LATTE-CAR", "Caramel latte 12 oz", "Coffee", 5.5, [["BEAN-ESP", 0.018], ["MILK-WHOLE", 0.23], ["SYR-CAR", 0.02], ["CUP-HOT-12", 1], ["LID-HOT", 1], ["SLEEVE", 1]], 8],
-    ["MOCHA", "Mocha 12 oz", "Coffee", 5.5, [["BEAN-ESP", 0.018], ["MILK-WHOLE", 0.21], ["SAUCE-CHOC", 0.03], ["CUP-HOT-12", 1], ["LID-HOT", 1], ["SLEEVE", 1]], 9],
-    ["DRIP-12", "Drip coffee 12 oz", "Coffee", 2.95, [["BEAN-DRIP", 0.021], ["CUP-HOT-12", 1], ["LID-HOT", 1]], 38],
-    ["DRIP-16", "Drip coffee 16 oz", "Coffee", 3.45, [["BEAN-DRIP", 0.028], ["CUP-HOT-16", 1], ["LID-HOT", 1]], 24],
-    ["COLD-BREW", "Cold brew 16 oz", "Cold", 4.5, [["BEAN-DRIP", 0.032], ["CUP-COLD-16", 1], ["LID-COLD", 1]], 14],
-    ["LATTE-ICED", "Iced latte 16 oz", "Cold", 5.45, [["BEAN-ESP", 0.018], ["MILK-WHOLE", 0.26], ["CUP-COLD-16", 1], ["LID-COLD", 1]], 12],
-    ["CHAI", "Chai latte 12 oz", "Tea", 4.95, [["CHAI-CONC", 0.12], ["MILK-WHOLE", 0.18], ["CUP-HOT-12", 1], ["LID-HOT", 1], ["SLEEVE", 1]], 8],
-    ["MATCHA-LAT", "Matcha latte 12 oz", "Tea", 5.5, [["MATCHA", 0.004], ["MILK-WHOLE", 0.26], ["CUP-HOT-12", 1], ["LID-HOT", 1], ["SLEEVE", 1]], 6],
-    ["TEA-HOT", "Hot tea", "Tea", 2.95, [["TEA-BAG", 1], ["CUP-HOT-12", 1], ["LID-HOT", 1]], 7],
-  ];
-
-  // One lookup for everything that sits on a shelf.
-  const shelf: Record<string, { cost: number; vendor: string; cover: number; pack: number; uom: string }> = {};
-  for (const [sku, , uom, cost, vendor, cover, pack] of ING) shelf[sku] = { cost, vendor, cover, pack, uom };
-  for (const [sku, , , cost, , vendor, cover, pack] of BUY) shelf[sku] = { cost, vendor, cover, pack, uom: "ea" };
-  // What an ordinary weekday uses of each, from the recipes and the usual counts.
-  const perDay: Record<string, number> = {};
-  for (const [, , , , recipe, base] of MENU) for (const [c, q] of recipe) perDay[c] = (perDay[c] ?? 0) + q * base;
-  for (const [sku, , , , , , , , base] of BUY) perDay[sku] = base;
-  const price: Record<string, number> = {};
-  for (const [sku, , , p] of MENU) price[sku] = p;
-  for (const [sku, , , , p] of BUY) price[sku] = p;
-
-  const item: Record<string, string> = {};
-  const reorderAt = (sku: string) => (shelf[sku].uom === "ea" ? Math.ceil(perDay[sku] * 3) : r2(perDay[sku] * 3));
-  for (const [sku, name, uom, cost, vendorName, , pack] of ING) {
-    const [it] = await db.insert(items).values({ orgId: org.id, sku, name, type: "buy", uom, category: "Ingredients & supplies", standardCost: cost, lastCost: cost, salesPrice: 0, reorderPoint: reorderAt(sku), safetyStock: r2(perDay[sku]), reorderQty: pack, minOrderQty: pack, leadTimeDays: 2, preferredVendorId: vend[vendorName] }).returning();
-    item[sku] = it.id;
-    await db.insert(vendorItems).values({ orgId: org.id, vendorId: vend[vendorName], itemId: it.id, lastCost: cost, preferred: true, leadTimeDays: 2 });
-  }
-  for (const [sku, name, category, cost, salesPrice, vendorName, , pack] of BUY) {
-    const [it] = await db.insert(items).values({ orgId: org.id, sku, name, type: "buy", uom: "ea", category, standardCost: cost, lastCost: cost, salesPrice, reorderPoint: reorderAt(sku), safetyStock: Math.ceil(perDay[sku]), reorderQty: pack, minOrderQty: pack, leadTimeDays: 1, preferredVendorId: vend[vendorName], shelfLifeDays: category === "Bakery" ? 2 : null }).returning();
-    item[sku] = it.id;
-    await db.insert(vendorItems).values({ orgId: org.id, vendorId: vend[vendorName], itemId: it.id, lastCost: cost, preferred: true, leadTimeDays: 1 });
-  }
-  for (const [sku, name, category, salesPrice, recipe] of MENU) {
-    const cost = r4(recipe.reduce((s, [c, q]) => s + q * shelf[c].cost, 0));
-    const [it] = await db.insert(items).values({ orgId: org.id, sku, name, type: "make", uom: "ea", category, salesPrice, standardCost: cost }).returning();
-    item[sku] = it.id;
-    const [rev] = await db.insert(bomRevisions).values({ orgId: org.id, itemId: it.id, rev: "A", status: "active" }).returning();
-    await db.insert(bomLines).values(recipe.map(([c, q], i) => ({ orgId: org.id, bomRevisionId: rev.id, componentItemId: item[c], qty: q, position: (i + 1) * 10 })));
-  }
-
-  // Busier at the weekend. Sunday first.
-  const dow = [1.15, 0.92, 0.95, 1.0, 1.02, 1.12, 1.3];
-  const packs = (sku: string, need: number) => Math.max(shelf[sku].pack, r4(Math.ceil(need / shelf[sku].pack - 1e-9) * shelf[sku].pack));
-  /** What the shelf holds, kept in step with deliveries and each day's sales. */
-  const have: Record<string, number> = {};
-  /** Order up to par: what the coming days should use plus most of a day spare, less what is already there. */
-  const usual = (vendorName: string, day: string, cover: number) =>
-    Object.keys(shelf)
-      .filter((sku) => shelf[sku].vendor === vendorName && perDay[sku] > 0)
-      .map((sku) => {
-        let need = perDay[sku] * 0.8;
-        for (let k = 0; k < cover; k++) need += perDay[sku] * dow[dayOfWeek(addDays(day, k))] * 1.03;
-        return { sku, short: need - (have[sku] ?? 0) };
-      })
-      .filter((l) => l.short > 0)
-      .map((l) => ({ itemId: item[l.sku], qty: packs(l.sku, l.short), unitCost: shelf[l.sku].cost }));
-  const skuOf: Record<string, string> = {};
-  const delivered: { billId: string; total: number; date: string }[] = [];
-  /** Order, receive first thing in the morning and take the supplier's invoice. */
-  const buy = async (vendorName: string, day: string, lines: { itemId: string; qty: number; unitCost: number }[]) => {
-    const po = await createPurchaseOrder(db, actor, { vendorId: vend[vendorName], orderDate: addDays(day, -1), expectedDate: day, lines });
-    await setPoStatus(db, actor, po.id, "sent");
-    const pl = await db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, po.id));
-    await receivePurchaseOrder(db, actor, { poId: po.id, receivedAt: at(day, 6), lines: pl.map((l) => ({ poLineId: l.id, qty: Number(l.qty), locationId: main.id })) });
-    const b = await createBillFromPo(db, actor, { poId: po.id, billDate: day, vendorRef: `${vendorName.split(" ")[0].slice(0, 3).toUpperCase()}-${between(10000, 99999)}` });
-    delivered.push({ billId: b.id, total: Number(b.total), date: day });
-  };
-
-  // Opening shelf: about a day of everything.
-  for (const sku of Object.keys(shelf)) {
-    skuOf[item[sku]] = sku;
-    have[sku] = packs(sku, perDay[sku]);
-    await moveStock(db, { orgId: org.id, userId: u.owner.id, itemId: item[sku], locationId: main.id, qty: have[sku], unitCost: shelf[sku].cost, type: "receipt", refType: "opening", memo: "Opening stock", date: addDays(start, -1), glEvent: "inventory.opening" });
-  }
-  const recipeOf: Record<string, [string, number][]> = {};
-  for (const [sku, , , , recipe] of MENU) recipeOf[sku] = recipe;
-
-  await db.insert(employees).values([
-    { orgId: org.id, name: "Maria Castellano", badge: "MAR", hourlyRate: 0, department: "Owner", userId: u.owner.id },
-    { orgId: org.id, name: "Dan Whitfield", badge: "DAN", hourlyRate: 21, department: "Shift lead", shift: "Open", userId: u.office.id, skills: ["bar", "ordering", "cash-out"] },
-    { orgId: org.id, name: "Pat Nguyen", badge: "PAT", hourlyRate: 17.5, department: "Barista", shift: "Open", userId: u.floor.id, skills: ["bar", "register"] },
-    { orgId: org.id, name: "Zoe Marchetti", badge: "ZOE", hourlyRate: 17, department: "Barista", shift: "Mid", skills: ["bar", "register", "latte art"] },
-    { orgId: org.id, name: "Kwame Asante", badge: "KWA", hourlyRate: 17, department: "Barista", shift: "Close", skills: ["bar", "register"] },
-    { orgId: org.id, name: "Lily Tran", badge: "LIL", hourlyRate: 16, department: "Barista", shift: "Weekend", skills: ["register"] },
-  ]);
-  const staff = await db.select().from(employees).where(eq(employees.orgId, org.id));
-  const zoe = staff.find((e) => e.name === "Zoe Marchetti")!;
-  const lily = staff.find((e) => e.name === "Lily Tran")!;
-  await db.insert(employeeTrainings).values([
-    { orgId: org.id, employeeId: zoe.id, skill: "Food handler certificate", trainedAt: addDays(T, -340), expiresAt: addDays(T, 25) },
-    { orgId: org.id, employeeId: lily.id, skill: "Food handler certificate", trainedAt: addDays(T, -30), expiresAt: addDays(T, 335) },
-  ]);
-
-  // Day by day: deliveries arrive on their cadence, then the day is rung up at close.
-  const cadence: [string, number][] = [["Ridgeline Roasters", 7], ["Meadowbrook Dairy", 3], ["Flour & Fold Bakery", 2], ["Pacific Paper & Packaging", 14], ["Sweet Stream Syrups", 14]];
-  for (let n = 0; n < DAYS; n++) {
-    const day = addDays(start, n);
-    for (const [vendorName, every] of cadence) {
-      if (n % every !== 0) continue;
-      const lines = usual(vendorName, day, every);
-      if (!lines.length) continue;
-      await buy(vendorName, day, lines);
-      for (const l of lines) have[skuOf[l.itemId]] += l.qty;
-    }
-    const quiet = n === 12; // closed at noon
-    const rush = n === 26; // market day
-    const mult = dow[dayOfWeek(day)] * (0.9 + rnd() * 0.22) * (quiet ? 0.55 : 1) * (rush ? 1.3 : 1);
-    const sold = [...MENU.map((m) => [m[0], m[5]] as const), ...BUY.map((b) => [b[0], b[8]] as const)]
-      .map(([sku, base]) => ({ sku, itemId: item[sku], qty: Math.max(0, Math.round(base * mult * (0.85 + rnd() * 0.3))) }))
-      .filter((l) => l.qty > 0);
-    const subtotal = r2(sold.reduce((s, l) => s + r2(l.qty * price[l.sku]), 0));
-    const total = r2(subtotal + r2((subtotal * 8) / 100));
-    const cash = Math.round(total * (0.2 + rnd() * 0.1));
-    // Most nights the till is right; now and then it is a few dollars out.
-    const slip = rnd() < 0.2 ? between(-4, 2) + (rnd() < 0.5 ? 0.5 : 0) : 0;
-    const sale = await recordDailySale(db, actor, {
-      saleDate: day,
-      lines: sold.map(({ itemId, qty }) => ({ itemId, qty })),
-      taxRatePct: 8,
-      cash: r2(cash + slip),
-      card: r2(total - cash),
-      locationId: main.id,
-      notes: quiet ? "Water main break on Second St; closed at noon." : rush ? "Farmers market day. Line out the door until 1." : null,
-    });
-    await db.update(dailySales).set({ postedAt: at(day, 21) }).where(eq(dailySales.id, sale.id));
-    for (const l of sold) for (const [c, q] of recipeOf[l.sku] ?? [[l.sku, 1]]) have[c] -= q * l.qty;
-  }
-  // Suppliers on short terms get paid; the last deliveries are still owed.
-  for (const d of delivered) {
-    if (d.date < addDays(T, -9)) await payBill(db, actor, { billId: d.billId, amount: d.total, paidAt: addDays(d.date, 7), method: "ach" });
-  }
-  // Tomorrow's milk is ordered and on its way; the next paper order is still a draft.
-  const poMilk = await createPurchaseOrder(db, actor, { vendorId: vend["Meadowbrook Dairy"], orderDate: T, expectedDate: addDays(T, 1), lines: usual("Meadowbrook Dairy", addDays(T, 1), 3) });
-  await setPoStatus(db, actor, poMilk.id, "sent");
-  await createPurchaseOrder(db, actor, { vendorId: vend["Pacific Paper & Packaging"], orderDate: T, expectedDate: addDays(T, 5), lines: [{ itemId: item["CUP-HOT-12"], qty: 3000, unitCost: 0.098 }, { itemId: item["LID-HOT"], qty: 4000, unitCost: 0.041 }, { itemId: item["SLEEVE"], qty: 2400, unitCost: 0.047 }] });
-
-  // A few accounts that are invoiced: office catering, bought in for the order.
-  const C: [string, number][] = [["Harborview Dental Group", 15], ["Tidewell Software", 30], ["First Parish Church", 30]];
-  const cust: Record<string, string> = {};
-  let cn = 1;
-  for (const [name, terms] of C) {
-    const [c] = await db.insert(customers).values({ orgId: org.id, code: `C-${String(cn++).padStart(3, "0")}`, name, termsDays: terms, industry: "Catering account", email: `office@${name.toLowerCase().replace(/[^a-z]+/g, "")}.example.com`, billingAddress: { line1: `${between(10, 400)} Congress St`, city: "Portland", state: "ME", postalCode: "04101", country: "US" } }).returning();
-    cust[name] = c.id;
-  }
-  for (const [name, ago, pastry, bags, paid] of [["Tidewell Software", 20, 36, 4, true], ["Harborview Dental Group", 9, 24, 0, false], ["First Parish Church", 3, 48, 6, false]] as [string, number, number, number, boolean][]) {
-    const d = addDays(T, -ago);
-    const want: [string, number][] = [["CROISSANT", Math.ceil(pastry / 2)], ["MUFFIN-BLU", Math.floor(pastry / 2)]];
-    await buy("Flour & Fold Bakery", d, want.map(([sku, qty]) => ({ itemId: item[sku], qty, unitCost: shelf[sku].cost })));
-    if (bags) await buy("Ridgeline Roasters", d, [{ itemId: item["BEANS-12OZ"], qty: bags, unitCost: shelf["BEANS-12OZ"].cost }]);
-    const o = await createOrder(db, actor, { customerId: cust[name], orderDate: addDays(d, -2), promisedDate: d, notes: "Catering order: deliver by 8:30.", lines: [...want.map(([sku, qty]) => ({ itemId: item[sku], qty })), ...(bags ? [{ itemId: item["BEANS-12OZ"], qty: bags }] : [])] });
-    await confirmOrder(db, actor, o.id, { overrideCredit: true });
-    const sh = await shipOrderInFull(db, actor, o.id, main.id, { carrier: "Delivered by staff", shippedAt: at(d, 8) });
-    const inv = await createInvoiceFromShipment(db, actor, { shipmentId: sh.id, issueDate: d, taxRatePct: 8 });
-    if (paid) await recordCustomerPayment(db, actor, { invoiceId: inv.id, amount: Number(inv.total), paidAt: addDays(d, 11), method: "check", reference: `CHK ${between(1000, 9999)}` });
-  }
-
-  // The machines that make the money.
-  const [espresso] = await db.insert(assets).values({ orgId: org.id, name: "Espresso machine, 2 group", manufacturer: "Brewline", model: "PB-2", serial: "PB2-118834", location: "Bar", purchasedAt: "2023-04-12" }).returning();
-  const [grinder] = await db.insert(assets).values({ orgId: org.id, name: "Espresso grinder", manufacturer: "Brewline", model: "G65", serial: "G65-40921", location: "Bar", purchasedAt: "2023-04-12" }).returning();
-  const [brewer] = await db.insert(assets).values({ orgId: org.id, name: "Batch brewer, twin", manufacturer: "Brewline", model: "TB-2", serial: "TB2-7731", location: "Back bar", purchasedAt: "2022-09-01" }).returning();
-  await db.insert(assets).values({ orgId: org.id, name: "Under-counter milk fridge", location: "Bar", purchasedAt: "2022-09-01" });
-  await db.insert(maintenanceTasks).values([
-    { orgId: org.id, assetId: espresso.id, name: "Backflush with detergent, clean gaskets", intervalDays: 7, lastDoneAt: addDays(T, -6), nextDueAt: addDays(T, 1), instructions: "Both groups. Soak portafilters and baskets 15 minutes." },
-    { orgId: org.id, assetId: espresso.id, name: "Descale and replace water filter", intervalDays: 90, lastDoneAt: addDays(T, -96), nextDueAt: addDays(T, -6), instructions: "Book Brewline if pressure is under 9 bar after descale." },
-    { orgId: org.id, assetId: grinder.id, name: "Replace burrs", intervalDays: 180, lastDoneAt: addDays(T, -150), nextDueAt: addDays(T, 30) },
-    { orgId: org.id, assetId: brewer.id, name: "Deep clean spray heads and airpots", intervalDays: 14, lastDoneAt: addDays(T, -10), nextDueAt: addDays(T, 4) },
-  ]);
-
-  // Rent, utilities, a repair, payroll.
-  for (const m of [33, 3]) {
-    const rent = await createExpenseBill(db, actor, { vendorId: vend["Second Street Holdings"], billDate: addDays(T, -m), description: "Shop rent", amount: 4200 });
-    if (m > 5) await payBill(db, actor, { billId: rent.id, amount: 4200, paidAt: addDays(T, -m + 2), method: "ach" });
-  }
-  const util = await createExpenseBill(db, actor, { vendorId: vend["City Utilities"], billDate: addDays(T, -18), description: "Electric, gas and water", amount: 684 });
-  await payBill(db, actor, { billId: util.id, amount: 684, paidAt: addDays(T, -8), method: "ach" });
-  await createExpenseBill(db, actor, { vendorId: vend["Brewline Equipment Service"], billDate: addDays(T, -5), description: "Service call: steam wand valve rebuild", amount: 265 });
-  for (let d = 28; d >= 0; d -= 14) await payroll(db, org.id, addDays(T, -d), 8400 + between(-200, 300));
-
-  await db.insert(leads).values([
-    { orgId: org.id, company: "Casco Bay Coworking", contactName: "Jill Arsenault", source: "referral", stage: "contacted", estimatedValue: 9600, nextAction: "Send a weekly catering price", nextActionAt: soon(24), ownerId: u.owner.id },
-    { orgId: org.id, company: "Old Port Hotel", contactName: "Front desk manager", source: "cold", stage: "new", estimatedValue: 18000, nextAction: "Drop off sample beans for in-room coffee", ownerId: u.owner.id },
-  ]);
-  await db.insert(activities).values([{ orgId: org.id, partyType: "vendor", partyId: vend["Flour & Fold Bakery"], type: "call", summary: "Raise the weekend croissant order by two dozen", userId: u.office.id, dueAt: soon(4) }]);
-
-  await patchSettings(db, org.id, {
-    defaultTaxRatePct: 8,
-    company: { legalName: "Second Street Coffee LLC", address: { line1: "41 Second St", city: "Portland", state: "ME", postalCode: "04101", country: "US" }, phone: "(207) 555-0126", email: "hello@secondstreetcoffee.example.com", website: "secondstreetcoffee.example.com" },
-    documents: { invoiceTerms: "Catering invoices are due on the terms shown.", invoiceFooter: "Thank you. Order catering by 2 pm the day before." },
-  });
-  console.log(`Seeded Second Street Coffee: ${DAYS} days of sales, ${MENU.length} menu recipes`);
   return org;
 }

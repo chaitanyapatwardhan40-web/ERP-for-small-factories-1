@@ -34,6 +34,7 @@ const itemSchema = z.object({
   weight: optNum,
   safetyStock: optNum,
   minOrderQty: optNum,
+  batchSize: optNum,
   shelfLifeDays: optNum,
   status: z.enum(["active", "obsolete"]).optional(),
 });
@@ -78,6 +79,7 @@ export async function saveItemAction(_prev: ActionState, formData: FormData): Pr
       weight: input.weight ?? 0,
       safetyStock: input.safetyStock ?? 0,
       minOrderQty: input.minOrderQty ?? 0,
+      batchSize: input.batchSize && input.batchSize > 0 ? input.batchSize : 1,
       shelfLifeDays: input.shelfLifeDays ?? null,
       status: input.status ?? "active",
       updatedAt: new Date(),
@@ -280,7 +282,8 @@ export async function saveWorkCenterAction(_prev: ActionState, formData: FormDat
     const db = await getDb();
     const values = { code: input.code, name: input.name, hourlyRate: input.hourlyRate ?? 0, capacityHoursPerDay: input.capacityHoursPerDay ?? 8, active: input.active ?? true, updatedAt: new Date() };
     if (input.id) await db.update(workCenters).set(values).where(and(eq(workCenters.id, input.id), eq(workCenters.orgId, ctx.orgId)));
-    else await db.insert(workCenters).values({ orgId: ctx.orgId, ...values });
+    // An existing code updates that work center.
+    else await db.insert(workCenters).values({ orgId: ctx.orgId, ...values }).onConflictDoUpdate({ target: [workCenters.orgId, workCenters.code], set: values });
     revalidatePath("/items/work-centers");
     return { ok: "Saved." };
   });

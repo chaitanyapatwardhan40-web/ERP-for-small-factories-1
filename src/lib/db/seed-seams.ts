@@ -32,7 +32,7 @@ export async function seedSeams(db: DbOrTx, u: DemoUsers) {
   // An accountant who looks at every sample company and works only in the books.
   const [had] = await db.select().from(users).where(eq(users.email, "accountant@kitwise.demo"));
   const accountant = had ?? (await registerUser(db, { email: "accountant@kitwise.demo", name: "Ruth Okafor", password: "kitwise-demo" }));
-  const samples = await db.select({ id: orgs.id }).from(orgs).where(inArray(orgs.name, ["Northline Kitting & Assembly", "Tidewater Restaurant Supply", "Brightline Electric", "Second Street Coffee"]));
+  const samples = await db.select({ id: orgs.id }).from(orgs).where(inArray(orgs.name, ["Northline Kitting & Assembly", "Tidewater Restaurant Supply", "Brightline Electric"]));
   for (const o of samples) await db.insert(memberships).values({ orgId: o.id, userId: accountant.id, role: "accountant" }).onConflictDoNothing();
 
   // The factory's last parcels went out on labels bought here: tracking as far as each has got.

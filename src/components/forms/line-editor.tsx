@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { costAt, type CostModel } from "@/lib/costing";
+import { round4 } from "@/lib/money";
 
 export type PickItem = { id: string; sku: string; name: string; type: string; salesPrice: number; standardCost: number; lastCost: number; avgCost: number };
 
@@ -25,6 +27,8 @@ export type LineRow = {
   notes: string;
   /** True while the price came from the price list, so it follows the quantity. */
   autoPrice?: boolean;
+  /** True while the costs came from the part's cost build-up, so its setup follows the quantity. */
+  autoCost?: boolean;
 };
 
 export type PriceHint = { price: number; partNo?: string | null; breaks?: { minQty: number; price: number }[] };
@@ -62,6 +66,37 @@ const blank = (marginPct: string): LineRow => ({
 
 const cell = "w-full rounded border border-line bg-white px-2 py-1 text-sm";
 const numCell = `${cell} text-right`;
+const costCell = "w-full rounded border border-line bg-white px-1 py-1 text-right text-sm tabular-nums";
+
+/**
+ * A cost in money: shown to the cent, typed and kept to four places. The figure sent with the form is
+ * the full one, so a quote's costs add up the way the job's do.
+ */
+function CostInput({ name, label, value, onChange }: { name: string; label: string; value: string; onChange: (v: string) => void }) {
+  // What is being typed shows as typed; otherwise the figure shows to the cent, the same on focus so a selection holds.
+  const [draft, setDraft] = useState<string | null>(null);
+  const n = Number(value);
+  const shown = draft ?? (value === "" || !Number.isFinite(n) ? value : n.toFixed(2));
+  return (
+    <>
+      <input type="hidden" name={name} value={value} />
+      <input
+        aria-label={label}
+        data-name={name}
+        inputMode="decimal"
+        value={shown}
+        title={value}
+        onBlur={() => setDraft(null)}
+        onChange={(e) => {
+          const v = e.target.value.replace(/[^0-9.]/g, "");
+          setDraft(v);
+          onChange(v);
+        }}
+        className={costCell}
+      />
+    </>
+  );
+}
 
 /**
  * Repeating line rows for quotes, orders and POs. Writes inputs named
@@ -76,6 +111,7 @@ export function LineEditor({
   overheadPct = 0,
   initial,
   priceHints,
+  costs,
 }: {
   items: PickItem[];
   mode: Mode;
@@ -84,6 +120,8 @@ export function LineEditor({
   initial?: Partial<LineRow>[];
   /** itemId -> price or cost from a price list, shown as the placeholder. */
   priceHints?: Record<string, PriceHint>;
+  /** Quotes: itemId -> what a made part's cost is built from, so the setup is spread over the line's quantity. */
+  costs?: Record<string, CostModel>;
 }) {
   const [rows, setRows] = useState<LineRow[]>(
     initial?.length ? initial.map((r) => ({ ...blank(String(defaultMarginPct)), ...r })) : [blank(String(defaultMarginPct))],
@@ -97,14 +135,24 @@ export function LineEditor({
     if (mode === "po") return String(it.lastCost || it.standardCost || "");
     return it.salesPrice ? String(it.salesPrice) : "";
   };
+  // A made part's cost split for a quantity: material, labour with the setup shared by the run, outside work, overhead.
+  const costSplit = (itemId: string, qty: string): Pick<LineRow, "materialCost" | "laborCost" | "outsideCost" | "overheadCost"> => {
+    const model = costs?.[itemId];
+    const show = (n: number) => (n ? String(n) : "");
+    if (model) {
+      const c = costAt(model, Number(qty || 1), overheadPct);
+      return { materialCost: show(c.material), laborCost: show(c.labor), outsideCost: show(c.outside), overheadCost: show(c.overhead) };
+    }
+    const it = items.find((i) => i.id === itemId);
+    return { materialCost: show(Number(it?.standardCost || it?.lastCost || it?.avgCost || 0)), laborCost: "", outsideCost: "", overheadCost: "" };
+  };
   const pick = (key: number, itemId: string) => {
     const it = items.find((i) => i.id === itemId);
     if (!it) return update(key, { itemId, description: "" });
     const row = rows.find((r) => r.key === key);
     const unitPrice = listPrice(itemId, row?.qty ?? "1");
-    const cost = it.standardCost || it.avgCost || it.lastCost || 0;
     if (mode === "quote") {
-      update(key, { itemId, description: it.name, materialCost: String(cost), laborCost: "", outsideCost: "", overheadCost: "", unitPrice, autoPrice: true });
+      update(key, { itemId, description: it.name, ...costSplit(itemId, row?.qty ?? "1"), unitPrice, autoPrice: true, autoCost: true });
     } else if (mode === "order") {
       update(key, { itemId, description: it.name, unitPrice, autoPrice: true });
     } else {
@@ -113,14 +161,20 @@ export function LineEditor({
   };
   const setQty = (r: LineRow, qty: string) => {
     // A price that came from the list follows the quantity breaks; a typed price stays.
-    update(r.key, r.autoPrice && r.itemId ? { qty, unitPrice: listPrice(r.itemId, qty) } : { qty });
+    // Costs from the build-up follow the quantity too: the setup is shared by more or fewer parts.
+    update(r.key, {
+      qty,
+      ...(r.autoPrice && r.itemId ? { unitPrice: listPrice(r.itemId, qty) } : {}),
+      ...(mode === "quote" && r.autoCost && r.itemId ? costSplit(r.itemId, qty) : {}),
+    });
   };
   const priceOf = (r: LineRow) => {
     if (r.unitPrice) return Number(r.unitPrice);
     if (mode === "quote") {
       const cost = Number(r.materialCost || 0) + Number(r.laborCost || 0) + Number(r.outsideCost || 0) + Number(r.overheadCost || 0);
       const m = Math.min(99, Math.max(0, Number(r.marginPct || 0)));
-      return cost ? cost / (1 - m / 100) : 0;
+      // Rounded as the server rounds it, so the line and the total match the saved quote to the cent.
+      return cost ? round4(cost / (1 - m / 100)) : 0;
     }
     return hintPrice(priceHints?.[r.itemId], Number(r.qty || 1)) ?? 0;
   };
@@ -181,9 +235,22 @@ export function LineEditor({
               </td>
               {mode === "quote" ? (
                 <>
-                  {(["materialCost", "laborCost", "outsideCost", "overheadCost", "marginPct", "leadTimeDays"] as const).map((f) => (
+                  {([["materialCost", "Material"], ["laborCost", "Labour"], ["outsideCost", "Outside"], ["overheadCost", "Overhead"]] as const).map(([f, label]) => (
                     <td key={f}>
-                      <input name={`lines[${i}][${f}]`} type="number" step={f === "leadTimeDays" ? "1" : "0.01"} value={r[f]} onChange={(e) => update(r.key, { [f]: e.target.value })} className={numCell} />
+                      <CostInput
+                        name={`lines[${i}][${f}]`}
+                        label={`${label}, line ${i + 1}`}
+                        value={r[f]}
+                        onChange={(v) =>
+                          // Overhead is a share of labour: typing the labour sets it, and it can still be typed over.
+                          update(r.key, f === "laborCost" && overheadPct ? { laborCost: v, overheadCost: String(round4((Number(v) || 0) * overheadPct / 100) || ""), autoCost: false } : { [f]: v, autoCost: false })
+                        }
+                      />
+                    </td>
+                  ))}
+                  {(["marginPct", "leadTimeDays"] as const).map((f) => (
+                    <td key={f}>
+                      <input name={`lines[${i}][${f}]`} type="number" step={f === "leadTimeDays" ? "1" : "any"} value={r[f]} onChange={(e) => update(r.key, { [f]: e.target.value })} className={numCell} />
                     </td>
                   ))}
                 </>

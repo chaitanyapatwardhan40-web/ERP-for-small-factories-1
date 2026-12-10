@@ -106,9 +106,8 @@ export async function workOrderMargin(
   if (!wo) throw new Error("Work order not found");
   const [item] = await db.select().from(items).where(eq(items.id, wo.itemId));
   const qty = Number(wo.qty);
-  const unit = await rollUpCost(db, orgId, wo.itemId, {
-    overheadPct: await overheadPct(db, orgId),
-  });
+  // The job's own run: one setup shared by its quantity.
+  const unit = await rollUpCost(db, orgId, wo.itemId, { overheadPct: await overheadPct(db, orgId) }, Math.max(1, qty));
   const estimate = scale(unit, qty);
   let price = Number(item?.salesPrice ?? 0) * qty;
   if (wo.salesOrderLineId) {
@@ -143,7 +142,7 @@ export async function workOrderMargin(
     });
     const unitActual = Number(wo.qtyComplete) > 0 ? round2(actual.total / Number(wo.qtyComplete)) : null;
     explain = done
-      ? `${unitActual !== null ? `${fmtMoney(unitActual)} each against ${fmtMoney(unit.total)} standard` : `${fmtMoney(actual.total)} against ${fmtMoney(estimate.total)} estimated`}${parts ? `: ${parts}` : ": on the estimate"}.`
+      ? `${unitActual !== null ? `${fmtMoney(unitActual)} each against ${fmtMoney(unit.total)} estimated` : `${fmtMoney(actual.total)} against ${fmtMoney(estimate.total)} estimated`}${parts ? `: ${parts}` : ": on the estimate"}.`
       : `${fmtMoney(actual.total)} so far against ${fmtMoney(estimate.total)} estimated${parts ? `: ${parts}` : ""}.`;
   }
   // Until the job is done the margin stands on the estimate; the cost so far still shows.
@@ -225,15 +224,16 @@ export async function orderMargin(db: DbOrTx, orgId: string, orderId: string): P
     const linePrice = round2(qty * Number(l.unitPrice) * (1 - Number(l.discountPct) / 100));
     price += linePrice;
     const q = quoted.find((x) => x.itemId === l.itemId);
+    // Per unit, unrounded: the line's estimate is rounded once, after multiplying by the quantity.
     const unitEst: CostSet = q
       ? {
           material: Number(q.materialCost),
           labor: Number(q.laborCost),
           outside: Number(q.outsideCost),
           overhead: Number(q.overheadCost),
-          total: round2(Number(q.materialCost) + Number(q.laborCost) + Number(q.outsideCost) + Number(q.overheadCost)),
+          total: Number(q.materialCost) + Number(q.laborCost) + Number(q.outsideCost) + Number(q.overheadCost),
         }
-      : await rollUpCost(db, orgId, l.itemId, { overheadPct: pct });
+      : await rollUpCost(db, orgId, l.itemId, { overheadPct: pct }, Math.max(1, qty));
     estimate = add(estimate, unitEst, qty);
     // Actual: the finished work orders for this line, else the shipped cost.
     const lineWos = wos.filter((w) => w.salesOrderLineId === l.id && (w.status === "complete" || w.status === "closed") && Number(w.qtyComplete) > 0);

@@ -6,6 +6,7 @@ import { LinkButton } from "@/components/ui/button";
 import { LineEditor, type LineRow, type PickItem, type PriceHint } from "@/components/forms/line-editor";
 import { createQuoteAction, updateQuoteAction } from "@/modules/sales/actions";
 import { addDays, today } from "@/lib/money";
+import type { CostModel } from "@/lib/costing";
 
 export function QuoteForm({
   customers,
@@ -17,6 +18,7 @@ export function QuoteForm({
   overheadPct,
   priceHints,
   standardTerms,
+  costs,
 }: {
   customers: { id: string; name: string }[];
   items: PickItem[];
@@ -27,6 +29,8 @@ export function QuoteForm({
   overheadPct: number;
   priceHints?: Record<string, PriceHint>;
   standardTerms?: string | null;
+  /** What each made part's cost is built from (src/modules/items/service.ts costModels). */
+  costs?: Record<string, CostModel>;
 }) {
   const initial: Partial<LineRow>[] | undefined = lines?.length
     ? lines.map((l) => ({
@@ -77,7 +81,7 @@ export function QuoteForm({
         </FormGrid>
       </Card>
       <Card title="Lines">
-        <LineEditor items={items} mode="quote" initial={initial} defaultMarginPct={defaultMarginPct} overheadPct={overheadPct} priceHints={priceHints} />
+        <LineEditor items={items} mode="quote" initial={initial} defaultMarginPct={defaultMarginPct} overheadPct={overheadPct} priceHints={priceHints} costs={costs} />
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

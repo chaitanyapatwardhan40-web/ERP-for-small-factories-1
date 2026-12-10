@@ -9,14 +9,9 @@ import {
   workCenters,
 } from "@/lib/db/schema";
 import { round4 } from "@/lib/money";
+import { costAt, type CostBreakdown, type CostModel } from "@/lib/costing";
 
-export type CostBreakdown = {
-  material: number;
-  labor: number;
-  outside: number;
-  overhead: number;
-  total: number;
-};
+export type { CostBreakdown, CostModel };
 
 export type OverheadPolicy = { overheadPct: number };
 
@@ -75,13 +70,16 @@ export async function routingCostPerUnit(
  * Rolled-up standard cost of one unit, recursing through make items.
  * Buy items contribute their standard cost (or last cost when standard is 0).
  * Overhead is applied as a percentage of labour (the shop's policy).
+ * The setup is spread over `lotSize` when given (a quote line, a work order),
+ * otherwise over the item's batch size; a sub-assembly is costed at its own
+ * batch size, since it is made in its own runs.
  */
 export async function rollUpCost(
   db: DbOrTx,
   orgId: string,
   itemId: string,
   policy: OverheadPolicy = { overheadPct: 0 },
-  lotSize = 1,
+  lotSize?: number,
   seen: Set<string> = new Set(),
 ): Promise<CostBreakdown> {
   if (seen.has(itemId)) throw new Error("BOM loop detected");
@@ -105,14 +103,14 @@ export async function rollUpCost(
   if (bom) {
     const lines = await db.select().from(bomLines).where(eq(bomLines.bomRevisionId, bom.id));
     for (const line of lines) {
-      const child = await rollUpCost(db, orgId, line.componentItemId, policy, lotSize, new Set(seen));
+      const child = await rollUpCost(db, orgId, line.componentItemId, policy, undefined, new Set(seen));
       const qtyWithScrap = Number(line.qty) * (1 + Number(line.scrapPct) / 100);
       // A sub-assembly's full cost rolls into the parent's material cost.
       material += child.total * qtyWithScrap;
     }
   }
   if (item.type === "make") {
-    const r = await routingCostPerUnit(db, orgId, itemId, lotSize);
+    const r = await routingCostPerUnit(db, orgId, itemId, lotSize ?? (Number(item.batchSize) || 1));
     labor = r.labor;
     outside = r.outside;
     overhead = round4((labor * policy.overheadPct) / 100);
@@ -191,4 +189,92 @@ export async function refreshStandardCost(
   const cost = await rollUpCost(db, orgId, itemId, policy);
   await db.update(items).set({ standardCost: cost.total, updatedAt: new Date() }).where(eq(items.id, itemId));
   return cost;
+}
+
+/**
+ * The cost model of every active made part in a few queries: material per unit
+ * (sub-assemblies at their own batch size, as rollUpCost costs them), outside
+ * work per unit, and the routing's setup and run labour. A part in a BOM loop
+ * is left out.
+ */
+export async function costModels(db: DbOrTx, orgId: string, overheadPct: number): Promise<Record<string, CostModel>> {
+  const [all, boms, routs] = await Promise.all([
+    db.select({ id: items.id, type: items.type, status: items.status, batchSize: items.batchSize, standardCost: items.standardCost, lastCost: items.lastCost, avgCost: items.avgCost }).from(items).where(eq(items.orgId, orgId)),
+    db.select({ id: bomRevisions.id, itemId: bomRevisions.itemId, status: bomRevisions.status }).from(bomRevisions).where(eq(bomRevisions.orgId, orgId)).orderBy(asc(bomRevisions.createdAt)),
+    db.select({ id: routings.id, itemId: routings.itemId, status: routings.status }).from(routings).where(eq(routings.orgId, orgId)).orderBy(asc(routings.createdAt)),
+  ]);
+  // The revision each item uses: the active one, else the latest (activeBom, activeRouting).
+  const pick = <T extends { itemId: string; status: string }>(rows: T[]) => {
+    const by = new Map<string, T>();
+    for (const r of rows) {
+      const cur = by.get(r.itemId);
+      if (!cur || cur.status !== "active") by.set(r.itemId, r);
+    }
+    return by;
+  };
+  const bomOf = pick(boms);
+  const routingOf = pick(routs);
+  const bomIds = [...bomOf.values()].map((b) => b.id);
+  const routingIds = [...routingOf.values()].map((r) => r.id);
+  const [lines, ops] = await Promise.all([
+    bomIds.length ? db.select({ revId: bomLines.bomRevisionId, componentItemId: bomLines.componentItemId, qty: bomLines.qty, scrapPct: bomLines.scrapPct }).from(bomLines).where(inArray(bomLines.bomRevisionId, bomIds)) : Promise.resolve([]),
+    routingIds.length
+      ? db
+          .select({ routingId: routingOperations.routingId, setupHours: routingOperations.setupHours, runHoursPerUnit: routingOperations.runHoursPerUnit, outsideCostPerUnit: routingOperations.outsideCostPerUnit, rate: workCenters.hourlyRate })
+          .from(routingOperations)
+          .leftJoin(workCenters, eq(workCenters.id, routingOperations.workCenterId))
+          .where(inArray(routingOperations.routingId, routingIds))
+      : Promise.resolve([]),
+  ]);
+  const byId = new Map(all.map((i) => [i.id, i]));
+  const total = new Map<string, number>();
+  const parts = (itemId: string): { material: number; outside: number; setupLabor: number; runLabor: number } => {
+    const bom = bomOf.get(itemId);
+    let material = 0;
+    for (const l of bom ? lines.filter((x) => x.revId === bom.id) : []) material += unitTotal(l.componentItemId, new Set([itemId])) * Number(l.qty) * (1 + Number(l.scrapPct) / 100);
+    let outside = 0;
+    let setupLabor = 0;
+    let runLabor = 0;
+    const routing = byId.get(itemId)?.type === "make" ? routingOf.get(itemId) : undefined;
+    for (const op of routing ? ops.filter((o) => o.routingId === routing.id) : []) {
+      outside += Number(op.outsideCostPerUnit);
+      setupLabor += Number(op.setupHours) * Number(op.rate ?? 0);
+      runLabor += Number(op.runHoursPerUnit) * Number(op.rate ?? 0);
+    }
+    return { material, outside, setupLabor, runLabor };
+  };
+  // One unit at its own batch size, rounded the way rollUpCost rounds it.
+  function unitTotal(itemId: string, seen: Set<string>): number {
+    const known = total.get(itemId);
+    if (known !== undefined) return known;
+    const it = byId.get(itemId);
+    if (!it) throw new Error("Item not found");
+    if (seen.has(itemId)) throw new Error("BOM loop detected");
+    let t: number;
+    if (it.type === "buy" || it.type === "service") t = round4(Number(it.standardCost) || Number(it.lastCost) || Number(it.avgCost) || 0);
+    else {
+      const next = new Set(seen).add(itemId);
+      const bom = bomOf.get(itemId);
+      let material = 0;
+      for (const l of bom ? lines.filter((x) => x.revId === bom.id) : []) material += unitTotal(l.componentItemId, next) * Number(l.qty) * (1 + Number(l.scrapPct) / 100);
+      if (it.type === "make") {
+        const p = parts(itemId);
+        const c = costAt({ ...p, material }, Number(it.batchSize) || 1, overheadPct);
+        t = c.total;
+      } else t = round4(material);
+    }
+    total.set(itemId, t);
+    return t;
+  }
+  const out: Record<string, CostModel> = {};
+  for (const it of all) {
+    if (it.type !== "make" || it.status !== "active") continue;
+    try {
+      const p = parts(it.id);
+      out[it.id] = p;
+    } catch {
+      /* a BOM loop: the line editor falls back to the stored cost */
+    }
+  }
+  return out;
 }

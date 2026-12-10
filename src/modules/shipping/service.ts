@@ -117,7 +117,7 @@ export async function shipShipment(db: DbOrTx, actor: Actor, shipmentId: string,
   const lines = await db.select().from(shipmentLines).where(eq(shipmentLines.shipmentId, sh.id));
   const shippedAt = opts.shippedAt ?? new Date();
   // A company that does not run work orders keeps no stock of what it makes from a recipe:
-  // shipping one uses up the recipe, the way selling one over the counter does.
+  // shipping one uses up the recipe.
   const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, actor.orgId));
   const recipes = !modesOf(org?.settings).make;
   const kinds = recipes && lines.length ? await db.select({ id: items.id, type: items.type, sku: items.sku }).from(items).where(inArray(items.id, lines.map((l) => l.itemId))) : [];

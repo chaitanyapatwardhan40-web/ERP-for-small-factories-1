@@ -16,9 +16,6 @@ export const SAMPLE_PINS: Record<string, string> = {
   "Tom Okafor": "4444",
   "Elena Souza": "5555",
   "Jake Lindqvist": "6666",
-  "Zoe Marchetti": "2222",
-  "Kwame Asante": "3333",
-  "Lily Tran": "4444",
   "Dan Whitfield": "7777",
   "Maria Castellano": "9999",
 };

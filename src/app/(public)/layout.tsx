@@ -15,7 +15,7 @@ export default async function PublicLayout({ children }: { children: React.React
           </Link>
           <nav className="flex items-center gap-5 text-[13px] text-ink-2">
             <Link href="/for" className="hover:text-ink">
-              For your business
+              For your shop
             </Link>
             <Link href="/pricing" className="hover:text-ink">
               Pricing
@@ -36,7 +36,7 @@ export default async function PublicLayout({ children }: { children: React.React
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-5 py-10">{children}</main>
-      <footer className="mx-auto max-w-5xl px-5 pb-10 text-xs text-ink-3">Kitwise · one system for small businesses that sell, make, buy, serve and bill.</footer>
+      <footer className="mx-auto max-w-5xl px-5 pb-10 text-xs text-ink-3">Kitwise · one system for shops that make to order.</footer>
     </div>
   );
 }

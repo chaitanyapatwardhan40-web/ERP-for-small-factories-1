@@ -42,7 +42,7 @@ const qa = (fence: string): [string, string][] => [
   ],
   ["Do you support multi-factor sign-in?", "Yes: codes from an authenticator app, with recovery codes. An owner can require it for everyone in the company. Single sign-on (SSO) is not offered yet."],
   ["How are passwords kept?", "Hashed with scrypt and a salt per person; never stored or shown. New passwords must be at least 10 characters and not a common one; wrong tries are limited."],
-  ["Who at Kitwise can see our records?", "No one by default. The people who run the service see each company's name, version and billing and who its people are, not its records. To look at your records, for support, someone at your company adds them as a person, and the audit log shows it."],
+  ["Who at Kitwise can see our records?", "No one by default. The people who run the service see each company's name, plan and billing and who its people are, not its records. To look at your records, for support, someone at your company adds them as a person, and the audit log shows it."],
   ["Do you have SOC 2 or ISO 27001?", "Kitwise itself has not been audited. The hosting and database providers publish their own reports on their trust pages."],
   ["Has the application been penetration tested?", "Not by an outside firm yet. Report a problem to the support address and we answer within one business day."],
   ["What happens to our data if we cancel?", "The company becomes read-only and stays exportable. On request we erase it and confirm in writing; backups holding it age out within 30 days."],
@@ -98,7 +98,7 @@ export default async function TrustPage() {
           <li>The people your owner adds, each with a role: owner, office, floor, accountant (looks everywhere, changes only the books) or read-only.</li>
           <li>Customers see only their own orders, shipments and invoices in the portal, after signing in with a link sent to their email.</li>
           <li>Systems you connect see only what their API key allows, and every call is logged.</li>
-          <li>The people who run Kitwise see your company&apos;s name, version and billing and who its people are (name, email, whether they use two-factor sign-in), not your records, unless you add them as a person to help. What they do for you (a reset link, a temporary password, signing someone out) is in your audit log.</li>
+          <li>The people who run Kitwise see your company&apos;s name, plan and billing and who its people are (name, email, whether they use two-factor sign-in), not your records, unless you add them as a person to help. What they do for you (a reset link, a temporary password, signing someone out) is in your audit log.</li>
           <li>Every change is in the audit log with who made it and when.</li>
         </ul>
       </section>

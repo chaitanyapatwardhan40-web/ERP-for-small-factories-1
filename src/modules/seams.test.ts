@@ -106,7 +106,11 @@ describe("seals and roles", () => {
     const sealed = seal("EZTK-secret");
     expect(sealed).not.toContain("EZTK");
     expect(unseal(sealed)).toBe("EZTK-secret");
-    expect(unseal(sealed.slice(0, -2) + "AA")).toBeNull();
+    // One bit changed in the sealed data: the tag no longer matches.
+    const [v, iv, tag, data] = sealed.split(".");
+    const bytes = Buffer.from(data, "base64url");
+    bytes[0] ^= 1;
+    expect(unseal([v, iv, tag, bytes.toString("base64url")].join("."))).toBeNull();
   });
 
   it("lets the accountant look everywhere and change only the books", () => {

@@ -6,7 +6,7 @@ Each module: where it lives, its state machines, and the invariants a change mus
 Orgs, users, memberships with roles, sessions (random token, hashed in DB, 30-day cookie),
 audit log, per-org numbering, units, attachments (local disk or Vercel Blob). Roles → capabilities in
 `src/lib/tenancy.ts`. Onboarding creates the chart of accounts, posting rules, periods, four
-locations, units and one work center. `setup.ts` reads the first-hour checklist off the data for
+locations, units, and the work centers and inspection plans for the kind of shop (`src/lib/shops.ts`). `setup.ts` reads the first-hour checklist off the data for
 Today. `clone.ts` copies a company into a practice workspace: every org table in foreign-key order
 (`cloneOrder`), new ids throughout, ids inside JSON remapped too; history, files and sessions are
 left out; `settings.practiceOf` marks the copy; reset wipes it children first and copies again.
@@ -14,16 +14,23 @@ left out; `settings.practiceOf` marks the copy; reset wipes it children first an
 normalized names, Dice similarity on bigrams, same email, phone or address) and merges two records
 by walking every org table for the columns that point at them.
 
-## Kinds of business (`src/lib/modes.ts`, `src/lib/nav.ts`, `src/content`)
-`orgs.settings.modes` holds five switches (make, stock, serve, retail, sellOnline) and
-`businessType` the starter set they came from. `navFor(modes)` builds the menu; a `NavItem` with
+## Kinds of shop (`src/lib/modes.ts`, `src/lib/shops.ts`, `src/lib/nav.ts`, `src/content`)
+`orgs.settings.modes` holds four switches (make, stock, serve, sellOnline) and `businessType` what
+the company said it does: a shop type (machining, fabrication, molding, assembly, other) for a
+company signing up now, or manufacturer, wholesaler, services or online for one set up before.
+Every shop type starts with make and stock. `shopProfile(type)` gives what sign-up makes: work
+centers with starting rates, OUT for steps a vendor does, the outside processes the setup checklist
+names, and first-article (or first-shot) and final inspection plans; `settings.shop.workCenters`
+records how many centers it made, so the checklist knows when they were checked (one edited, or
+one more). `navFor(modes)` builds the menu; a `NavItem` with
 `modes` shows when any of them is on and one with `unless` is left out of the menu when any of
 those is on. `hiddenByModes(path, modes)` tells the layout to show the "switched off" notice and
 the assistant not to offer the screen. `labelsFor`, `typeLabel` and `keepsStock` supply the words
 and the tests pages use. A mode hides; it never deletes or blocks a service function. Pages read
 the modes with `orgModes` / `orgProfile` and branch in JSX; services stay mode-free, with two
 exceptions that follow from "no work orders": shipping a `make` item uses up its recipe, and such
-an item is never a backorder (counter sales always treat a `make` item as a recipe). Guides (`business.ts`), walkthrough paths
+an item is never a backorder. Guides (`business.ts`: job shops and contract manufacturing in public, the
+older trading and services ones kept for those companies), walkthrough paths
 (`walkthrough.ts`) and help entries (`help.ts`, tagged with `modes` and `path`) are data; a test
 checks that every screen a guide or a walkthrough step points at is in that trade's menu.
 
@@ -38,14 +45,6 @@ them billed; fixed price bills an amount with a description. Both post `sales.in
 billed, unbilled, earned and margin; earned on an open fixed-price job is price × min(1, hours ÷
 budget hours), on a closed one what was billed. `projectFromQuote` accepts the quote, sets the
 budget to its subtotal and makes a task per line.
-
-## Counter sales (`src/modules/retail`)
-Daily sale: draft → posted → void. `recordDailySale` stores quantities per product and the tender;
-`postDailySale` explodes each `make` product through its active BOM and takes each `buy` product
-as itself, moves stock once per ingredient for the whole day (type `ship`, negative stock allowed
-so a late delivery entry does not block the till), and posts `retail.sale`, `retail.tax`,
-`retail.cogs` and `retail.cash_short` / `retail.cash_over`. `voidDailySale` reverses the entries
-and returns the stock. `retailSummary` feeds Today, the list and Reports.
 
 ## Backorders (`src/modules/sales/backorders.ts`)
 A read model, no tables: open lines of confirmed orders in promise order, stock on hand handed out
@@ -80,7 +79,13 @@ front line are left alone, and the demo clock leaves their dates alone too.
 ## Items, BOMs, routings (`src/modules/items`)
 BOM revisions (draft/active/obsolete); new revision copies lines and obsoletes the old one. Routing
 operations with work center, setup hours, run hours per unit, optional outside vendor and cost.
-`rollUpCost` recurses make items, applies scrap and the overhead policy; `explodeForWorkOrder`
+`rollUpCost(db, org, item, policy, lotSize)` recurses make items, applies scrap and the overhead
+policy, and spreads each routing's setup over the lot size given (a quote line's or a job's
+quantity), else the item's `batch_size`; a sub-assembly is costed at its own batch size.
+`costModels` gives every made part's material, outside work, setup labour and run labour per unit
+in a few queries, unrounded, so the quote form can cost a line at any quantity (`costAt`,
+`src/lib/costing.ts`); a test holds it to `rollUpCost`. Costs are rounded once, on the result.
+`explodeForWorkOrder`
 flattens phantoms (their parts take the phantom line's step) and merges duplicates. Where-used is a
 query. A BOM line may name the routing step it is used at (`op_seq`, blank = the last step) and a
 routing step may be marked `backflush`; both are copied to the work order.
@@ -88,7 +93,7 @@ routing step may be marked `backflush`; both are copied to the work order.
 ## Sales (`src/modules/sales`)
 Quote: draft → sent → accepted | lost | expired. Accepting creates the order (every line needs an
 item), or a project where projects are switched on. A line that names an item and arrives with no
-cost figures takes the item's cost build-up. Order: draft → confirmed → in_production → partially_shipped → shipped → invoiced → closed,
+cost figures takes the item's cost build-up at the line's quantity (`estimateLine`). Order: draft → confirmed → in_production → partially_shipped → shipped → invoiced → closed,
 or cancelled (not after shipping). Line changes after confirmation are logged in `order_changes`.
 Status is recomputed from line quantities.
 
@@ -97,7 +102,8 @@ PO: draft → sent → confirmed → partially_received → received → closed,
 receipt). Receipt lines create inventory receipts at PO cost (or WIP for outside processing). Bills
 from a PO cover received-not-billed quantity; expense bills post to a chosen expense subtype.
 Shortage report = demand (open WO materials + confirmed order lines for buy items) − stock − open
-POs, topped up to reorder quantity; one PO per preferred vendor from the selection.
+POs, topped up to reorder quantity; one PO per preferred vendor from the selection. Its lead time
+is the item's own, else the vendor's for that item, else the vendor's.
 
 ## Inventory (`src/modules/inventory`)
 Append-only transactions; signed quantities; moving weighted average per item (org-wide); transfers
@@ -110,8 +116,9 @@ a transfer moves each lot as itself.
 ## Production (`src/modules/production`)
 WO: planned → released → in_progress → complete → closed, or cancelled (only with no cost on it).
 Materials exploded at creation; operations copied from the routing with planned hours × qty. Issue
-posts WIP/inventory. Labour entries (clock in/out or manual) post WIP/labour absorbed at the employee's
-loaded rate. Completion applies overhead, splits cost between good and scrapped units, moves good
+posts WIP/inventory. Labour entries (clock in/out or manual) post WIP/labour absorbed at the step's
+work center rate, the rate the estimate used (`laborRate`); a step with no work center, or a
+center with no rate, uses the person's rate. The rate is kept on the entry. Completion applies overhead, splits cost between good and scrapped units, moves good
 units to stock at actual unit cost, and marks the sales order line's order status. Backflush:
 reporting good or scrapped units on a step marked backflush issues the parts used at it for the
 units reported so far (per-unit requirement × units, less what is already issued, so nothing is
@@ -221,7 +228,7 @@ Read-only; used by Today, the digest and the assistant.
 ## Number questions (`src/modules/reports/summary-spec.ts`, `summary.ts`)
 `parseSummary(text, asOf)`: measure, breakdown and period from words, or a reason the breakdown
 does not fit, or null. `summarize(db, orgId, spec)`: one grouped query per source (two for
-sales with counter sales and for hours), rows biggest first with the rest as one, or every
+hours), rows biggest first with the rest as one, or every
 month or week of the period, the total summed before rounding, `how` in words and `sql` as it
 ran. `askNumbers` tries the words first and, with a key, the model's rephrasing once.
 
@@ -306,10 +313,12 @@ HMAC-SHA256 of "t.body">`), retried with backoff, each delivery listed with the 
 `handleApi` also answers 403 `read_only` to a change for a read-only company, and runs each route
 under the database fence.
 
-## Versions and billing (`src/lib/editions.ts`, `src/modules/billing`)
-A version bounds the parts a company may switch on (`withinEdition`, applied in `modesOf`):
-Trade (stock, sellOnline), Make (make, stock, sellOnline), Services (serve), Counter (retail,
-stock), Everything. Prices from `NEXT_PUBLIC_PRICE_<VERSION>`, else `NEXT_PUBLIC_PRICE_MONTHLY`.
+## The plan and billing (`src/lib/editions.ts`, `src/modules/billing`)
+The plan is the version `make` (`PLAN`): sign-up, pricing and Billing offer only it. Trade (stock,
+sellOnline), Services (serve) and Everything stay for companies set up before and for the operator;
+migration 0011 moved the companies on Counter to Trade. A version bounds the parts a company may
+switch on (`withinEdition`, applied in `modesOf`). Every version costs `NEXT_PUBLIC_PRICE_MONTHLY`
+($349 when it is unset).
 `billing` holds one row per company (`settings.edition` mirrors its version): status
 (`trialing`, `active`, `past_due`, `canceled`, `manual`), trial end, Stripe customer and
 subscription, period end, cancel at period end, when a payment first failed, paid to (manual),
@@ -326,7 +335,7 @@ Stripe is plain REST (`stripe.ts`): a price per version, amount and currency fou
 `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed` and subscription checkouts
 (`syncSubscription`); the return from Checkout reads the session before Billing renders
 (`/settings/billing/return`). Go-live is the first non-void invoice from a shipment or a
-project, or the first posted day of sales; the guarantee (coupon `kitwise_golive_3m`, 100% off
+project; the guarantee (coupon `kitwise_golive_3m`, 100% off
 for three months) is due from two days before the 30th day if the company is not live, applied
 at checkout or by `billingHousekeeping` in the morning job, which also emails the owners of a
 trial with no card once three days before it ends (`trial_mail_at`) and once when it locks

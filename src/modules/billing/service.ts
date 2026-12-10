@@ -3,7 +3,7 @@ import type { DbOrTx } from "@/lib/db";
 import { billing, memberships, orgs, users } from "@/lib/db/schema";
 import { audit } from "@/lib/audit";
 import { appUrl } from "@/lib/env";
-import { EDITION_INFO, editionPrice, isEdition, type Edition } from "@/lib/editions";
+import { EDITION_INFO, editionPrice, isEdition, PLAN, type Edition } from "@/lib/editions";
 import { DEFAULT_MODES, type Modes } from "@/lib/modes";
 import { addDays, fmtDate, today } from "@/lib/money";
 import { fmtPrice, SUPPORT } from "@/lib/pricing";
@@ -252,7 +252,7 @@ export async function billingHousekeeping(db: DbOrTx, fetchFn: Fetch = fetch, no
     if (row.status === "trialing" && !row.stripeSubscriptionId && !row.compUntil) {
       const left = Math.ceil((row.trialEndsAt.getTime() - now.getTime()) / 86_400_000);
       const ends = fmtDate(row.trialEndsAt.toISOString().slice(0, 10));
-      const version = `${EDITION_INFO[row.edition].label} version at ${fmtPrice(editionPrice(row.edition))} a month`;
+      const version = `${row.edition === PLAN ? "plan" : `${EDITION_INFO[row.edition].label} version`} at ${fmtPrice(editionPrice(row.edition))} a month`;
       try {
         if (left > 0 && left <= 3 && !row.trialMailAt) {
           const sent = await mailOwners(
@@ -272,7 +272,7 @@ export async function billingHousekeeping(db: DbOrTx, fetchFn: Fetch = fetch, no
             row.orgId,
             sender,
             (company) => `${company} is read-only on Kitwise`,
-            (company) => [`The Kitwise trial for ${company} ended on ${ends}, so the company is read-only. Everything is kept, and you can still look at it and export it.`, `To keep working, choose a version and add a card in Settings, Billing; the company opens again at once.`],
+            (company) => [`The Kitwise trial for ${company} ended on ${ends}, so the company is read-only. Everything is kept, and you can still look at it and export it.`, `To keep working, add a card in Settings, Billing; the company opens again at once.`],
           );
           if (sent) {
             await db.update(billing).set({ lockedMailAt: now }).where(eq(billing.id, row.id));

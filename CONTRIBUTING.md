@@ -27,11 +27,13 @@ src/app/portal        the customer portal: its own sign-in cookie, no ERP layout
 src/app/order         the order page customers order from
 src/components/ui     Button, fields, ActionForm/SubmitButton, PageHeader/Card/Badge/Stat/Tabs/DL
 src/components/forms  shared form pieces (line editor, party forms, attachments, journal form)
-src/app/(public)      pages anyone can read: /for (how each kind of business uses it), pricing, status, changelog
+src/app/(public)      pages anyone can read: /for (how job shops and contract manufacturers use it), pricing, status, changelog
 src/lib               db (schema, factory, seeds, demo clock), auth, tenancy, numbering, audit, forms, money
-src/lib/modes.ts      the parts a company switches on (make, stock, serve, retail) and the words that follow
+src/lib/modes.ts      the parts a company switches on (make, stock, serve, sellOnline), the kinds of shop, and the words that follow
+src/lib/shops.ts      what each kind of shop starts with: work centers and rates, OUT, inspection plans
+src/lib/costing.ts    a made part's cost at any quantity from its cost model (the quote form and the server agree)
 src/lib/nav.ts        the menu, filtered by those parts
-src/content           text as data: help entries, one walkthrough per kind of business, the business guides
+src/content           text as data: help entries, the walkthrough paths, the guides for each kind of shop
 src/modules/<m>       service.ts (domain logic, takes db/tx + actor), actions.ts ("use server"), tests
 src/modules/assistant command parser (service.ts) and the confirm-then-execute actions behind Ctrl/Cmd+K
 src/modules/reading   vendors' bills and customers' POs read into proposals (PDF text, or the model)
@@ -66,7 +68,7 @@ scripts/              demo snapshot builder
 9. **A mode hides, it never deletes.** What a company has switched on (`orgs.settings.modes`)
    decides which screens, cards, help entries and assistant commands it is shown. Pages branch on
    it; services do not, except where "no work orders" changes what a `make` item is (a recipe used
-   up on sale or shipment). A new screen goes into `NAV` in `src/lib/nav.ts` with the modes it
+   up on shipment). A new screen goes into `NAV` in `src/lib/nav.ts` with the modes it
    belongs to. Text that changes by trade comes from `labelsFor` / `typeLabel`, not from a page.
 10. **Sample data carries no dates in text.** Demo mode moves every date column forward to today
     when it loads the image (`src/lib/db/demo-clock.ts`); a date or month name written into a
@@ -107,7 +109,8 @@ scripts/              demo snapshot builder
     order page, a device), checks the lock itself: `accessFor(db, orgId).state === "locked"`.
     Events from outside about money or goods already moving (a payment, a tracking scan, a
     Shopify order) are still recorded. Parts outside the company's version stay off: `modesOf`
-    clamps by `settings.edition`, and only `setEdition` changes it.
+    clamps by `settings.edition`, and only `setEdition` changes it. New companies are on the plan
+    (`PLAN`, the version `make`); the older versions are kept for the companies on them.
 19. **Work for outsiders runs under the fence.** A route an outsider drives (the API, the portal,
     the order page, a webhook) does its company's work inside `fenced(db, orgId, fn)`
     (`src/lib/db/fence.ts`), called with the database itself, never inside another transaction.
@@ -125,6 +128,11 @@ scripts/              demo snapshot builder
     50 seconds (pages that read set `maxDuration = 60`).
 22. **A flag says what it rests on.** A rule in `src/modules/flags` returns its evidence in
     numbers and a link to the record, and changes nothing.
+23. **An estimate and a job cost the same way.** Hours are costed at the work center's rate in the
+    estimate (`rollUpCost`, `costModels`) and on the job (`laborRate`); the setup is spread over
+    the quantity quoted or made, else the part's batch size; costs are rounded once, on the result.
+    The quote form (`costAt`) and the server (`estimateLine`) must give the same figures.
+    `src/modules/shops.test.ts` follows a job against a hand calculation and must keep passing.
 
 ## Conventions
 
@@ -148,8 +156,8 @@ scripts/              demo snapshot builder
 
 ```
 npm run dev            # http://localhost:3000, embedded database in ./.data
-npm run db:seed        # four sample companies (owner@kitwise.demo / kitwise-demo); db:reset wipes ./.data first
-npm run test           # vitest: cost roll-up, quote-to-cash with books, importer, projects, counter sales, the sample companies
+npm run db:seed        # the sample companies (owner@kitwise.demo / kitwise-demo); db:reset wipes ./.data first
+npm run test           # vitest: cost roll-up, quote-to-cash with books, a job shop's costs by hand, importer, projects, the sample companies
 npm run typecheck && npm run lint && npm run build
 npm run db:generate    # after editing src/lib/db/schema/*
 npm run demo:snapshot  # rebuild data/demo.tar.gz, the database image used by demo mode
@@ -179,5 +187,6 @@ through `interpret` again. Number questions go through `parseSummary` and come b
 
 Row-level security on the screens people use (the fence covers what outsiders reach), email
 in (reading is built; the inbox is not), bank feeds, a live accounting sync (the export covers the month), EDI, a vendor portal,
-finite scheduling, multi-currency, sales-tax services, payroll, unit conversions, a till. See
+finite scheduling, multi-currency, sales-tax services, payroll, unit conversions, estimating a part
+never made from its drawing. See
 `docs/specs/roadmap.md`.

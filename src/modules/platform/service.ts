@@ -1,11 +1,12 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
-import { billing, locations, memberships, orgs, units, users, workCenters } from "@/lib/db/schema";
+import { billing, inspectionPlans, locations, memberships, orgs, units, users, workCenters } from "@/lib/db/schema";
 import { EDITION_INFO, editionFor, editionForType } from "@/lib/editions";
+import { shopProfile } from "@/lib/shops";
 import { TRIAL_DAYS } from "@/modules/billing/access";
 import { hashPassword } from "@/lib/auth/password";
 import { seedBooks } from "@/modules/books/service";
-import { BUSINESS_TYPES, businessTypeOf, modesOf, type BusinessType, type Modes } from "@/lib/modes";
+import { businessTypeOf, modesForType, modesOf, type BusinessType, type Modes } from "@/lib/modes";
 
 export class PlatformError extends Error {}
 
@@ -29,11 +30,11 @@ export async function registerUser(db: DbOrTx, input: { email: string; name: str
   return user;
 }
 
-/** Create a factory with the defaults a shop needs on day one. */
+/** Create a shop with the defaults it needs on day one: places for stock, the books, units, and work centers for its kind of work. */
 export async function createOrg(db: DbOrTx, input: { name: string; ownerUserId: string; overheadPct?: number; taxRatePct?: number; businessType?: BusinessType; modes?: Partial<Modes> }) {
-  const type = BUSINESS_TYPES.find((t) => t.id === (input.businessType ?? "manufacturer")) ?? BUSINESS_TYPES[0];
-  const modes: Modes = { ...type.modes, ...(input.modes ?? {}) };
-  // The trial starts on the version that fits what the company said it does, or a bigger one if it asked for more parts.
+  const type = { id: input.businessType ?? "manufacturer" };
+  const modes: Modes = { ...modesForType(type.id), ...(input.modes ?? {}) };
+  // The trial starts on the plan (a shop), or on the older version that fits a company of another trade.
   const typeEdition = editionForType(type.id);
   const fits = (Object.keys(modes) as (keyof Modes)[]).every((k) => !modes[k] || EDITION_INFO[typeEdition].parts.includes(k));
   const edition = fits ? typeEdition : editionFor(modes);
@@ -84,8 +85,11 @@ export async function createOrg(db: DbOrTx, input: { name: string; ownerUserId: 
       ["hr", "Hours"],
     ].map(([code, name]) => ({ orgId: org.id, code, name })),
   );
-  await db.insert(workCenters).values({ orgId: org.id, code: "ASM", name: "Assembly", hourlyRate: 45, capacityHoursPerDay: 8 });
-  return org;
+  const profile = shopProfile(type.id);
+  await db.insert(workCenters).values(profile.centers.map((c) => ({ orgId: org.id, ...c })));
+  if (profile.plans.length) await db.insert(inspectionPlans).values(profile.plans.map((p) => ({ orgId: org.id, ...p })));
+  await db.update(orgs).set({ settings: { ...org.settings, shop: { workCenters: profile.centers.length } } }).where(eq(orgs.id, org.id));
+  return { ...org, settings: { ...org.settings, shop: { workCenters: profile.centers.length } } };
 }
 
 export async function addMember(db: DbOrTx, orgId: string, email: string, role: "owner" | "office" | "shop" | "accountant" | "readonly") {

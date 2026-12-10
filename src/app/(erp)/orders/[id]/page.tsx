@@ -369,7 +369,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               </Card>
             </div>
           ) : null}
-          {o.status !== "draft" && o.status !== "cancelled" ? <MarginCard m={margin} lines={margin.lines} note="Estimated cost is the quote's cost build-up where the order came from one, else the item's standard cost. Actual cost is what the work orders for it cost, or the average cost at shipping." /> : null}
+          {o.status !== "draft" && o.status !== "cancelled" ? <MarginCard m={margin} lines={margin.lines} note="Estimated cost is the quote's cost build-up where the order came from one, else the item's cost build-up at the line's quantity. Actual cost is what the work orders for it cost, or the average cost at shipping." /> : null}
           {changes.length ? (
             <Card title="Change log">
               <ul className="space-y-1 text-sm">

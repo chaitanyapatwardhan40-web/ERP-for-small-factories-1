@@ -5,10 +5,9 @@ import { bomLines, bomRevisions, customers, employees, invoices, items, journalL
 import { balanceOfSubtype, seedBooks } from "@/modules/books/service";
 import { moveStock, onHand } from "@/modules/inventory/service";
 import { addExpense, createProject, deleteProject, invoiceProject, logTime, projectFromQuote, projectSummary, setProjectStatus, startTimer, stopTimer, unbilled } from "@/modules/projects/service";
-import { recordDailySale, retailSummary, voidDailySale } from "@/modules/retail/service";
 import { createInvoiceFromShipment, shipOrderInFull, voidInvoice } from "@/modules/shipping/service";
 import { createQuote } from "@/modules/sales/service";
-import { BUSINESS_TYPES, labelsFor, modesOf, typeLabel } from "@/lib/modes";
+import { BUSINESS_TYPE_IDS, SHOP_MODES, SHOP_TYPES, isShopType, labelsFor, modesForType, modesOf, typeLabel, type BusinessType } from "@/lib/modes";
 import { hiddenByModes, navFor } from "@/lib/nav";
 import { backorders } from "@/modules/sales/backorders";
 import { confirmOrder, createOrder, deleteOrder } from "@/modules/sales/service";
@@ -48,32 +47,36 @@ beforeAll(async () => {
 });
 
 describe("modes", () => {
-  it("gives each kind of business its own menu", () => {
-    const of = (t: string) => BUSINESS_TYPES.find((b) => b.id === t)!.modes;
-    const hrefs = (t: string) => navFor(of(t)).flatMap((g) => g.items.map((i) => i.href));
-    expect(hrefs("manufacturer")).toContain("/work-orders");
-    expect(hrefs("manufacturer")).not.toContain("/projects");
+  it("starts every kind of shop with making and stock, and keeps the older trades' menus", () => {
+    const hrefs = (t: BusinessType) => navFor(modesForType(t)).flatMap((g) => g.items.map((i) => i.href));
+    for (const t of SHOP_TYPES) {
+      expect(modesForType(t.id)).toEqual(SHOP_MODES);
+      const h = hrefs(t.id);
+      for (const screen of ["/work-orders", "/schedule", "/shop-floor", "/quality", "/purchasing/shortages", "/inventory", "/shipments", "/maintenance"]) expect(h).toContain(screen);
+      for (const screen of ["/projects", "/time", "/sales", "/orders/backorders"]) expect(h).not.toContain(screen);
+    }
     expect(hrefs("services")).toContain("/projects");
     expect(hrefs("services")).toContain("/time");
     expect(hrefs("services")).not.toContain("/work-orders");
     expect(hrefs("services")).not.toContain("/inventory");
     expect(hrefs("wholesaler")).toContain("/inventory");
+    expect(hrefs("wholesaler")).toContain("/orders/backorders");
     expect(hrefs("wholesaler")).not.toContain("/shop-floor");
-    expect(hrefs("cafe")).toContain("/sales");
-    expect(hrefs("cafe")).not.toContain("/work-orders");
     // The same screen is never listed twice, and core screens are always there.
-    for (const t of BUSINESS_TYPES) {
-      const h = hrefs(t.id);
+    for (const t of BUSINESS_TYPE_IDS) {
+      const h = hrefs(t);
       expect(new Set(h).size).toBe(h.length);
       for (const core of ["/", "/customers", "/quotes", "/vendors", "/purchasing", "/invoices", "/bills", "/books", "/people", "/settings"]) expect(h).toContain(core);
     }
-    expect(navFor(of("cafe")).flatMap((g) => g.items).find((i) => i.href === "/items")!.label).toBe("Menu & stock");
-    expect(hiddenByModes("/work-orders/abc", of("services"))).toBe(true);
-    expect(hiddenByModes("/projects/abc", of("services"))).toBe(false);
-    expect(hiddenByModes("/items/abc", of("services"))).toBe(false);
-    expect(hiddenByModes("/customers", of("cafe"))).toBe(false);
-    // A company from before modes existed behaves as a maker who keeps stock.
-    expect(modesOf({})).toMatchObject({ make: true, stock: true, serve: false, retail: false });
+    expect(hiddenByModes("/work-orders/abc", modesForType("services"))).toBe(true);
+    expect(hiddenByModes("/projects/abc", modesForType("services"))).toBe(false);
+    expect(hiddenByModes("/items/abc", modesForType("services"))).toBe(false);
+    expect(hiddenByModes("/projects", SHOP_MODES)).toBe(true);
+    // A company from before modes existed behaves as a shop; a part that no longer exists is ignored.
+    expect(modesOf({})).toEqual({ make: true, stock: true, serve: false, sellOnline: false });
+    expect(modesOf({ modes: { make: false, stock: true, retail: true } as never })).toEqual({ make: false, stock: true, serve: false, sellOnline: false });
+    expect(isShopType("machining")).toBe(true);
+    expect(isShopType("cafe")).toBe(false);
   });
 });
 
@@ -158,84 +161,40 @@ describe("projects", () => {
   });
 });
 
-describe("counter sales", () => {
-  it("posts a day: revenue, tax, the till, and the ingredients each recipe uses", async () => {
-    const mk = async (sku: string, name: string, type: "buy" | "make", cost: number, price = 0) => {
-      const [it] = await db.insert(items).values({ orgId: actor.orgId, sku, name, type, uom: "ea", standardCost: cost, lastCost: cost, salesPrice: price }).returning();
+describe("no work orders", () => {
+  it("ships something made from a recipe by using up the recipe", async () => {
+    // A company that runs no work orders: a gift basket is put together when it ships.
+    const part = async (sku: string, cost: number, onHandQty: number) => {
+      const [it] = await db.insert(items).values({ orgId: actor.orgId, sku, name: sku, type: "buy", uom: "ea", standardCost: cost }).returning();
+      await moveStock(db, { orgId: actor.orgId, userId: actor.userId, itemId: it.id, locationId: id.loc, qty: onHandQty, unitCost: cost, type: "receipt", refType: "opening", date: D, glEvent: "inventory.opening" });
       return it.id;
     };
-    const beans = await mk("BEANS", "Espresso beans (g)", "buy", 0.02);
-    const milk = await mk("MILK", "Whole milk (ml)", "buy", 0.001);
-    const cup = await mk("CUP-12", "Cup 12oz", "buy", 0.1);
-    const croissant = await mk("CROISSANT", "Butter croissant", "buy", 1.5, 3.75);
-    const latte = await mk("LATTE-12", "Latte 12oz", "make", 0, 5);
-    const [rev] = await db.insert(bomRevisions).values({ orgId: actor.orgId, itemId: latte, rev: "A", status: "active" }).returning();
+    const jar = await part("JAR", 1.25, 100);
+    const box = await part("BOX", 0.5, 50);
+    const [basket] = await db.insert(items).values({ orgId: actor.orgId, sku: "BASKET", name: "Gift basket", type: "make", uom: "ea", salesPrice: 12 }).returning();
+    const [rev] = await db.insert(bomRevisions).values({ orgId: actor.orgId, itemId: basket.id, rev: "A", status: "active" }).returning();
     await db.insert(bomLines).values([
-      { orgId: actor.orgId, bomRevisionId: rev.id, componentItemId: beans, qty: 18 },
-      { orgId: actor.orgId, bomRevisionId: rev.id, componentItemId: milk, qty: 240 },
-      { orgId: actor.orgId, bomRevisionId: rev.id, componentItemId: cup, qty: 1 },
+      { orgId: actor.orgId, bomRevisionId: rev.id, componentItemId: jar, qty: 3, position: 10 },
+      { orgId: actor.orgId, bomRevisionId: rev.id, componentItemId: box, qty: 1, position: 20 },
     ]);
-    for (const [itemId, qty, cost] of [[beans, 1000, 0.02], [milk, 10000, 0.001], [cup, 100, 0.1], [croissant, 12, 1.5]] as [string, number, number][]) {
-      await moveStock(db, { orgId: actor.orgId, itemId, locationId: id.loc, qty, unitCost: cost, type: "receipt", refType: "opening", date: D, glEvent: "inventory.opening" });
-    }
-    const cashBefore = await balanceOfSubtype(db, actor.orgId, "cash");
-    const revBefore = await balanceOfSubtype(db, actor.orgId, "revenue");
-    const invBefore = await balanceOfSubtype(db, actor.orgId, "inventory");
-    const sale = await recordDailySale(db, actor, { saleDate: D, lines: [{ itemId: latte, qty: 10 }, { itemId: croissant, qty: 4 }], cash: 20, card: 50, locationId: id.loc });
-    expect(sale.status).toBe("posted");
-    expect(Number(sale.subtotal)).toBe(65);
-    expect(Number(sale.tax)).toBe(5.2);
-    expect(Number(sale.total)).toBe(70.2);
-    expect(Number(sale.cashVariance)).toBe(-0.2);
-    expect(Number(sale.cogs)).toBe(13);
-    expect(await onHand(db, actor.orgId, beans)).toBe(820);
-    expect(await onHand(db, actor.orgId, milk)).toBe(7600);
-    expect(await onHand(db, actor.orgId, cup)).toBe(90);
-    expect(await onHand(db, actor.orgId, croissant)).toBe(8);
-    expect(await balanceOfSubtype(db, actor.orgId, "cash")).toBe(cashBefore + 70);
-    expect(await balanceOfSubtype(db, actor.orgId, "revenue")).toBe(revBefore + 65);
-    expect(await balanceOfSubtype(db, actor.orgId, "inventory")).toBe(invBefore - 13);
-    expect(await balanced()).toBe(true);
-    const r = await retailSummary(db, actor.orgId, 7, D);
-    expect(r.revenue).toBe(65);
-    expect(r.marginPct).toBe(80);
-    expect(r.top[0].description).toBe("Latte 12oz");
-    await voidDailySale(db, actor, sale.id, "counted wrong");
-    expect(await onHand(db, actor.orgId, beans)).toBe(1000);
-    expect(await onHand(db, actor.orgId, croissant)).toBe(12);
-    expect(await balanceOfSubtype(db, actor.orgId, "cash")).toBe(cashBefore);
-    expect(await balanceOfSubtype(db, actor.orgId, "inventory")).toBe(invBefore);
-    expect(await balanced()).toBe(true);
-    id.latte = latte;
-    id.croissant = croissant;
-    id.beans = beans;
-    id.milk = milk;
-    id.cup = cup;
-  });
-
-  it("ships a catering order of something made from a recipe by using up the recipe", async () => {
-    // This company runs no work orders: a latte is put together when it sells.
     const [org] = await db.select().from(orgs).where(eq(orgs.id, actor.orgId));
-    await db.update(orgs).set({ settings: { ...org.settings, modes: { make: false, stock: true, retail: true } } }).where(eq(orgs.id, actor.orgId));
-    const order = await createOrder(db, actor, { customerId: id.cust, orderDate: D, promisedDate: D, lines: [{ itemId: id.latte, qty: 20 }, { itemId: id.croissant, qty: 6 }] });
+    await db.update(orgs).set({ settings: { ...org.settings, modes: { make: false, stock: true } } }).where(eq(orgs.id, actor.orgId));
+    const order = await createOrder(db, actor, { customerId: id.cust, orderDate: D, promisedDate: D, lines: [{ itemId: basket.id, qty: 10 }] });
     await confirmOrder(db, actor, order.id, { overrideCredit: true });
-    // Nothing is "short": there is no shelf of lattes to run out of.
-    expect((await backorders(db, actor.orgId, D)).lines.map((l) => l.sku)).not.toContain("LATTE-12");
+    // Nothing is "short": there is no shelf of baskets to run out of.
+    expect((await backorders(db, actor.orgId, D)).lines.map((l) => l.sku)).not.toContain("BASKET");
     const invBefore = await balanceOfSubtype(db, actor.orgId, "inventory");
     const sh = await shipOrderInFull(db, actor, order.id, id.loc, { shippedAt: new Date(`${D}T09:00:00`) });
-    expect(await onHand(db, actor.orgId, id.latte)).toBe(0);
-    expect(await onHand(db, actor.orgId, id.beans)).toBe(1000 - 20 * 18);
-    expect(await onHand(db, actor.orgId, id.milk)).toBe(10000 - 20 * 240);
-    expect(await onHand(db, actor.orgId, id.cup)).toBe(100 - 20);
-    expect(await onHand(db, actor.orgId, id.croissant)).toBe(12 - 6);
-    // Cost of the sale: 20 lattes at 0.70 of ingredients each, 6 croissants at 1.50.
-    expect(await balanceOfSubtype(db, actor.orgId, "inventory")).toBe(invBefore - 20 * 0.7 - 6 * 1.5);
+    expect(await onHand(db, actor.orgId, basket.id)).toBe(0);
+    expect(await onHand(db, actor.orgId, jar)).toBe(100 - 30);
+    expect(await onHand(db, actor.orgId, box)).toBe(50 - 10);
+    expect(await balanceOfSubtype(db, actor.orgId, "inventory")).toBe(invBefore - 10 * (3 * 1.25 + 0.5));
     const inv = await createInvoiceFromShipment(db, actor, { shipmentId: sh.id, issueDate: D, taxRatePct: 8 });
-    expect(Number(inv.subtotal)).toBe(20 * 5 + 6 * 3.75);
+    expect(Number(inv.subtotal)).toBe(120);
     expect(await balanced()).toBe(true);
-    // A factory, by contrast, ships the finished item itself and refuses when there is none.
+    // A shop, by contrast, ships the finished item itself and refuses when there is none.
     await db.update(orgs).set({ settings: org.settings }).where(eq(orgs.id, actor.orgId));
-    const again = await createOrder(db, actor, { customerId: id.cust, orderDate: D, promisedDate: D, lines: [{ itemId: id.latte, qty: 1 }] });
+    const again = await createOrder(db, actor, { customerId: id.cust, orderDate: D, promisedDate: D, lines: [{ itemId: basket.id, qty: 1 }] });
     await confirmOrder(db, actor, again.id, { overrideCredit: true });
     // As the screens do it: one transaction, so the refused shipment leaves nothing behind.
     await expect(db.transaction((tx) => shipOrderInFull(tx, actor, again.id, id.loc))).rejects.toThrow();
@@ -274,58 +233,53 @@ describe("backorders", () => {
 });
 
 describe("guides", () => {
-  it("shows each business only the help and the walkthrough that fit it", () => {
-    const of = (t: string) => BUSINESS_TYPES.find((b) => b.id === t)!;
-    const slugs = (t: string) => helpFor(of(t).modes, of(t).id).map((e) => e.slug);
-    expect(slugs("cafe")).toContain("daily-sales");
-    expect(slugs("cafe")).toContain("recipe");
-    expect(slugs("cafe")).not.toContain("work-order");
-    expect(slugs("cafe")).not.toContain("project");
+  it("shows each company only the help and the walkthrough that fit it", () => {
+    const slugs = (t: BusinessType) => helpFor(modesForType(t), t).map((e) => e.slug);
+    expect(slugs("machining")).toContain("work-order");
+    expect(slugs("machining")).toContain("shop-floor");
+    expect(slugs("machining")).toContain("inspection");
+    expect(slugs("machining")).not.toContain("project");
     expect(slugs("services")).toContain("project-invoice");
-    expect(slugs("services")).not.toContain("daily-sales");
     expect(slugs("services")).not.toContain("stock");
     expect(slugs("wholesaler")).toContain("backorders");
     expect(slugs("wholesaler")).not.toContain("shop-floor");
-    expect(slugs("manufacturer")).toContain("work-order");
-    // One walkthrough each, never another trade's.
-    for (const t of BUSINESS_TYPES) {
-      const steps = slugs(t.id).filter((x) => x.startsWith("walkthrough-"));
-      const path = pathFor(t.id).id;
-      expect(steps.length).toBe(pathFor(t.id).steps.length);
+    // One walkthrough each, never another trade's; every shop follows the manufacturing one.
+    for (const t of BUSINESS_TYPE_IDS) {
+      const steps = slugs(t).filter((x) => x.startsWith("walkthrough-"));
+      const path = pathFor(t).id;
+      expect(steps.length).toBe(pathFor(t).steps.length);
       expect(steps.every((x) => x.startsWith(`walkthrough-${path}-`))).toBe(true);
     }
+    for (const t of SHOP_TYPES) expect(pathFor(t.id).id).toBe("make");
     // A how-to question is answered from the company's own entries.
-    const cafe = helpFor(of("cafe").modes, "cafe");
-    expect(searchHelp("enter the day's sales", 3, cafe)[0].slug).toBe("daily-sales");
-    expect(searchHelp("invoice a project", 3, helpFor(of("services").modes, "services"))[0].slug).toBe("project-invoice");
-    expect(searchHelp("clock in on the shop floor", 3, cafe).map((e) => e.slug)).not.toContain("shop-floor");
+    const shop = helpFor(SHOP_MODES, "machining");
+    expect(searchHelp("clock in on the shop floor", 3, shop)[0].slug).toBe("shop-floor");
+    expect(searchHelp("invoice a project", 3, helpFor(modesForType("services"), "services"))[0].slug).toBe("project-invoice");
+    expect(searchHelp("invoice a project", 3, shop).map((e) => e.slug)).not.toContain("project-invoice");
   });
 
-  it("has a guide, a walkthrough and a sample company for each of the four trades", () => {
-    expect(GUIDES.map((g) => g.type)).toEqual(["manufacturer", "wholesaler", "services", "cafe"]);
+  it("has a guide for each kind of shop, and every screen it names is in a shop's menu", () => {
+    expect(GUIDES.map((g) => g.slug)).toEqual(["job-shops", "contract-manufacturing"]);
+    const path = pathFor("manufacturer");
+    expect(path.steps.length).toBeGreaterThanOrEqual(9);
     for (const g of GUIDES) {
-      const path = pathFor(g.type);
-      expect(path.type).toBe(g.type);
-      expect(path.sample).toBe(g.sample.name);
-      expect(path.steps.length).toBeGreaterThanOrEqual(9);
-      // Every screen a guide or a walkthrough step points at is in that trade's menu.
-      const modes = BUSINESS_TYPES.find((b) => b.id === g.type)!.modes;
-      for (const s of [...g.screens, ...path.steps.map((x) => x.where)]) expect(`${g.type} ${s.href} ${hiddenByModes(s.href, modes)}`).toBe(`${g.type} ${s.href} false`);
+      for (const s of [...g.screens, ...path.steps.map((x) => x.where)]) expect(`${g.slug} ${s.href} ${hiddenByModes(s.href, SHOP_MODES)}`).toBe(`${g.slug} ${s.href} false`);
+      if (g.sample) expect(pathFor(g.sample.type).sample).toBe(g.sample.name);
     }
-    expect(new Set(PATHS.map((p) => p.id)).size).toBe(4);
-    for (const r of FIND_YOURS) expect(guideFor(r.setUpAs).type).toBe(r.setUpAs);
-    // Makers who sell online and mixed businesses follow the manufacturing path.
-    expect(pathFor("online").id).toBe("make");
-    expect(pathFor("other").id).toBe("make");
+    // Every kind of shop has a public guide, and Find yours sends each row to it.
+    for (const t of SHOP_TYPES) expect(GUIDES).toContain(guideFor(t.id));
+    for (const r of FIND_YOURS) {
+      expect(isShopType(r.pick)).toBe(true);
+      expect(guideFor(r.pick).slug).toBe(r.guide);
+    }
+    expect(PATHS.map((p) => p.id)).toEqual(["make", "trade", "serve"]);
   });
 
   it("names things the way the trade does", () => {
-    const of = (t: string) => BUSINESS_TYPES.find((b) => b.id === t)!.modes;
-    expect(labelsFor(of("manufacturer")).bom).toBe("Bill of materials");
-    expect(labelsFor(of("cafe")).bom).toBe("Recipe");
-    expect(labelsFor(of("cafe")).items).toBe("Menu & stock");
-    expect(typeLabel("make", of("cafe"))).toBe("made here");
-    expect(typeLabel("make", of("manufacturer"))).toBe("make");
-    expect(labelsFor(of("services")).employees).toBe("People");
+    expect(labelsFor(SHOP_MODES).bom).toBe("Bill of materials");
+    expect(labelsFor(modesForType("wholesaler")).bom).toBe("Recipe");
+    expect(typeLabel("make", modesForType("wholesaler"))).toBe("made here");
+    expect(typeLabel("make", SHOP_MODES)).toBe("make");
+    expect(labelsFor(modesForType("services")).employees).toBe("People");
   });
 });

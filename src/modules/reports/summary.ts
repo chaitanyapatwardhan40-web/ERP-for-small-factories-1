@@ -3,8 +3,6 @@ import type { DbOrTx } from "@/lib/db";
 import {
   customerPayments,
   customers,
-  dailySaleLines,
-  dailySales,
   employees,
   invoiceLines,
   invoices,
@@ -143,37 +141,9 @@ export async function summarize(db: DbOrTx, orgId: string, spec: SummarySpec, as
     queries = [shown(q)];
     const [n] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(invoices).where(where);
     docs = n.n;
-    // A shop or café also sells over the counter: each day's sales from the till.
-    const dw = and(eq(dailySales.orgId, orgId), eq(dailySales.status, "posted"), between(dailySales.saleDate, from, to));
-    const [days] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(dailySales).where(dw);
-    if (days.n > 0) {
-      const cq =
-        by === "item"
-          ? db
-              .select({ key: sql<string | null>`${items.id}::text`, label: sql<string | null>`${items.sku} || ' ' || ${items.name}`, value: sql<number>`coalesce(sum(${dailySaleLines.amount}), 0)`.mapWith(Number), count: sql<number>`count(distinct ${dailySales.id})`.mapWith(Number) })
-              .from(dailySaleLines)
-              .innerJoin(dailySales, eq(dailySales.id, dailySaleLines.saleId))
-              .leftJoin(items, eq(items.id, dailySaleLines.itemId))
-              .where(dw)
-              .groupBy(items.id, items.sku, items.name)
-          : isTime(by)
-            ? db
-                .select({ key: bucket(by, dailySales.saleDate), label: bucket(by, dailySales.saleDate), value: sql<number>`coalesce(sum(${dailySales.subtotal}), 0)`.mapWith(Number), count: sql<number>`count(*)`.mapWith(Number) })
-                .from(dailySales)
-                .where(dw)
-                .groupBy(sql`1, 2`)
-            : db
-                .select({ key: sql<string>`'counter'`, label: sql<string>`'Counter sales'`, value: sql<number>`coalesce(sum(${dailySales.subtotal}), 0)`.mapWith(Number), count: sql<number>`count(*)`.mapWith(Number) })
-                .from(dailySales)
-                .where(dw)
-                .groupBy(sql`1, 2`);
-      rows = merge([...rows, ...(await cq)]);
-      queries.push(shown(cq));
-      docs += days.n;
-    }
-    how = `The ${by === "item" ? "line amounts" : "line totals"} of invoices dated ${range(from, to)}, before tax and freight${days.n ? `, and the ${days.n === 1 ? "day" : `${days.n} days`} of counter sales entered from the till` : ""}. Credit memos count against them; drafts and void invoices are left out.`;
-    list = days.n && !n.n ? "/sales" : "/invoices";
-    if (by === "customer") hrefOf = (k) => (k === "counter" ? "/sales" : `/customers/${k}`);
+    how = `The ${by === "item" ? "line amounts" : "line totals"} of invoices dated ${range(from, to)}, before tax and freight. Credit memos count against them; drafts and void invoices are left out.`;
+    list = "/invoices";
+    if (by === "customer") hrefOf = (k) => `/customers/${k}`;
     if (by === "item") hrefOf = (k) => `/items/${k}`;
   } else if (measure === "orders") {
     const where = and(eq(salesOrders.orgId, orgId), notInArray(salesOrders.status, ["draft", "cancelled"]), between(salesOrders.orderDate, from, to));

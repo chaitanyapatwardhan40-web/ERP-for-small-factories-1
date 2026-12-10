@@ -45,16 +45,14 @@ describe("number questions", () => {
     expect(s.title).toMatch(/^Sales by customer, the last 12 months \(/);
   }, 60_000);
 
-  it("puts every month in, empty ones too, and counts the café's till days as sales", async () => {
+  it("puts every month and week in, empty ones too, and links sales by item to the items", async () => {
     const s = await summarize(db, org.wholesaler, { measure: "sales", by: "month", period: "last_12_months" });
     expect(s.rows).toHaveLength(12);
     expect(s.rows.map((r) => r.key)).toEqual([...s.rows.map((r) => r.key)].sort());
-    const cafe = await summarize(db, org.cafe, { measure: "sales", by: "week", period: "last_30_days" });
-    expect(cafe.how).toMatch(/days of counter sales entered from the till/);
-    const till = await one(sql`select coalesce(sum(subtotal), 0) from daily_sales where org_id = ${org.cafe} and status = 'posted' and sale_date between ${cafe.from} and ${cafe.to}`);
-    expect(till).toBeGreaterThan(0);
-    expect(cafe.total).toBeGreaterThanOrEqual(till - 0.01);
-    const byItem = await summarize(db, org.cafe, { measure: "sales", by: "item", period: "last_30_days" });
+    const weeks = await summarize(db, org.manufacturer, { measure: "sales", by: "week", period: "last_30_days" });
+    expect(weeks.rows.length).toBeGreaterThanOrEqual(4);
+    expect(weeks.list).toBe("/invoices");
+    const byItem = await summarize(db, org.manufacturer, { measure: "sales", by: "item", period: "last_30_days" });
     expect(byItem.rows[0].href).toMatch(/^\/items\//);
   }, 60_000);
 

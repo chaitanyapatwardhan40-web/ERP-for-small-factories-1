@@ -48,8 +48,11 @@ export type OrgSettings = {
   /** Per-document number prefixes, e.g. { order: "SO", invoice: "INV" }. */
   numbering?: Record<string, string>;
   /** Which parts of the system this company uses; see src/lib/modes.ts. */
-  modes?: { make?: boolean; stock?: boolean; serve?: boolean; retail?: boolean; sellOnline?: boolean };
-  businessType?: "manufacturer" | "wholesaler" | "services" | "cafe" | "online" | "other";
+  modes?: { make?: boolean; stock?: boolean; serve?: boolean; sellOnline?: boolean };
+  /** What the company said it does at sign-up (src/lib/modes.ts BusinessType). */
+  businessType?: "machining" | "fabrication" | "molding" | "assembly" | "other" | "manufacturer" | "wholesaler" | "services" | "online";
+  /** What sign-up set up for the kind of shop: how many work centers it made (src/lib/shops.ts). */
+  shop?: { workCenters?: number };
   /** Sample companies only: the day their data was generated; see src/lib/db/demo-clock.ts. */
   demoBuiltOn?: string;
   /** Sample companies on a shared database: the day they were last put back as built; see src/lib/db/sample-image.ts. */
@@ -73,7 +76,7 @@ export type OrgSettings = {
   /** Labels: the box most shipments go in, in inches, and whether the label's cost is added to the invoice. */
   labels?: { box?: { length: number; width: number; height: number }; chargeCustomer?: boolean };
   /** The version the company pays for: which parts it may switch on (src/lib/editions.ts). Mirrors billing.edition. */
-  edition?: "trade" | "make" | "services" | "counter" | "everything";
+  edition?: "make" | "trade" | "services" | "everything";
   /** Sign-in rules the owner sets for everyone in the company. */
   security?: { requireTwoFactor?: boolean };
 };

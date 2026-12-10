@@ -1,9 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { createTestDb, type Db } from "@/lib/db";
-import { billing, customers, orgs, sessions, users } from "@/lib/db/schema";
+import { billing, customers, inspectionPlans, orgs, sessions, users, workCenters } from "@/lib/db/schema";
 import { createOrg, registerUser } from "@/modules/platform/service";
-import { EDITION_INFO, editionFor, editionForType, withinEdition } from "@/lib/editions";
+import { EDITION_INFO, PLAN, editionFor, editionForType, withinEdition } from "@/lib/editions";
+import type { BusinessType } from "@/lib/modes";
 import { modesOf } from "@/lib/modes";
 import { fenced, fenceAvailable } from "@/lib/db/fence";
 import { accessFor, stateOf, type BillingRow } from "@/modules/billing/access";
@@ -30,7 +31,7 @@ import { runScheduled } from "@/modules/digest/service";
 let db: Db;
 const DAY = 86_400_000;
 
-async function company(name: string, businessType: "wholesaler" | "manufacturer" | "services" | "cafe" | "other" = "wholesaler") {
+async function company(name: string, businessType: BusinessType = "wholesaler") {
   const user = await registerUser(db, { email: `${name.toLowerCase().replace(/\W+/g, "")}-${Math.random().toString(36).slice(2, 7)}@example.com`, name: `${name} Owner`, password: "a long enough phrase" });
   const org = await createOrg(db, { name, ownerUserId: user.id, businessType });
   return { org, user, actor: { orgId: org.id, userId: user.id } };
@@ -45,8 +46,9 @@ beforeAll(async () => {
 describe("versions and the lock", () => {
   it("starts a trial on the version that fits what the company does, and keeps its parts inside it", async () => {
     expect(editionForType("wholesaler")).toBe("trade");
-    expect(editionForType("cafe")).toBe("counter");
-    expect(editionFor({ make: false, stock: true, serve: true, retail: false, sellOnline: false })).toBe("everything");
+    expect(editionForType("machining")).toBe("make");
+    expect(editionForType("assembly")).toBe(PLAN);
+    expect(editionFor({ make: false, stock: true, serve: true, sellOnline: false })).toBe("everything");
     const { org } = await company("Harbor Trading");
     const [row] = await db.select().from(billing).where(eq(billing.orgId, org.id));
     expect(row).toMatchObject({ edition: "trade", status: "trialing" });
@@ -55,8 +57,26 @@ describe("versions and the lock", () => {
     expect(o.settings.edition).toBe("trade");
     // Trade has no making: even switched on in the settings, the part stays off.
     expect(modesOf({ ...o.settings, modes: { ...o.settings.modes, make: true } }).make).toBe(false);
-    expect(withinEdition({ make: true, stock: true, serve: true, retail: true, sellOnline: true }, "services")).toEqual({ make: false, stock: false, serve: true, retail: false, sellOnline: false });
-    expect(EDITION_INFO.everything.parts).toHaveLength(5);
+    expect(withinEdition({ make: true, stock: true, serve: true, sellOnline: true }, "services")).toEqual({ make: false, stock: false, serve: true, sellOnline: false });
+    expect(EDITION_INFO.everything.parts).toHaveLength(4);
+  });
+
+  it("signs a shop up on the plan, with work centers and inspection plans for its kind of work", async () => {
+    const { org } = await company("Ridge Machining", "machining");
+    const [row] = await db.select().from(billing).where(eq(billing.orgId, org.id));
+    expect(row).toMatchObject({ edition: PLAN, status: "trialing" });
+    const centers = await db.select().from(workCenters).where(eq(workCenters.orgId, org.id));
+    expect(centers.map((c) => c.code).sort()).toEqual(["DEBURR", "INSP", "LATHE", "MILL", "OUT", "SAW"]);
+    expect(Number(centers.find((c) => c.code === "MILL")!.hourlyRate)).toBe(95);
+    expect(Number(centers.find((c) => c.code === "OUT")!.hourlyRate)).toBe(0);
+    const plans = await db.select().from(inspectionPlans).where(eq(inspectionPlans.orgId, org.id));
+    expect(plans.map((p) => p.stage).sort()).toEqual(["final", "in_process"]);
+    const [o] = await db.select().from(orgs).where(eq(orgs.id, org.id));
+    expect(o.settings).toMatchObject({ businessType: "machining", shop: { workCenters: 6 }, modes: { make: true, stock: true, serve: false, sellOnline: false } });
+    // An assembler starts with kitting, assembly, wire, test and pack.
+    const asm = await company("Bay Builds", "assembly");
+    const asmCenters = await db.select({ code: workCenters.code }).from(workCenters).where(eq(workCenters.orgId, asm.org.id));
+    expect(asmCenters.map((c) => c.code)).toEqual(expect.arrayContaining(["KIT", "ASM", "WIRE", "TEST", "PACK"]));
   });
 
   it("is open in the trial, read-only after it, open again when paid, given free months or billed outside", () => {
@@ -244,7 +264,7 @@ describe("subscriptions through Stripe", () => {
 
 describe("telling owners about the trial", () => {
   it("emails the owners three days before the trial ends, and when the company goes read-only, once each", async () => {
-    const soon = await company("Soon Co");
+    const soon = await company("Soon Co", "machining");
     await db.update(billing).set({ trialEndsAt: new Date(Date.now() + 2 * DAY + 3600_000) }).where(eq(billing.orgId, soon.org.id));
     const over = await company("Over Co");
     await db.update(billing).set({ trialEndsAt: new Date(Date.now() - DAY) }).where(eq(billing.orgId, over.org.id));
@@ -258,7 +278,7 @@ describe("telling owners about the trial", () => {
     const s = fakeStripe();
     await billingHousekeeping(db, s.fn, new Date(), sender);
     expect(to(soon.user.email).map((m) => m.subject)).toEqual([expect.stringMatching(/^Your Kitwise trial ends on /)]);
-    expect(to(soon.user.email)[0].text).toMatch(/Trade version at \$349 a month/);
+    expect(to(soon.user.email)[0].text).toMatch(/for the plan at \$349 a month/);
     expect(to(over.user.email).map((m) => m.subject)).toEqual(["Over Co is read-only on Kitwise"]);
     expect(to(fresh.user.email)).toHaveLength(0);
     await billingHousekeeping(db, s.fn, new Date(), sender);

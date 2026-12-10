@@ -264,7 +264,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                   ) : null}
                   <div className="flex-1">
                     <span className="mb-1 block text-xs text-ink-2">Note</span>
-                    <Input name="notes" placeholder={recipe ? "Double shot, steamed…" : undefined} />
+                    <Input name="notes" />
                   </div>
                   <SubmitButton size="md" variant="secondary">
                     {recipe ? "Add to recipe" : "Add component"}
@@ -442,6 +442,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                 rows={[
                   ["Material", fmtMoney(cost.material)],
                   ["Labour", fmtMoney(cost.labor)],
+                  ...(item.type === "make" ? ([["Batch size", `${fmtQty(item.batchSize)} a run, the setup spread over them`]] as [string, React.ReactNode][]) : []),
                   ["Outside", fmtMoney(cost.outside)],
                   [`Overhead (${overheadPct}% of labour)`, fmtMoney(cost.overhead)],
                   ["Rolled-up cost", <strong key="t">{fmtMoney(cost.total)}</strong>],
@@ -456,7 +457,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           </Card>
           {recipe && item.type === "make" ? (
             <Card title="Made when it sells">
-              <p className="text-sm text-ink-2">Nothing is kept on the shelf. Each one sold in Daily sales takes its recipe out of stock and posts that as the cost of the sale.</p>
+              <p className="text-sm text-ink-2">Nothing is kept on the shelf. Each one shipped takes its recipe out of stock and posts that as the cost of the sale.</p>
             </Card>
           ) : null}
           {shelved ? (

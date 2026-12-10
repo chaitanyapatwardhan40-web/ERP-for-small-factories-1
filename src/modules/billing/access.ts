@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
-import { billing, dailySales, invoices, orgs, type OrgSettings } from "@/lib/db/schema";
+import { billing, invoices, orgs, type OrgSettings } from "@/lib/db/schema";
 import { isDemo } from "@/lib/env";
 import { editionFor, isEdition, type Edition } from "@/lib/editions";
 import { modesOf } from "@/lib/modes";
@@ -100,20 +100,15 @@ export async function accessFor(db: DbOrTx, orgId: string, settings?: OrgSetting
 }
 
 /**
- * Running on Kitwise: the first invoice billed from a shipment or a project,
- * or the first day of counter sales. Imported opening invoices do not count.
+ * Running on Kitwise: the first invoice billed from a shipment or a project.
+ * Imported opening invoices do not count.
  */
 export async function goLiveDate(db: DbOrTx, orgId: string): Promise<Date | null> {
   const [inv] = await db
     .select({ at: sql<Date | null>`min(${invoices.createdAt})` })
     .from(invoices)
     .where(and(eq(invoices.orgId, orgId), ne(invoices.status, "void"), or(isNotNull(invoices.shipmentId), isNotNull(invoices.projectId))));
-  const [sale] = await db
-    .select({ at: sql<Date | null>`min(${dailySales.createdAt})` })
-    .from(dailySales)
-    .where(and(eq(dailySales.orgId, orgId), eq(dailySales.status, "posted")));
-  const dates = [inv?.at, sale?.at].filter(Boolean).map((d) => new Date(d as Date));
-  return dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : null;
+  return inv?.at ? new Date(inv.at) : null;
 }
 
 /** The day by which a company must be running for the go-live guarantee not to apply: 30 days after it signed up. */

@@ -53,7 +53,7 @@ describe("margins", () => {
     expect(m.actual).not.toBeNull();
     expect(m.estimate.total).toBeGreaterThan(0);
     expect(m.unitActual).not.toBeNull();
-    expect(m.explain).toMatch(/each against .* standard/);
+    expect(m.explain).toMatch(/each against .* estimated/);
     expect(m.marginPct).not.toBeNull();
     expect(Math.abs(m.margin - (m.price - m.actual!.total))).toBeLessThan(0.02);
   });

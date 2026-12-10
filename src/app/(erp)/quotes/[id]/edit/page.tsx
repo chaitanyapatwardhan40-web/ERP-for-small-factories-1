@@ -8,6 +8,7 @@ import { pickCustomers, pickItems } from "@/lib/pick";
 import { PageHeader } from "@/components/ui/page";
 import { QuoteForm } from "@/components/forms/quote-form";
 import { priceHintsFor } from "@/modules/sales/service";
+import { costModels } from "@/modules/items/service";
 
 export const metadata = { title: "Edit quote" };
 
@@ -26,6 +27,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ id: 
     db.select().from(orgs).where(eq(orgs.id, ctx.orgId)),
     priceHintsFor(db, ctx.orgId, q.customerId, q.quoteDate),
   ]);
+  const costs = await costModels(db, ctx.orgId, org?.settings.overheadPct ?? 0);
   return (
     <>
       <PageHeader
@@ -36,7 +38,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ id: 
           { href: `/quotes/${q.id}`, label: q.number },
         ]}
       />
-      <QuoteForm customers={customerList} items={itemList} quote={q} lines={lines} defaultMarginPct={org?.settings.defaultMarginPct ?? 30} overheadPct={org?.settings.overheadPct ?? 0} priceHints={hints} />
+      <QuoteForm customers={customerList} items={itemList} quote={q} lines={lines} defaultMarginPct={org?.settings.defaultMarginPct ?? 30} overheadPct={org?.settings.overheadPct ?? 0} priceHints={hints} costs={costs} />
     </>
   );
 }

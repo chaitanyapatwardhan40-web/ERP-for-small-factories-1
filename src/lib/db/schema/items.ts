@@ -88,6 +88,8 @@ export const items = pgTable(
     weight: qty("weight").notNull().default(0),
     safetyStock: qty("safety_stock").notNull().default(0),
     minOrderQty: qty("min_order_qty").notNull().default(0),
+    /** The usual run quantity of a made part: its setup is spread over this many in the standard cost. */
+    batchSize: qty("batch_size").notNull().default(1),
     shelfLifeDays: integer("shelf_life_days"),
     /** Shown on the company's order page. */
     soldOnline: boolean("sold_online").notNull().default(false),

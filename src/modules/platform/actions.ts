@@ -11,11 +11,12 @@ import { requireOrg, assertCan } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
 import { formObject, optNum, optStr, pickAddress, reqStr, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
-import { BUSINESS_TYPES, businessTypeOf, type BusinessType } from "@/lib/modes";
+import { BUSINESS_TYPE_IDS, SHOP_TYPES, businessTypeOf, type ShopType } from "@/lib/modes";
 import { DEMO_LOGIN, isDemo, showsDemoLogin } from "@/lib/env";
 import { safeNext } from "@/lib/next-path";
 
-const BUSINESS_TYPE_IDS = BUSINESS_TYPES.map((t) => t.id) as [BusinessType, ...BusinessType[]];
+/** What sign-up offers: the kinds of shop. */
+const SHOP_TYPE_IDS = SHOP_TYPES.map((t) => t.id) as [ShopType, ...ShopType[]];
 import { addMember, createOrg, orgsForUser, registerUser } from "./service";
 import { createPracticeOrg, deletePracticeOrg, resetPracticeOrg } from "./clone";
 import { revalidatePath } from "next/cache";
@@ -28,7 +29,7 @@ import { PENDING_COOKIE, pendingToken } from "@/modules/platform/signin";
 export async function registerAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const input = z
-      .object({ name: reqStr, email: z.string().email(), password: z.string(), shopName: reqStr, businessType: z.enum(BUSINESS_TYPE_IDS).optional() })
+      .object({ name: reqStr, email: z.string().email(), password: z.string(), shopName: reqStr, businessType: z.enum(SHOP_TYPE_IDS).optional() })
       .parse(formObject(formData));
     const problem = passwordProblem(input.password, input);
     if (problem) return { error: problem };
@@ -106,7 +107,7 @@ export async function createOrgAction(_prev: ActionState, formData: FormData): P
   return withFormErrors(async () => {
     const session = await getSession();
     if (!session) redirect("/login");
-    const input = z.object({ shopName: reqStr, overheadPct: optNum, taxRatePct: optNum, businessType: z.enum(BUSINESS_TYPE_IDS).optional() }).parse(formObject(formData));
+    const input = z.object({ shopName: reqStr, overheadPct: optNum, taxRatePct: optNum, businessType: z.enum(SHOP_TYPE_IDS).optional() }).parse(formObject(formData));
     const db = await getDb();
     const org = await createOrg(db, { name: input.shopName, ownerUserId: session.user.id, overheadPct: input.overheadPct, taxRatePct: input.taxRatePct, businessType: input.businessType });
     await switchSessionOrg(org.id);
@@ -276,7 +277,6 @@ export async function updateModesAction(_prev: ActionState, formData: FormData):
       make: raw.make === "on",
       stock: raw.stock === "on",
       serve: raw.serve === "on",
-      retail: raw.retail === "on",
       sellOnline: raw.sellOnline === "on",
     };
     if (!Object.values(modes).some(Boolean)) throw new Error("Keep at least one part of the system on.");
@@ -285,10 +285,10 @@ export async function updateModesAction(_prev: ActionState, formData: FormData):
     // The version decides which parts may be on; a bigger version is chosen in Billing.
     const edition = org.settings.edition;
     const outside = (Object.keys(modes) as (keyof typeof modes)[]).filter((k) => modes[k] && !allows(edition, k));
-    if (outside.length) throw new Error(`${EDITION_INFO[edition ?? "everything"].label} does not include ${outside.map((k) => PART_WORDS[k]).join(" or ")}. Change version in Settings → Billing.`);
+    if (outside.length) throw new Error(`${edition && edition in EDITION_INFO ? EDITION_INFO[edition].label : "This plan"} does not include ${outside.map((k) => PART_WORDS[k]).join(" or ")}.`);
     await db
       .update(orgs)
-      .set({ settings: { ...org.settings, modes, businessType: (businessType ?? org.settings.businessType ?? "other") as typeof org.settings.businessType }, updatedAt: new Date() })
+      .set({ settings: { ...org.settings, modes, businessType: businessType ?? org.settings.businessType ?? "other" }, updatedAt: new Date() })
       .where(eq(orgs.id, ctx.orgId));
     await audit(db, { ...ctx, action: "org.modes", entityType: "org", entityId: ctx.orgId, data: { ...modes, businessType } });
     revalidatePath("/", "layout");

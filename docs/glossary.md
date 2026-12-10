@@ -10,13 +10,20 @@ The words the code uses, in the sense a shop uses them.
 - **Routing**: the ordered operations to make an item, each on a **work center** with setup hours
   and run time per unit. An **outside** operation is done by a vendor (plating, heat treat) and is
   bought with an outside-processing PO against the work order.
-- **Work center**: a machine or cell with an hourly rate and daily capacity.
-- **Standard cost**: the rolled-up cost of one unit from BOM + routing + overhead policy.
+- **Work center**: a machine or cell with an hourly rate and daily capacity. The rate is the
+  **shop rate**: what an hour there costs, the person and the machine together. Estimates and the
+  hours clocked on a job are both costed at it. **OUT** is the work center sign-up makes for steps a
+  vendor does.
+- **Batch size**: how many of a made part are usually run at once. The setup is spread over it in
+  the standard cost; a quote or a job spreads it over its own quantity.
+- **Standard cost**: the rolled-up cost of one unit from BOM + routing + overhead policy, at the
+  part's batch size (sub-assemblies at theirs).
   **Average cost**: the moving weighted average of what is actually in stock. **Last cost**: last
   purchase price.
 - **Overhead**: a percentage of labour applied to work orders at completion (org setting).
-- **Quote**: a priced offer; lines carry a cost build-up (material, labour, outside, overhead) and a
-  margin; price = cost / (1 − margin). Accepting a quote creates the sales order.
+- **Quote**: a priced offer; lines carry a cost build-up (material, labour, outside, overhead) at
+  the line's quantity and a margin; price = cost / (1 − margin). Accepting a quote creates the
+  sales order.
 - **Sales order (SO)**: a customer's commitment; lines have promised dates. **Program** groups the
   orders of one kitting program (one order per kit). Changes after confirmation are logged.
 - **Work order (WO)**: the instruction to make a quantity of one item: materials (exploded BOM),
@@ -32,7 +39,8 @@ The words the code uses, in the sense a shop uses them.
 - **Purchase order (PO)**: what we buy; **receipt** books it into stock at PO cost and accrues the
   liability; the **vendor bill** later clears the accrual into payables.
 - **Shortage report (what to buy)**: demand from open work orders and confirmed orders, minus stock,
-  minus open POs, topped up to the reorder quantity.
+  minus open POs, topped up to the reorder quantity, with the lead time (the item's own, else the
+  vendor's for that part, else the vendor's).
 - **Shipment**: what left the dock against an order; ships at average cost (COGS); the invoice is
   cut from it.
 - **Invoice / bill**: receivable / payable documents; **payment** clears them.
@@ -62,9 +70,12 @@ The words the code uses, in the sense a shop uses them.
   bounced. **Pay link**: a card-payment link on an invoice whose payment records itself.
 - **Digest**: the Monday email of what is late, cash, what went out, what was quoted, trends and
   pinned views.
-- **Mode**: a part of the system a company has switched on: make, stock, serve, retail,
-  sellOnline. The **business type** is the starter set chosen at sign-up. A mode hides screens; it
-  never removes data.
+- **Mode**: a part of the system a company has switched on: make, stock, serve, sellOnline. A
+  mode hides screens; it never removes data.
+- **Shop type**: what a shop said it does at sign-up (machining, fabrication, molding, assembly,
+  other); it picks the work centers, rates and inspection plans it starts with. Stored as the
+  **business type**, which for a company set up before December 2026 can also be manufacturer,
+  wholesaler, services or online.
 - **Project**: one job for one customer in a service firm: its hours, expenses and invoices.
   **Fixed price** bills an agreed amount in stages; **time and materials (T&M)** bills the hours at
   their rate and the expenses at cost plus a **markup**.
@@ -73,15 +84,13 @@ The words the code uses, in the sense a shop uses them.
 - **Unbilled**: billable hours and expenses logged on a time-and-materials project and not yet on
   an invoice. **Earned**: billed plus unbilled; on an open fixed-price project, the share of the
   price the hours worked represent.
-- **Daily sale**: one entry for a day of counter sales, from the till's end-of-day report:
-  quantities per product and the money taken. **Till over / short** is the difference between the
-  money counted and what the sales say it should be.
-- **Recipe**: a bill of materials outside a factory: what one of a product uses. Selling one
-  through a daily sale takes the recipe off the shelf. **Bought in**: a product kept on the shelf
-  and sold as it is. **Made here**: a product put together from its recipe when it sells.
+- **Recipe**: a bill of materials in a company that runs no work orders: what one of a product
+  uses. Shipping one takes the recipe off the shelf. **Bought in**: a product kept on the shelf and
+  sold as it is. **Made here**: a product put together from its recipe when it ships.
 - **Backorder**: a confirmed order line the shelf cannot fill yet. Stock is promised to the
   earliest promise date first.
-- **Sample company**: one of the four demo companies. **Demo clock**: the step that moves a
+- **Sample company**: one of the demo companies: the sample shop (Northline), and the older
+  wholesaler and service firm. **Demo clock**: the step that moves a
   sample company's dates forward to today when demo mode loads it. **Put back**: on a shared demo
   database, the daily step that restores the sample companies as built.
 - **Front line**: the phone and tablet screens under `/go`. A **device** is a phone or tablet set
@@ -117,14 +126,14 @@ The words the code uses, in the sense a shop uses them.
   `kw_test_` on its practice copy (the **sandbox**). **Webhook**: a call Kitwise makes to another
   system's address when something happens (an order confirmed, shipped, invoiced, received or
   paid), signed so the receiver can check it came from Kitwise.
-- **Version**: what a company pays for, one price a month for everyone in it: **Trade** (buy and
-  resell), **Make** (Trade and making things), **Services**, **Counter**, **Everything**. It bounds
-  the parts the company can switch on. **Trial**: the first 30 days, on the version its kind of
-  business points to, with no card.
+- **Plan**: what a shop pays for, one price a month for everyone in it. In the code it is the
+  version `make`. **Version**: the plan, or one of the versions a company set up before December
+  2026 may be on (**Trade**, **Services**, **Everything**), at the same price. A version bounds the
+  parts the company can switch on. **Trial**: the first 30 days, on the plan, with no card.
 - **Read-only (company)**: a company whose trial ended with no card, or whose payments stopped; it
   can be read and exported, not changed, until it pays. Not the same as the read-only role.
 - **Go-live**: the day a company first ran on Kitwise, its first invoice from a shipment or a
-  project, or its first day of sales. **Go-live guarantee**: three months free for a company not
+  project. **Go-live guarantee**: three months free for a company not
   live by its 30th day.
 - **Paid outside Kitwise**: a company billed by invoice or under an arrangement, set by the
   operator; open to the date given, or with no end.

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import { createTestDb, type Db } from "@/lib/db";
-import { customers, dailySales, invoices, orgs, periods, projects, timeEntries } from "@/lib/db/schema";
+import { customers, invoices, orgs, periods, projects, timeEntries } from "@/lib/db/schema";
 import { profitAndLoss, balanceOfSubtype } from "@/modules/books/service";
 import { listProjects } from "@/modules/projects/service";
 import { shortageReport } from "@/modules/purchasing/service";
@@ -11,12 +11,12 @@ import { seedDemo } from "./seed";
 import { daysBetween, rollForward } from "./demo-clock";
 
 /**
- * The four sample companies, built exactly the way the demo builds them. Slow
+ * The sample companies, built exactly the way the demo builds them. Slow
  * for a unit test (it writes several thousand documents), but it is the only
  * check that the demo a visitor opens hangs together.
  */
 let db: Db;
-const org: Record<"make" | "trade" | "serve" | "counter", string> = { make: "", trade: "", serve: "", counter: "" };
+const org: Record<"make" | "trade" | "serve", string> = { make: "", trade: "", serve: "" };
 const T = today();
 
 const rows = <R>(res: unknown) => (res as { rows: R[] }).rows;
@@ -29,7 +29,6 @@ beforeAll(async () => {
   org.make = find("manufacturer");
   org.trade = find("wholesaler");
   org.serve = find("services");
-  org.counter = find("cafe");
 }, 600_000);
 
 describe("sample companies", () => {
@@ -69,7 +68,7 @@ describe("sample companies", () => {
   });
 
   it("never leaves a shelf below zero, and values stock the way the ledger does", async () => {
-    for (const id of [org.trade, org.counter]) {
+    for (const id of [org.make, org.trade]) {
       const stock = rows<{ sku: string; qty: number; value: number }>(
         await db.execute(sql`select i.sku, sum(t.qty)::float qty, sum(t.qty * t.unit_cost)::float value from items i join inventory_transactions t on t.item_id = i.id where i.org_id = ${id} group by i.sku`),
       );
@@ -110,17 +109,6 @@ describe("sample companies", () => {
     const total = days.reduce((n, d) => n + d.h, 0);
     expect(total / (5 * 55 * 8)).toBeGreaterThan(0.75);
   });
-
-  it("gives the café a posted day for each of the last 35 days", async () => {
-    const days = await db.select().from(dailySales).where(and(eq(dailySales.orgId, org.counter), eq(dailySales.status, "posted")));
-    expect(days).toHaveLength(35);
-    expect(days.map((d) => d.saleDate).sort().at(-1)).toBe(addDays(T, -1));
-    const sales = days.reduce((n, d) => n + Number(d.subtotal), 0);
-    const used = days.reduce((n, d) => n + Number(d.cogs), 0);
-    // Coffee shop food cost: a fifth to a third of sales.
-    expect(used / sales).toBeGreaterThan(0.18);
-    expect(used / sales).toBeLessThan(0.33);
-  });
 });
 
 describe("demo clock", () => {
@@ -132,18 +120,16 @@ describe("demo clock", () => {
 
   it("moves every date forward together and leaves the calendar alone", async () => {
     const before = {
-      sale: (await db.select({ d: sql<string>`max(${dailySales.saleDate})` }).from(dailySales))[0].d,
       time: (await db.select({ d: sql<string>`max(${timeEntries.workDate})` }).from(timeEntries))[0].d,
       period: (await db.select({ d: sql<string>`min(${periods.startDate})` }).from(periods))[0].d,
       due: (await db.select({ d: sql<string>`min(${invoices.dueDate})` }).from(invoices))[0].d,
     };
     expect(await rollForward(db, T)).toBe(0);
     expect(await rollForward(db, addDays(T, 4))).toBe(4);
-    expect((await db.select({ d: sql<string>`max(${dailySales.saleDate})` }).from(dailySales))[0].d).toBe(addDays(before.sale, 4));
     expect((await db.select({ d: sql<string>`max(${timeEntries.workDate})` }).from(timeEntries))[0].d).toBe(addDays(before.time, 4));
     expect((await db.select({ d: sql<string>`min(${invoices.dueDate})` }).from(invoices))[0].d).toBe(addDays(before.due, 4));
     expect((await db.select({ d: sql<string>`min(${periods.startDate})` }).from(periods))[0].d).toBe(before.period);
-    const [o] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, org.counter));
+    const [o] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, org.trade));
     expect(o.settings.demoBuiltOn).toBe(addDays(T, 4));
     // Creation and edit times come back behind the clock, so new work sorts first.
     const [ahead] = rows<{ n: number }>(await db.execute(sql`select count(*)::int n from sales_orders where created_at > now() or updated_at > now()`));

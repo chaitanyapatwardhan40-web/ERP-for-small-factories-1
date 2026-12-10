@@ -32,7 +32,7 @@ describe("sample companies on a shared database", () => {
     const db = await loaded();
     for (const t of tableOrder()) expect(await count(db, t.name), t.name).toBe(image.rows.get(t.name)!.length);
     const companies = await db.select({ name: orgs.name, settings: orgs.settings }).from(orgs);
-    expect(companies.map((c) => c.name).sort()).toEqual(["Brightline Electric", "Northline Kitting & Assembly", "Second Street Coffee", "Tidewater Restaurant Supply"]);
+    expect(companies.map((c) => c.name).sort()).toEqual(["Brightline Electric", "Northline Kitting & Assembly", "Tidewater Restaurant Supply"]);
     for (const c of companies) {
       expect(c.settings.demoBuiltOn).toBe(today());
       expect(c.settings.demoResetOn).toBe(today());
@@ -56,9 +56,14 @@ describe("sample companies on a shared database", () => {
     await db.insert(customers).values({ orgId: trial.id, code: "C-001", name: "Trial customer", termsDays: 30 });
     const mixed = await createOrg(db, { name: "Shared with the demo owner", ownerUserId: stranger.id });
     await db.insert(memberships).values({ orgId: mixed.id, userId: owner.id, role: "office" });
+    // A sample an older image had and this one does not (the café), with the demo people in it.
+    const [retired] = await db.insert(orgs).values({ name: "Second Street Coffee", slug: "second-street-coffee", settings: { demoBuiltOn: today(), businessType: "cafe" } as never }).returning();
+    const demoPeople = await db.select({ id: users.id }).from(users).where(sql`${users.email} like '%@kitwise.demo'`);
+    await db.insert(memberships).values(demoPeople.map((u) => ({ orgId: retired.id, userId: u.id, role: "owner" as const })));
 
     const result = await db.transaction((tx) => putBackSamples(tx, image));
-    expect(result.companies).toBe(4);
+    expect(result.companies).toBe(3);
+    expect(await db.select().from(orgs).where(eq(orgs.id, retired.id))).toHaveLength(0);
 
     const [back] = await db.select().from(customers).where(eq(customers.id, helix.id));
     expect(back.name).toBe("Helix Medical Devices");
@@ -90,11 +95,11 @@ describe("sample companies on a shared database", () => {
 
     await db.transaction((tx) => putBackSamples(tx, rebuilt));
     const samples = await db.select({ id: orgs.id }).from(orgs).where(sql`${orgs.settings}->>'demoBuiltOn' is not null`);
-    expect(samples).toHaveLength(4);
+    expect(samples).toHaveLength(3);
     expect(samples.every((o) => rebuilt.rows.get("orgs")!.some((r) => r.id === o.id))).toBe(true);
     const [ownerAfter] = await db.select().from(users).where(eq(users.email, "owner@kitwise.demo"));
     expect(ownerAfter.id).toBe(owner.id);
-    expect(await db.select().from(memberships).where(eq(memberships.userId, owner.id))).toHaveLength(4);
+    expect(await db.select().from(memberships).where(eq(memberships.userId, owner.id))).toHaveLength(3);
     expect(await count(db, "customers")).toBe(image.rows.get("customers")!.length);
   }, 180_000);
 

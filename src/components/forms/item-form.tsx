@@ -88,15 +88,19 @@ export function ItemForm({ item, vendorList, units, modes = DEFAULT_MODES }: { i
             <Field label="Drawing number">
               <Input name="drawingNumber" defaultValue={item?.drawingNumber ?? ""} />
             </Field>
+            <Field label="Batch size" hint="Made parts: how many you usually run at once. The setup is spread over them in the standard cost.">
+              <Input name="batchSize" type="number" step="0.0001" min="1" defaultValue={item?.batchSize ?? 1} />
+            </Field>
           </>
         ) : (
           <>
             <input type="hidden" name="revision" value={item?.revision ?? "A"} />
             <input type="hidden" name="drawingNumber" value={item?.drawingNumber ?? ""} />
+            <input type="hidden" name="batchSize" value={item?.batchSize ?? 1} />
           </>
         )}
         <Field label="Category">
-          <Input name="category" defaultValue={item?.category ?? ""} placeholder={factory ? "Hardware, raw stock, kits…" : modes.retail ? "Coffee, bakery, ingredients…" : stocked ? "Disposables, glassware, cleaning…" : "Services, parts…"} />
+          <Input name="category" defaultValue={item?.category ?? ""} placeholder={factory ? "Hardware, raw stock, kits…" : stocked ? "Disposables, glassware, cleaning…" : "Services, parts…"} />
         </Field>
         <Field label="Barcode / UPC">
           <Input name="barcode" defaultValue={item?.barcode ?? ""} />

@@ -25,7 +25,7 @@ export type Preview = {
 const NUMERIC: Record<string, string[]> = {
   customers: ["termsDays", "creditLimit"],
   vendors: ["leadTimeDays"],
-  items: ["standardCost", "salesPrice", "reorderPoint", "reorderQty", "leadTimeDays", "onHand"],
+  items: ["standardCost", "salesPrice", "reorderPoint", "reorderQty", "leadTimeDays", "batchSize", "onHand"],
   bom: ["qty", "scrapPct"],
   work_centers: ["hourlyRate", "capacityHoursPerDay"],
   stock: ["qty", "unitCost"],

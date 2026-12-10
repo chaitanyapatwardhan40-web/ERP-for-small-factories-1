@@ -125,7 +125,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
       ) : (
         <EmptyState
           title={`No ${words.item}s yet`}
-          hint={modes.make ? "Create parts and assemblies, or import your item list." : modes.retail ? "Add what you sell and what goes into it, or import a list." : "Add what you sell, or import your price list."}
+          hint={modes.make ? "Create parts and assemblies, or import your item list." : "Add what you sell, or import your price list."}
           action={<LinkButton href="/items/new">New {words.item}</LinkButton>}
         />
       )}

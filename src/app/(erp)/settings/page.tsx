@@ -17,7 +17,7 @@ import { payLinksOn } from "@/modules/payments/stripe";
 import { businessTypeOf, modesOf } from "@/lib/modes";
 import { fmtDateTime } from "@/lib/money";
 import { FrontLineCard } from "@/components/settings/front-line-card";
-import { allows, EDITION_INFO } from "@/lib/editions";
+import { allows } from "@/lib/editions";
 import { requireTwoFactorAction, signMemberOutAction } from "@/modules/platform/account-actions";
 
 export const metadata = { title: "Settings" };
@@ -206,23 +206,19 @@ export default async function SettingsPage() {
           <div id="modes">
             <Card title="What you use">
               <ActionForm action={updateModesAction} className="space-y-3">
-                <p className="text-sm text-ink-2">
-                  The menu, Today and the assistant follow what is switched on. Turning something off hides its screens; nothing is deleted.{" "}
-                  <Link href="/for" className="text-brand hover:underline">
-                    How each kind of business uses it
-                  </Link>
-                </p>
+                <p className="text-sm text-ink-2">The menu, Today and the assistant follow what is switched on. Turning something off hides its screens; nothing is deleted.</p>
                 <div className="space-y-2">
                   {(
                     [
                       ["make", "We make or assemble things", "Items with BOMs and routings, work orders, shop floor, schedule, quality, machines"],
                       ["stock", "We keep stock and ship it", "Inventory, what to buy, sales orders, shipments"],
                       ["serve", "We do projects or services", "Projects, time and expenses, progress billing"],
-                      ["retail", "We sell over the counter", "Daily sales from the till, recipes that use up stock"],
-                      ["sellOnline", "We sell online", "Sales orders and shipping; the order page and Shopify are under Connections"],
+                      ["sellOnline", "We sell online", "The order page and Shopify, under Connections"],
                     ] as const
-                  ).map(([key, label, hint]) =>
-                    allows(s.edition, key) ? (
+                  )
+                    // Only the parts the company's plan has; projects stay for companies that had them.
+                    .filter(([key]) => allows(s.edition, key) && (key !== "serve" || modes.serve || s.edition === "services" || s.edition === "everything"))
+                    .map(([key, label, hint]) => (
                       <label key={key} className="flex items-start gap-2 text-sm">
                         <input type="checkbox" name={key} defaultChecked={modes[key]} className="mt-1 accent-brand" />
                         <span>
@@ -230,21 +226,7 @@ export default async function SettingsPage() {
                           <span className="block text-xs text-ink-3">{hint}</span>
                         </span>
                       </label>
-                    ) : (
-                      <div key={key} className="flex items-start gap-2 text-sm text-ink-3">
-                        <input type="checkbox" disabled className="mt-1" aria-label={label} />
-                        <span>
-                          <span className="block font-medium">{label}</span>
-                          <span className="block text-xs">
-                            Not in {EDITION_INFO[s.edition ?? "everything"].label}.{" "}
-                            <Link href="/settings/billing" className="text-brand hover:underline">
-                              Change version
-                            </Link>
-                          </span>
-                        </span>
-                      </div>
-                    ),
-                  )}
+                    ))}
                 </div>
                 <input type="hidden" name="businessType" value={businessTypeOf(s)} />
                 <SubmitButton variant="secondary" className="w-full">

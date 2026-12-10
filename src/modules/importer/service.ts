@@ -194,6 +194,8 @@ export async function runImport(db: DbOrTx, actor: Actor, kind: EntityKind, mapp
           revision: get(row, mapping, "revision") ?? "A",
           barcode: get(row, mapping, "barcode") ?? null,
           category: get(row, mapping, "category") ?? null,
+          // Only when the file has it, so an update from a file without the column keeps what was set.
+          ...(get(row, mapping, "batchSize") != null ? { batchSize: Math.max(1, toNumber(get(row, mapping, "batchSize")) ?? 1) } : {}),
           updatedAt: new Date(),
         };
         const [existing] = await db.select().from(items).where(and(eq(items.orgId, actor.orgId), eq(items.sku, sku)));

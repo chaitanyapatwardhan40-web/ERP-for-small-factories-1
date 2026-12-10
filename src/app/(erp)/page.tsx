@@ -7,10 +7,8 @@ import { and, asc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { activities, assets, invoices, maintenanceTasks, orgs, quotes } from "@/lib/db/schema";
 import { businessTypeOf, modesOf } from "@/lib/modes";
 import { backorders } from "@/modules/sales/backorders";
-import { guideFor } from "@/content/business";
-import { pathFor } from "@/content/walkthrough";
+import { audience, guideFor, isPublicGuide } from "@/content/business";
 import { listProjects, runningTimers, timesheet } from "@/modules/projects/service";
-import { retailSummary } from "@/modules/retail/service";
 import { completeActivityAction } from "@/modules/parties/actions";
 import { ordersFromOutside, SOURCE_WORDS } from "@/modules/webshop/service";
 import { dismissSetupAction } from "@/modules/platform/actions";
@@ -47,23 +45,21 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   const setup = orgRow?.settings.demoBuiltOn || practiceOf ? null : await setupChecklist(db, ctx.orgId);
   const showSetup = !!setup && !setup.complete && !setup.dismissed;
   const modes = modesOf(orgRow?.settings);
-  // Sales orders are the business for a maker or a trader; for a shop with a till they are a sideline (catering, accounts).
-  const goods = modes.make || modes.sellOnline || (modes.stock && !modes.retail);
+  // Sales orders are the business for a maker or a trader.
+  const goods = modes.make || modes.sellOnline || modes.stock;
   const trader = goods && !modes.make;
-  const guide = guideFor(pathFor(businessTypeOf(orgRow?.settings)).type);
+  const guide = guideFor(businessTypeOf(orgRow?.settings));
   const sample = !!orgRow?.settings.demoBuiltOn;
   const weekFrom = addDays(s.date, -((new Date(`${s.date}T12:00:00Z`).getUTCDay() + 6) % 7));
-  const [projectRows, timers, weekTime, retail] = await Promise.all([
+  const [projectRows, timers, weekTime] = await Promise.all([
     modes.serve ? listProjects(db, ctx.orgId, { status: "open" }) : Promise.resolve([]),
     modes.serve ? runningTimers(db, ctx.orgId) : Promise.resolve([]),
     modes.serve ? timesheet(db, ctx.orgId, { from: weekFrom, to: addDays(weekFrom, 6) }) : Promise.resolve([]),
-    modes.retail ? retailSummary(db, ctx.orgId, 7, s.date) : Promise.resolve(null),
   ]);
   const unbilledTotal = projectRows.reduce((n, r) => n + (r.p.billing === "tm" ? r.s.unbilled : 0), 0);
   const hoursWeek = weekTime.reduce((n, r) => n + Number(r.t.hours), 0);
   const overBudget = projectRows.filter((r) => (r.s.budgetUsedPct ?? 0) > 100 || (r.s.hoursUsedPct ?? 0) > 100);
   const anyDemand = s.shortages.slice(0, 8).some((r) => r.demand > 0);
-  const retailMax = Math.max(1, ...(retail?.byDay.map((d) => d.revenue) ?? [1]));
   const [short, tasksDue, quotesOut, billed] = await Promise.all([
     trader ? backorders(db, ctx.orgId, s.date) : Promise.resolve({ lines: [], items: [] }),
     db
@@ -109,7 +105,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         actions={
           sample ? null : (
             <Link href="/walkthrough" className="text-sm text-brand hover:underline">
-              New here? Follow the walkthrough for your kind of business →
+              New here? Follow one job through the walkthrough →
             </Link>
           )
         }
@@ -155,27 +151,19 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       {sample ? (
         <div className="no-print mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded border border-line bg-white px-3 py-2 text-sm">
           <span className="text-ink-2">
-            <span className="font-medium text-ink">{ctx.session.org!.name}</span> is a sample company: {guide.sample.kind}. Change anything; it resets.
+            <span className="font-medium text-ink">{ctx.session.org!.name}</span> is a sample company: {guide.sample?.kind ?? "a sample shop"}. Change anything; it resets.
           </span>
           <Link href="/walkthrough" className="text-brand hover:underline">
             Walk through it →
           </Link>
-          <Link href={`/for/${guide.slug}`} className="text-brand hover:underline">
-            How this kind of business uses Kitwise
-          </Link>
-          <Link href="/for" className="text-ink-2 hover:text-ink">
-            Other sample businesses
-          </Link>
+          {isPublicGuide(guide) ? (
+            <Link href={`/for/${guide.slug}`} className="text-brand hover:underline">
+              How {audience(guide)} use Kitwise
+            </Link>
+          ) : null}
         </div>
       ) : null}
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-        {modes.retail && retail ? (
-          <>
-            <Stat label={retail.last ? `Sales, ${fmtDate(retail.last.saleDate)}` : "Last day's sales"} value={retail.last ? fmtMoney(retail.last.subtotal) : "—"} hint={retail.last ? "last day entered" : "enter a day to start"} />
-            <Stat label="Sales, last 7 days" value={fmtMoney(retail.revenue)} hint={`${fmtMoney(retail.avgPerDay)} a day`} />
-            <Stat label="Gross margin, 7 days" value={retail.marginPct === null ? "—" : `${retail.marginPct.toFixed(0)}%`} hint={`${fmtMoney(retail.cogs)} of stock used`} tone={retail.marginPct !== null && retail.marginPct < 55 ? "warn" : undefined} />
-          </>
-        ) : null}
         {modes.serve ? (
           <>
             <Stat label="Open projects" value={projectRows.length} hint={overBudget.length ? `${overBudget.length} over budget` : "all inside budget"} tone={overBudget.length ? "warn" : undefined} />
@@ -192,11 +180,11 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             {trader ? null : <Stat label="On-time delivery" value={s.otd.pct === null ? "—" : `${s.otd.pct.toFixed(0)}%`} hint={`${s.otd.onTime}/${s.otd.total} shipments, 30 days`} tone={s.otd.pct !== null && s.otd.pct < 90 ? "warn" : undefined} />}
           </>
         ) : null}
-        {goods || modes.retail ? <Stat label={modes.make ? "Shortages" : "To buy"} value={s.shortages.length} tone={s.shortages.length ? "warn" : undefined} hint={modes.make ? "items to buy now" : "at or under the reorder point"} /> : null}
+        {goods ? <Stat label={modes.make ? "Shortages" : "To buy"} value={s.shortages.length} tone={s.shortages.length ? "warn" : undefined} hint={modes.make ? "items to buy now" : "at or under the reorder point"} /> : null}
         <Stat label="Cash" value={fmtMoney(s.cash)} hint="per the ledger" />
         <Stat label="Receivables" value={fmtMoney(s.arOpen)} hint={s.arOverdue ? `${fmtMoney(s.arOverdue)} overdue` : "nothing overdue"} tone={s.arOverdue ? "warn" : undefined} />
         <Stat label="Payables" value={fmtMoney(s.apOpen)} hint={`${fmtMoney(s.apDueWeek)} due within 7 days`} />
-        {goods || modes.retail ? <Stat label={modes.make ? "Inventory + WIP" : "Inventory"} value={fmtMoney(s.inventoryValue + s.wip)} hint={modes.make ? `${fmtMoney(s.wip)} in WIP` : "at average cost"} /> : null}
+        {goods ? <Stat label={modes.make ? "Inventory + WIP" : "Inventory"} value={fmtMoney(s.inventoryValue + s.wip)} hint={modes.make ? `${fmtMoney(s.wip)} in WIP` : "at average cost"} /> : null}
       </div>
       <FlagsCard flags={flags} canDismiss={can(ctx.role, "flags.dismiss")} />
       <div className="grid gap-4 lg:grid-cols-2">
@@ -261,49 +249,6 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             )}
           </Card>
         ))}
-        {modes.retail && retail ? (
-          <>
-            <Card title="Sales this week" actions={<Link href="/sales/new" className="text-xs text-brand hover:underline">Enter a day</Link>}>
-              {retail.byDay.length ? (
-                <>
-                  <div className="flex h-28 items-end gap-2">
-                    {retail.byDay.map((d) => (
-                      <div key={d.date} className="flex flex-1 flex-col items-center gap-1" title={`${fmtDate(d.date)} · ${fmtMoney(d.revenue)}`}>
-                        <div className="w-full rounded-t bg-brand/75" style={{ height: `${Math.max(4, (d.revenue / retailMax) * 96)}px` }} />
-                        <div className="text-[10px] text-ink-3">{new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}</div>
-                      </div>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-xs text-ink-3">
-                    {fmtMoney(retail.revenue)} over {retail.daysWithSales} days · <Link href="/sales" className="text-brand hover:underline">all days</Link>
-                  </p>
-                </>
-              ) : (
-                <EmptyState title="No sales entered this week" hint="At close, enter how many of each item sold." />
-              )}
-            </Card>
-            <Card title="Best sellers, 7 days" padded={false}>
-              {retail.top.length ? (
-                <table className="data">
-                  <tbody>
-                    {retail.top.slice(0, 6).map((t) => (
-                      <tr key={t.itemId ?? t.description}>
-                        <td>{t.description}</td>
-                        <td className="num">{fmtQty(t.qty)}</td>
-                        <td className="num">{fmtMoney(t.amount)}</td>
-                        <td className="num text-ink-3">{t.amount > 0 ? `${(((t.amount - t.cost) / t.amount) * 100).toFixed(0)}%` : ""}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <div className="p-4">
-                  <EmptyState title="Nothing sold yet" hint="Best sellers appear after the first day is entered." />
-                </div>
-              )}
-            </Card>
-          </>
-        ) : null}
         {modes.serve ? (
           <>
             <Card title="Projects by due date" actions={<Link href="/projects" className="text-xs text-brand hover:underline">All projects</Link>} padded={false}>
@@ -529,7 +474,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             )}
           </Card>
         ) : null}
-        {goods || modes.retail ? (
+        {goods ? (
           <Card title="What to buy" actions={<Link href="/purchasing/shortages" className="text-xs text-brand hover:underline">Full list</Link>} padded={false}>
             {s.shortages.length ? (
               <table className="data">

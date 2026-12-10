@@ -14,6 +14,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { next: asked, reset } = await searchParams;
   const next = safeNext(asked);
   const demo = showsDemoLogin();
+  const samples = GUIDES.filter((g) => g.sample);
   return (
     <div className="space-y-5">
       {reset ? (
@@ -22,21 +23,21 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </div>
       ) : null}
       {demo ? (
-        <section aria-label="Sample businesses">
-          <h1 className="text-[15px] font-semibold">Open a sample business</h1>
-          <p className="mt-0.5 text-xs text-ink-2">Four companies, each with its own customers, stock and books. You go in as the owner; nothing you change is kept for long.</p>
+        <section aria-label="Sample shops">
+          <h1 className="text-[15px] font-semibold">Open the sample shop</h1>
+          <p className="mt-0.5 text-xs text-ink-2">A shop with its own customers, jobs, stock and books. You go in as the owner; nothing you change is kept for long.</p>
           <div className="mt-3 grid gap-2">
-            {GUIDES.map((g) => (
-              <form key={g.type} action={demoEnterAction}>
-                <input type="hidden" name="type" value={g.type} />
+            {samples.map((g) => (
+              <form key={g.slug} action={demoEnterAction}>
+                <input type="hidden" name="type" value={g.sample!.type} />
                 {next ? <input type="hidden" name="next" value={next} /> : null}
                 <button type="submit" className="group flex w-full items-center gap-3 rounded-md border border-line bg-white px-3 py-2.5 text-left hover:border-brand hover:bg-brand-soft">
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
-                      <span className="text-sm font-medium">{g.sample.name}</span>
+                      <span className="text-sm font-medium">{g.sample!.name}</span>
                       <span className="rounded-full border border-line bg-paper px-2 py-px text-[11px] text-ink-2 group-hover:border-brand/30 group-hover:bg-white">{g.short}</span>
                     </span>
-                    <span className="mt-0.5 block text-xs text-ink-2">{g.sample.line}</span>
+                    <span className="mt-0.5 block text-xs text-ink-2">{g.sample!.line}</span>
                   </span>
                   <span className="text-sm text-brand" aria-hidden>
                     →
@@ -46,9 +47,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             ))}
           </div>
           <p className="mt-2 text-xs text-ink-3">
-            Not sure which fits?{" "}
             <Link href="/for" className="text-brand hover:underline">
-              See how each kind of business uses Kitwise
+              How job shops and contract manufacturers use Kitwise
             </Link>
           </p>
         </section>
@@ -87,12 +87,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               <span className="mono">office@kitwise.demo</span>
               <span>Office: sell, buy, bill</span>
               <span className="mono">floor@kitwise.demo</span>
-              <span>Floor, warehouse or counter</span>
+              <span>Floor and warehouse</span>
               <span className="mono">accountant@kitwise.demo</span>
               <span>Accountant: looks everywhere, works in the books</span>
             </div>
             <div className="mt-1">
-              Password <span className="mono">kitwise-demo</span> for all four. Switch between the four companies from the company name at the top.
+              Password <span className="mono">kitwise-demo</span> for all four. The other sample companies are under the company name at the top.
             </div>
           </div>
         ) : null}
@@ -104,7 +104,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </p>
         <p className="text-center text-xs text-ink-3">
           <Link href="/for" className="hover:text-ink">
-            For your business
+            For your shop
           </Link>
           {" · "}
           <Link href="/pricing" className="hover:text-ink">

@@ -332,7 +332,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               </table>
             </Card>
           ) : null}
-          {margin ? <MarginCard m={margin} note={soLine ? "Price is the sales order line's. Estimated cost is the item's standard cost build-up for the quantity." : "Made for stock: price is the item's list price. Estimated cost is the item's standard cost build-up for the quantity."} /> : null}
+          {margin ? <MarginCard m={margin} note={soLine ? "Price is the sales order line's. Estimated cost is the item's cost build-up at the job's quantity, the setup shared by the job." : "Made for stock: price is the item's list price. Estimated cost is the item's cost build-up at the job's quantity, the setup shared by the job."} /> : null}
         </div>
         <div className="space-y-4">
           <Card title="Job cost">

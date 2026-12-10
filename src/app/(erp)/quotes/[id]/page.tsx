@@ -39,7 +39,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const margin = Number(q.subtotal) - cost;
   const editable = q.status === "draft" || q.status === "sent";
   const modes = await orgModes(db, ctx.orgId);
-  const goods = modes.make || modes.stock || modes.sellOnline || modes.retail;
+  const goods = modes.make || modes.stock || modes.sellOnline;
   const [project] = await db.select({ id: projects.id, number: projects.number }).from(projects).where(and(eq(projects.orgId, ctx.orgId), eq(projects.quoteId, q.id))).limit(1);
   return (
     <>

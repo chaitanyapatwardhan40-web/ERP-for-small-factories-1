@@ -74,7 +74,7 @@ export async function priceFor(edition: string, label: string, amount: number, c
   return stripeCall<StripePrice>(
     "POST",
     "prices",
-    { unit_amount: cents, currency, recurring: { interval: "month" }, lookup_key: lookup, product_data: { name: `Kitwise ${label}` }, metadata: { edition } },
+    { unit_amount: cents, currency, recurring: { interval: "month" }, lookup_key: lookup, product_data: { name: label === "Kitwise" ? label : `Kitwise ${label}` }, metadata: { edition } },
     fetchFn,
   );
 }

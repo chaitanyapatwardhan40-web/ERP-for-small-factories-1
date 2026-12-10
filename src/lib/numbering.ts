@@ -20,7 +20,6 @@ const PREFIX: Record<string, string> = {
   customer: "C",
   vendor: "V",
   project: "PRJ",
-  sale: "DS",
   count: "CC",
 };
 

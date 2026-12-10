@@ -297,6 +297,19 @@ export async function backflush(
   return { issued: plan.map((p) => ({ itemId: p.itemId, qty: p.qty })), value: round4(value) };
 }
 
+/**
+ * The rate a job's hours are costed at: the step's work center rate, the same
+ * rate the estimate used, so a job's labour moves only with its hours. A step
+ * with no work center, or one with no rate, falls back to the person's rate.
+ */
+async function laborRate(db: DbOrTx, op: { workCenterId: string | null }, emp: { hourlyRate: number | string }): Promise<number> {
+  if (op.workCenterId) {
+    const [wc] = await db.select({ rate: workCenters.hourlyRate }).from(workCenters).where(eq(workCenters.id, op.workCenterId));
+    if (Number(wc?.rate) > 0) return Number(wc.rate);
+  }
+  return Number(emp.hourlyRate);
+}
+
 export async function clockIn(db: DbOrTx, actor: Actor, input: { operationId: string; employeeId: string }) {
   const [op] = await db.select().from(workOrderOperations).where(and(eq(workOrderOperations.id, input.operationId), eq(workOrderOperations.orgId, actor.orgId)));
   if (!op) throw new ProductionError("Operation not found");
@@ -311,7 +324,7 @@ export async function clockIn(db: DbOrTx, actor: Actor, input: { operationId: st
   if (open.length) throw new ProductionError(`${emp.name} is already clocked in; clock out first`);
   const [entry] = await db
     .insert(laborEntries)
-    .values({ orgId: actor.orgId, workOrderOperationId: op.id, employeeId: emp.id, hourlyRate: Number(emp.hourlyRate) })
+    .values({ orgId: actor.orgId, workOrderOperationId: op.id, employeeId: emp.id, hourlyRate: await laborRate(db, op, emp) })
     .returning();
   await db.update(workOrderOperations).set({ status: "in_progress", updatedAt: new Date() }).where(eq(workOrderOperations.id, op.id));
   await markInProgress(db, wo);
@@ -355,7 +368,7 @@ export async function recordLabor(
       orgId: actor.orgId,
       workOrderOperationId: op.id,
       employeeId: emp.id,
-      hourlyRate: Number(emp.hourlyRate),
+      hourlyRate: await laborRate(db, op, emp),
       startedAt: new Date(now.getTime() - hours * 3_600_000),
     })
     .returning();

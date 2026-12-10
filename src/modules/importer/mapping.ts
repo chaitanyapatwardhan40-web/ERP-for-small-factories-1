@@ -70,6 +70,7 @@ export const ENTITIES: Record<EntityKind, { label: string; fields: FieldDef[]; h
       { key: "reorderPoint", label: "Reorder point", aliases: ["reorder point", "min", "minimum", "min qty", "reorder", "reorder pt", "reorder pt (min)", "reorder point qty", "reorderpointqty"] },
       { key: "reorderQty", label: "Reorder qty", aliases: ["reorder qty", "order qty", "eoq", "max", "lot size", "economic order qty"] },
       { key: "leadTimeDays", label: "Lead time (days)", aliases: ["lead time", "leadtime", "lt", "lead time days"] },
+      { key: "batchSize", label: "Batch size (made parts)", aliases: ["batch size", "batch", "batch qty", "run size", "run qty", "run quantity", "standard run", "production qty"] },
       { key: "vendor", label: "Preferred vendor", aliases: ["vendor", "supplier", "preferred vendor", "source vendor", "primary vendor", "primary vendor no", "primaryvendorno", "preferred supplier"] },
       { key: "drawingNumber", label: "Drawing", aliases: ["drawing", "drawing number", "dwg", "dwg no"] },
       { key: "revision", label: "Revision", aliases: ["rev", "revision"] },

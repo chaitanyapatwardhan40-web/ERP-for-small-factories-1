@@ -418,7 +418,7 @@ export async function flagsFor(db: DbOrTx, orgId: string, opts: { asOf?: string;
   const asOf = opts.asOf ?? today();
   const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, orgId));
   const modes = modesOf(org?.settings);
-  const goods = modes.make || modes.stock || modes.sellOnline || modes.retail;
+  const goods = modes.make || modes.stock || modes.sellOnline;
   const lists = await Promise.all([
     goods ? poLate(db, orgId, asOf) : Promise.resolve([]),
     modes.make || modes.serve ? jobCost(db, orgId, modes) : Promise.resolve([]),

@@ -41,16 +41,27 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
 
 ## Found while building for other trades (smaller, in order)
 
-1. **Units.** A purchase unit and a sales unit that differ from the stock unit (buy by the case,
-   use by the each or the litre), with a conversion on the item. Today each product has one unit.
+1. **Units.** A purchase unit and a sales unit that differ from the stock unit (buy bar stock by
+   the foot and use it by the inch, buy by the case and use by the each), with a conversion on the
+   item. Today each product has one unit.
 2. **Work in progress for service firms.** Hours and expenses logged and not yet invoiced are on
    the project, not on the balance sheet. Post unbilled work to a WIP asset at period end.
 3. **Recurring invoices and retainers** for service firms; a standing project billed by hand
    covers it for now.
-4. **Till report import.** Read the end-of-day item report from the common tills instead of
-   typing quantities; options and extras on a product; tips.
-5. **Drop-ship** purchase orders raised from an order line, and landed cost (freight spread over
+4. **Drop-ship** purchase orders raised from an order line, and landed cost (freight spread over
    the goods it came with).
+
+## Found while focusing on job shops (smaller, in order)
+
+1. **Estimating a part never made.** An estimate built step by step from the drawing (material,
+   each operation's setup and run time, outside work) that becomes the item, BOM and routing when
+   the job is won. Today such a part is quoted line by line.
+2. **Quantity breaks on one quote line.** The same part costed and priced at 25, 50 and 100 for
+   the customer to choose; today each quantity is its own line.
+3. **A date for each step.** The schedule shows the hours waiting at each work center; it does
+   not give each step a start date or put the jobs in order.
+4. **Material certs** carried from the receipt (the heat number) to the certificate of
+   conformance.
 
 ## Found while building the seams (smaller)
 

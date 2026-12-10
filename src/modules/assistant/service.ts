@@ -27,7 +27,6 @@ import {
   activities,
   orgs,
   projects,
-  dailySales,
   timeEntries,
 } from "@/lib/db/schema";
 import type { Ctx } from "@/lib/tenancy";
@@ -36,7 +35,6 @@ import { orgModes, orgProfile } from "@/modules/platform/service";
 import { hiddenByModes } from "@/lib/nav";
 import { keepsStock, type Modes } from "@/lib/modes";
 import { deleteProject, invoiceProject, listProjects, logTime, runningTimers, startTimer, stopTimer, timesheet, unbilled } from "@/modules/projects/service";
-import { retailSummary } from "@/modules/retail/service";
 import { helpFor, searchHelp } from "@/content/help";
 import { backorders } from "@/modules/sales/backorders";
 import { assertCan } from "@/lib/tenancy";
@@ -115,8 +113,6 @@ const SCREENS: [RegExp, string, string][] = [
   [/^(accountant|for (the|my|our) accountant|accountant'?s? export|journal export|quickbooks export|xero export)$/, "/books/accountant", "For your accountant"],
   [/^(projects?|jobs?)$/, "/projects", "Projects"],
   [/^(time|timesheets?|time (and|&) expenses|hours)$/, "/time", "Time & expenses"],
-  [/^(daily sales|counter sales|the till|till)$/, "/sales", "Daily sales"],
-  [/^(enter (a|the) day|enter sales|close the day|new sale)$/, "/sales/new", "Enter a day"],
   [/^(today|home|dashboard)$/, "/", "Today"],
   [/^(help|support|how-?to|docs)$/, "/help", "Help"],
   [/^(walkthrough|tour|guide|how do i start|getting started)$/, "/walkthrough", "Walkthrough"],
@@ -151,8 +147,6 @@ async function findByNumber(db: DbOrTx, orgId: string, prefix: string, num: stri
       return q(vendorBills, "/bills", "bill");
     case "PRJ":
       return q(projects, "/projects", "project");
-    case "DS":
-      return q(dailySales, "/sales", "sale");
     case "NCR":
     case "CAPA":
       return (await q(ncrs, "/quality/ncrs", "ncr")) ? { href: "/quality/ncrs", label: number, id: "", kind: "ncr" } : null;
@@ -583,30 +577,16 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     const total = rows.reduce((n, r) => n + Number(r.t.hours), 0);
     return { type: "answer", title: `${fmtQty(total)} hours this week`, rows: [...by.entries()].sort((a, b) => b[1] - a[1]).map(([name, h]) => ({ label: name, detail: `${fmtQty(h)} h` })), href: "/time" };
   }
-  if (modes.retail && /^(sales|sales (today|yesterday|this week)|how (were|are) sales|takings|best ?sellers?|top sellers?)$/.test(lower)) {
-    const r = await retailSummary(db, orgId, 7);
-    if (/seller/.test(lower)) return { type: "answer", title: "Best sellers, last 7 days", rows: r.top.map((t) => ({ label: t.description, detail: `${fmtQty(t.qty)} sold · ${money(t.amount)}`, href: t.itemId ? `/items/${t.itemId}` : undefined })), href: "/sales" };
-    return {
-      type: "answer",
-      title: r.last ? `${money(Number(r.last.subtotal))} on ${fmtDate(r.last.saleDate)}` : "No sales entered yet",
-      lines: [`Last 7 days: ${money(r.revenue)} over ${r.daysWithSales} days, ${money(r.avgPerDay)} a day`, r.marginPct !== null ? `Gross margin ${r.marginPct.toFixed(0)}% after ${money(r.cogs)} of stock used` : "No margin yet", r.top[0] ? `Best seller: ${r.top[0].description} (${fmtQty(r.top[0].qty)})` : ""].filter(Boolean),
-      href: "/sales",
-    };
-  }
   if (/^(summary|today|how are we doing|status)$/.test(lower)) {
     const s = await todaySummary(db, orgId);
     const lines: string[] = [];
-    if (modes.retail) {
-      const r = await retailSummary(db, orgId, 7);
-      lines.push(`Sales, last 7 days: ${money(r.revenue)} (${money(r.avgPerDay)} a day)${r.marginPct !== null ? `, margin ${r.marginPct.toFixed(0)}%` : ""}`);
-    }
     if (modes.serve) {
       const rows = await listProjects(db, orgId, { status: "open" });
       const ub = rows.reduce((n, r) => n + (r.p.billing === "tm" ? r.s.unbilled : 0), 0);
       lines.push(`${rows.length} open projects, ${money(ub)} unbilled`);
     }
     if (modes.make || modes.stock || modes.sellOnline) lines.push(`${s.late.length} late orders, ${s.dueThisWeek.length} due this week, backlog ${money(s.backlog)}`);
-    if (modes.make || modes.stock || modes.retail || modes.sellOnline) lines.push(`${s.shortages.length} items short${modes.make ? `, ${s.clockedIn} people clocked in` : ""}`);
+    if (modes.make || modes.stock || modes.sellOnline) lines.push(`${s.shortages.length} items short${modes.make ? `, ${s.clockedIn} people clocked in` : ""}`);
     lines.push(`Cash ${money(s.cash)} · receivables ${money(s.arOpen)} (${money(s.arOverdue)} overdue) · payables ${money(s.apOpen)}`);
     if ((modes.make || modes.stock || modes.sellOnline) && s.otd.pct !== null) lines.push(`On-time delivery ${s.otd.pct.toFixed(0)}% over 30 days`);
     return { type: "answer", title: `Today, ${fmtDate(s.date)}`, lines, href: "/" };
@@ -716,14 +696,13 @@ async function findAny(db: DbOrTx, orgId: string, needle: string) {
 function suggestionsFor(m: Modes): { label: string; text: string }[] {
   const out: { label: string; text: string }[] = [{ label: "Anything I should know", text: "anything I should know" }];
   if (m.serve) out.push({ label: "Unbilled work", text: "unbilled" }, { label: "Open projects", text: "open projects" }, { label: "Hours this week", text: "hours this week" }, { label: "Log time", text: "log 2 hours on PRJ-00001" });
-  if (m.retail) out.push({ label: "How were sales", text: "sales" }, { label: "Best sellers", text: "best sellers" }, { label: "Enter a day", text: "enter a day" });
   if (m.make || m.stock || m.sellOnline) out.push({ label: "Late orders", text: "late orders" });
   if ((m.stock || m.sellOnline) && !m.make) out.push({ label: "On backorder", text: "what's on backorder" });
   if (m.make) out.push({ label: "What is in WIP", text: "wip" });
   if (m.make || m.stock) out.push({ label: "Count accuracy", text: "count accuracy" });
-  if (m.make || m.stock || m.retail || m.sellOnline) out.push({ label: "What to buy", text: "what to buy" });
+  if (m.make || m.stock || m.sellOnline) out.push({ label: "What to buy", text: "what to buy" });
   out.push({ label: "Did we make money", text: m.serve && !m.make && !m.stock ? "what did we make on PRJ-00001" : "what did we make on SO-00057" });
-  out.push({ label: "Who owes us", text: "who owes us" }, { label: "Bills due", text: "bills due" }, { label: "Cash", text: "cash" }, { label: "How do I…", text: m.serve ? "how do I invoice a project" : m.retail ? "how do I enter a day" : "how do I receive a delivery" });
+  out.push({ label: "Who owes us", text: "who owes us" }, { label: "Bills due", text: "bills due" }, { label: "Cash", text: "cash" }, { label: "How do I…", text: m.serve ? "how do I invoice a project" : "how do I receive a delivery" });
   return out.slice(0, 10);
 }
 
@@ -1005,7 +984,6 @@ Known command shapes (examples):
 - late orders | what to buy | stock SKU | open POs from <vendor> | late deliveries | who owes us | bills due | cash | summary | schedule for <work center> | gauges due | pm due | open ncrs | who is clocked in
 - note on <customer>: text | follow up with <customer> tomorrow: text | downtime on <machine>: reason | find <name>
 - log 2.5 hours on PRJ-00003 [for <employee>]: notes | start timer on PRJ-00003 | stop timer | invoice PRJ-00003 | unbilled | open projects | hours this week (service businesses)
-- sales | best sellers | enter a day (counter-sales businesses)
 - how do I <thing> (answers from help: receive a delivery, invoice a shipment, add a user, export everything)
 Reply with the command line only, or NONE.`,
       content: `Page: ${page.pathname}${here ? ` (${here.kind} ${here.label})` : ""}\nRequest: ${text}`,

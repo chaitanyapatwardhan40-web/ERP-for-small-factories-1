@@ -25,8 +25,7 @@ export const NAV: NavGroup[] = [
       { href: "/customers", label: "Customers" },
       { href: "/quotes", label: "Quotes" },
       { href: "/orders", label: "Sales orders", modes: ["make", "stock", "sellOnline"] },
-      { href: "/orders/backorders", label: "Backorders", modes: ["stock", "sellOnline"], unless: ["retail", "make"] },
-      { href: "/sales", label: "Daily sales", modes: ["retail"] },
+      { href: "/orders/backorders", label: "Backorders", modes: ["stock", "sellOnline"], unless: ["make"] },
     ],
   },
   {
@@ -48,12 +47,12 @@ export const NAV: NavGroup[] = [
   {
     label: "Buy & stock",
     items: [
-      { href: "/items", label: "Products", modes: ["stock", "serve", "retail", "sellOnline"] },
+      { href: "/items", label: "Products", modes: ["stock", "serve", "sellOnline"] },
       { href: "/vendors", label: "Vendors" },
       { href: "/purchasing", label: "Purchase orders" },
-      { href: "/purchasing/shortages", label: "What to buy", modes: ["make", "stock", "retail", "sellOnline"] },
-      { href: "/inventory", label: "Inventory", modes: ["make", "stock", "retail", "sellOnline"] },
-      { href: "/inventory/counts", label: "Cycle counts", modes: ["make", "stock", "retail", "sellOnline"] },
+      { href: "/purchasing/shortages", label: "What to buy", modes: ["make", "stock", "sellOnline"] },
+      { href: "/inventory", label: "Inventory", modes: ["make", "stock", "sellOnline"] },
+      { href: "/inventory/counts", label: "Cycle counts", modes: ["make", "stock", "sellOnline"] },
     ],
   },
   {
@@ -86,7 +85,7 @@ export const NAV: NavGroup[] = [
     label: "People & machines",
     items: [
       { href: "/people", label: "Employees" },
-      { href: "/maintenance", label: "Maintenance", modes: ["make", "retail"] },
+      { href: "/maintenance", label: "Maintenance", modes: ["make"] },
     ],
   },
   {
@@ -108,7 +107,7 @@ export function navFor(modes: Modes): NavGroup[] {
   const seen = new Set<string>();
   const labels = labelsFor(modes);
   return NAV.map((g) => ({
-    label: g.label === "People & machines" && !modes.make && !modes.retail ? "People" : g.label === "Buy & stock" && !modes.make && !modes.stock && !modes.retail && !modes.sellOnline ? "Buy" : g.label === "Ship & bill" && !modes.make && !modes.stock && !modes.sellOnline ? "Bill" : g.label,
+    label: g.label === "People & machines" && !modes.make ? "People" : g.label === "Buy & stock" && !modes.make && !modes.stock && !modes.sellOnline ? "Buy" : g.label === "Ship & bill" && !modes.make && !modes.stock && !modes.sellOnline ? "Bill" : g.label,
     items: g.items
       .filter((i) => !i.modes || i.modes.some((m) => modes[m]))
       .filter((i) => !i.unless?.some((m) => modes[m]))

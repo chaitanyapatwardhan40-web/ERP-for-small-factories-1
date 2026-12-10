@@ -7,7 +7,7 @@ import { orgs, users } from "./platform";
  * and the running of the service (uptime, incidents, backups).
  */
 
-export const EDITION_IDS = ["trade", "make", "services", "counter", "everything"] as const;
+export const EDITION_IDS = ["make", "trade", "services", "everything"] as const;
 export const BILLING_STATUSES = ["trialing", "active", "past_due", "canceled", "manual"] as const;
 export type BillingStatus = (typeof BILLING_STATUSES)[number];
 
@@ -33,7 +33,7 @@ export const billing = pgTable(
     stripeCustomerId: text("stripe_customer_id"),
     stripeSubscriptionId: text("stripe_subscription_id"),
     priceMonthly: money("price_monthly"),
-    /** The first invoice from a shipment or a project, or the first day of sales: running on Kitwise. */
+    /** The first invoice from a shipment or a project: running on Kitwise. */
     goLiveAt: ts("go_live_at"),
     /** When the go-live guarantee's three free months were applied. */
     guaranteeAt: ts("guarantee_at"),

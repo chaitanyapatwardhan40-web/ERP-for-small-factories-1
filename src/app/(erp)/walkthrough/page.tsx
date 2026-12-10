@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db";
 import { orgProfile } from "@/modules/platform/service";
 import { hiddenByModes } from "@/lib/nav";
 import { PATHS, pathFor } from "@/content/walkthrough";
-import { guideFor } from "@/content/business";
+import { audience, guideFor, isPublicGuide } from "@/content/business";
 import { sharedSamples } from "@/lib/env";
 
 export const metadata = { title: "Walkthrough" };
@@ -16,26 +16,30 @@ export default async function WalkthroughPage({ searchParams }: { searchParams: 
   const db = await getDb();
   const org = await orgProfile(db, ctx.orgId);
   const mine = pathFor(org.businessType);
-  const path = PATHS.find((p) => p.id === sp.path) ?? mine;
+  // Every shop follows the one shop path; a company set up before as a trader or a service firm also has its own.
+  const shown = PATHS.filter((p) => p.id === "make" || p.id === mine.id);
+  const path = shown.find((p) => p.id === sp.path) ?? mine;
   const other = path.id !== mine.id;
   // The steps name real records only in that path's own sample company.
   const onSample = org.sample && org.name === path.sample;
-  const guide = guideFor(path.type);
+  const guide = other ? guideFor(path.type) : guideFor(org.businessType);
   return (
     <>
       <PageHeader title={path.title} description={path.description} />
-      <nav className="mb-4 flex flex-wrap gap-1" aria-label="Walkthroughs by kind of business">
-        {PATHS.map((p) => (
-          <Link
-            key={p.id}
-            href={p.id === mine.id ? "/walkthrough" : `/walkthrough?path=${p.id}`}
-            className={`rounded-full border px-3 py-1 text-xs ${p.id === path.id ? "border-brand bg-brand-soft text-brand-dark" : "border-line bg-white text-ink-2 hover:text-ink"}`}
-          >
-            {p.tab}
-            {p.id === mine.id ? " · yours" : ""}
-          </Link>
-        ))}
-      </nav>
+      {shown.length > 1 ? (
+        <nav className="mb-4 flex flex-wrap gap-1" aria-label="Walkthroughs by kind of business">
+          {shown.map((p) => (
+            <Link
+              key={p.id}
+              href={p.id === mine.id ? "/walkthrough" : `/walkthrough?path=${p.id}`}
+              className={`rounded-full border px-3 py-1 text-xs ${p.id === path.id ? "border-brand bg-brand-soft text-brand-dark" : "border-line bg-white text-ink-2 hover:text-ink"}`}
+            >
+              {p.tab}
+              {p.id === mine.id ? " · yours" : ""}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
       <p className="mb-5 max-w-3xl text-sm text-ink-2">
         {onSample ? (
           <>
@@ -46,15 +50,17 @@ export default async function WalkthroughPage({ searchParams }: { searchParams: 
           </>
         ) : other ? (
           <>
-            This is how a {guide.short.toLowerCase()} business runs its cycle. The names below belong to the sample company {path.sample}
+            This is how {audience(guide)} run the cycle. The names below belong to the sample company {path.sample}
             {org.sample ? "; switch to it from the company name at the top to follow along" : ""}. Screens your company has switched off are marked.
           </>
         ) : (
           <>The names below belong to the sample company {path.sample}; use your own customers and products as you go. About {path.minutes} minutes.</>
         )}{" "}
-        <Link href={`/for/${guide.slug}`} className="text-brand hover:underline">
-          How a {guide.short.toLowerCase()} business uses Kitwise
-        </Link>
+        {isPublicGuide(guide) ? (
+          <Link href={`/for/${guide.slug}`} className="text-brand hover:underline">
+            How {audience(guide)} use Kitwise
+          </Link>
+        ) : null}
       </p>
       <ol className="max-w-3xl space-y-4">
         {path.steps.map((s, i) => {

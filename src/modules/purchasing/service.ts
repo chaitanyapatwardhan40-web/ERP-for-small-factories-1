@@ -756,6 +756,7 @@ export async function shortageReport(db: DbOrTx, orgId: string): Promise<Shortag
     .where(and(eq(purchaseOrderLines.orgId, orgId), inArray(purchaseOrders.status, [...PO_OPEN_STATUSES]), ne(purchaseOrders.status, "cancelled"), eq(purchaseOrderLines.lineType, "item")))
     .groupBy(purchaseOrderLines.itemId);
   const preferred = await db.select().from(vendorItems).where(and(eq(vendorItems.orgId, orgId), eq(vendorItems.preferred, true)));
+  const vendorLead = new Map((await db.select({ id: vendors.id, lead: vendors.leadTimeDays }).from(vendors).where(eq(vendors.orgId, orgId))).map((v) => [v.id, v.lead]));
   const all = await db.select().from(items).where(and(eq(items.orgId, orgId), eq(items.status, "active")));
   const out: Shortage[] = [];
   for (const it of all) {
@@ -769,6 +770,7 @@ export async function shortageReport(db: DbOrTx, orgId: string): Promise<Shortag
       const need = Math.max(floor - available, -available, 0);
       const suggested = round4(Math.max(need, Number(it.reorderQty), Number(it.minOrderQty)));
       const vp = preferred.find((p) => p.itemId === it.id);
+      const vendorId = vp?.vendorId ?? it.preferredVendorId;
       out.push({
         itemId: it.id,
         sku: it.sku,
@@ -781,9 +783,10 @@ export async function shortageReport(db: DbOrTx, orgId: string): Promise<Shortag
         reorderQty: Number(it.reorderQty),
         safetyStock: Number(it.safetyStock),
         suggestedQty: suggested,
-        preferredVendorId: vp?.vendorId ?? it.preferredVendorId,
+        preferredVendorId: vendorId,
         lastCost: Number(vp?.lastCost) || Number(it.lastCost) || Number(it.standardCost),
-        leadTimeDays: vp?.leadTimeDays ?? it.leadTimeDays,
+        // The vendor's price list first, then the item's own lead time, then the vendor's usual one (what its POs use).
+        leadTimeDays: vp?.leadTimeDays ?? (it.leadTimeDays || (vendorId ? (vendorLead.get(vendorId) ?? 0) : 0)),
       });
     }
   }

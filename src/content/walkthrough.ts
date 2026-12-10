@@ -35,12 +35,12 @@ export const STEPS: Step[] = [
     where: { href: "/quotes/new", label: "New quote" },
     doing: [
       "Customer Helix Medical Devices. Add KIT-SENSOR-SET, quantity 30.",
-      "Leave the price blank: Helix has a price list, and 30 lands on the 25+ break at $340.",
+      "Leave the price blank: Helix has a price list, and 30 lands on the 25+ break at $280.",
       "Valid for 30 days, terms as you like. Create quote.",
       "Open Print / PDF to see what the customer gets, then Mark sent.",
     ],
     see: [
-      "Estimated cost and gross margin on the right come from the kit’s BOM and routing, so you quote with the margin in view.",
+      "The line's cost comes from the kit’s BOM and routing at the quantity quoted: material, labour at each work center's rate, outside work and overhead, with the setup spread over the 30. The margin is in view as you quote.",
       "Editing a sent quote bumps its revision; the customer-facing print shows it.",
     ],
     ask: "mark Q-00003 sent",
@@ -96,7 +96,7 @@ export const STEPS: Step[] = [
       "When the last operation is done, press Complete work order: good quantity, scrap and reason, and the location the kits go into.",
     ],
     see: [
-      "Issuing moves component cost into WIP; labor adds hours at the employee’s rate plus overhead.",
+      "Issuing moves component cost into WIP; each hour clocked adds labour at the work center's rate, the rate the quote used, and overhead goes on at completion.",
       "Completion puts 30 kits into stock at actual cost and clears WIP. The work order shows the actual unit cost.",
       "The Schedule shows load by work center while this is open.",
     ],
@@ -425,106 +425,7 @@ const SERVICES: Step[] = [
   },
 ];
 
-/** Open, sell, close, reorder: the sample café, Second Street Coffee. */
-const COUNTER: Step[] = [
-  {
-    title: "The menu and its recipes",
-    where: { href: "/items", label: "Menu & stock" },
-    doing: [
-      "Open Latte 12 oz. Its recipe is what one uses: 0.018 kg of espresso beans, 0.24 L of milk, a cup, a lid and a sleeve.",
-      "The Cost card adds it up: about $0.84 to make, $4.95 on the board, 83% margin.",
-      "A new drink is New product, Kind: Made here, a price, then its recipe line by line.",
-    ],
-    see: ["Pastries are bought in and sold as they are, so they have a cost and no recipe.", "Change what milk costs you and every drink that uses it shows a new cost and margin."],
-  },
-  {
-    title: "Order from your suppliers",
-    where: { href: "/purchasing/shortages", label: "What to buy" },
-    doing: [
-      "What to buy lists every ingredient and supply under its reorder point, set here at three days of use.",
-      "Tick the lines and press Create POs: one order per supplier.",
-    ],
-    see: ["Tomorrow's milk is already ordered: it is on Purchase orders, sent, due tomorrow."],
-  },
-  {
-    title: "Take the morning delivery",
-    where: { href: "/purchasing", label: "Purchase orders" },
-    doing: [
-      "Open the Meadowbrook Dairy order. In the Receive card check the quantities against the delivery note and press Receive.",
-      "Tick Record the vendor bill now and the dairy's invoice is entered in the same step.",
-    ],
-    see: ["Milk on the shelf goes up, and the bill waits in Vendor bills until you pay it."],
-    ask: "receive this (on the PO)",
-  },
-  {
-    title: "Enter the day at close",
-    where: { href: "/sales/new", label: "Enter a day" },
-    doing: [
-      "Type how many of each item sold, from your till's end-of-day item report.",
-      "Enter the cash you counted and the card total. Should be in the till is the sales plus tax.",
-      "Press Post the day.",
-    ],
-    see: ["One entry for the whole day, not one per cup.", "If cash and card do not add up to the sales, the difference is recorded as over or short."],
-  },
-  {
-    title: "See what the day did",
-    where: { href: "/sales", label: "Daily sales" },
-    doing: [
-      "Open the entry you just posted. Sales, Stock used, Gross margin and Till are across the top.",
-      "What sold lists each item with what it used and its margin.",
-      "In the books shows the entries: sales and sales tax, the cost of what was used, and any cash over or short.",
-    ],
-    see: ["Every latte took its recipe off the shelf: beans, milk, cup, lid, sleeve.", "Made a mistake? Void the day and enter it again; stock and the books go back."],
-  },
-  {
-    title: "Read the week",
-    where: { href: "/sales", label: "Daily sales" },
-    doing: [
-      "Daily sales shows the last 30 days as bars, the best sellers and the margin.",
-      "Today shows the last day entered, the last seven days and what is running low.",
-    ],
-    see: ["Two days stand out and both carry a note: closed at noon for a burst water main, and a market day with a line out of the door."],
-    ask: "best sellers",
-  },
-  {
-    title: "Count the shelf and write off waste",
-    where: { href: "/inventory", label: "Inventory" },
-    doing: ["Open a product and press Adjust / count.", "Enter what is really there and a reason: waste, spoiled, staff drinks."],
-    see: ["The difference posts to the books at cost, so waste shows in the margin instead of hiding in it."],
-    ask: "stock of MILK-WHOLE",
-  },
-  {
-    title: "Pay your suppliers",
-    where: { href: "/bills", label: "Vendor bills" },
-    doing: ["Vendor bills lists what you owe by due date: the dairy, the bakery, the roaster, the rent.", "Open one and press Pay with the amount and date."],
-    see: ["Payables go down and so does cash."],
-  },
-  {
-    title: "A catering order on account",
-    where: { href: "/orders/new", label: "New order" },
-    doing: [
-      "Customer Tidewell Software: 24 butter croissants and 24 blueberry muffins, promised tomorrow. Create order; it is confirmed straight away.",
-      "When it goes out, Ship in full with Invoice it too ticked.",
-      "Receive payment when their check arrives.",
-    ],
-    see: ["Counter sales are paid at the till; an office that pays monthly gets an invoice with terms."],
-  },
-  {
-    title: "Keep the machine running",
-    where: { href: "/maintenance", label: "Maintenance" },
-    doing: ["The espresso machine has a weekly backflush and a 90-day descale. The descale is overdue and shows on Today.", "Press Done today and the next date moves on."],
-    see: ["A food handler certificate about to expire shows on People the same way."],
-  },
-  {
-    title: "Look at the books",
-    where: { href: "/books/reports", label: "Reports" },
-    doing: ["Profit and loss for the month.", "Sales tax shows what you collected and owe for the period."],
-    see: ["Nobody did bookkeeping; closing the till did it."],
-    ask: "how are we doing",
-  },
-];
-
-export type PathId = "make" | "trade" | "serve" | "counter";
+export type PathId = "make" | "trade" | "serve";
 
 export type Path = {
   id: PathId;
@@ -574,20 +475,9 @@ export const PATHS: Path[] = [
     steps: SERVICES,
     done: "A project with no time, expenses or invoices can be deleted from its own page. A time entry or expense can be removed until it has been invoiced.",
   },
-  {
-    id: "counter",
-    type: "cafe",
-    tab: "Café or shop",
-    title: "From the morning delivery to the evening till",
-    description: "One day and one week in a shop that sells over the counter. Read a step, click through, come back.",
-    sample: "Second Street Coffee",
-    minutes: 15,
-    steps: COUNTER,
-    done: "A day entered wrongly is voided from its own page and entered again; nothing is edited in place, so the trail stays.",
-  },
 ];
 
-/** The walkthrough that fits a kind of business; makers who sell online and mixed businesses follow the manufacturing path. */
+/** The walkthrough that fits a kind of business; every kind of shop follows the manufacturing path. */
 export function pathFor(type: BusinessType | string | undefined): Path {
   return PATHS.find((p) => p.type === type || p.id === type) ?? PATHS[0];
 }
