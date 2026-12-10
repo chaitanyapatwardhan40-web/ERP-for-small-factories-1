@@ -1,5 +1,9 @@
 # What changed
 
+## 2026-12-10 · Sample companies on a database that already has a company
+
+- With `KITWISE_SEED=demo`, the four sample companies and their logins now load into a database that already holds a company someone signed up. Before, they loaded only into an empty one, so switching them on after the first sign-up left owner@kitwise.demo refused. Companies already there are left as they are.
+
 ## 2026-12-09 · Bills and POs read for you, flags on Today, number questions
 
 - Vendor bills: drop the vendor's bill (a PDF, or a photo where the AI reader is set up) on Vendor bills. It is read and shown beside the document: the vendor, their invoice number and dates, and each line matched to the PO and to what was received, by their part number, our SKU or the words, with the reason shown. What differs is pointed out: a price above the PO, more billed than received, a line not on the PO, a total that does not add up, an invoice already recorded. Change anything, then Record the bill: it is recorded as left, with the document attached. A price above the PO posts the difference to cost of goods sold.

@@ -48,9 +48,11 @@ async function createPostgres(url: string): Promise<Db> {
   const db = drizzle({ client, schema }) as unknown as Db;
 
   if (seedsSampleCompany()) {
-    // Load the sample companies into an empty database, once, atomically:
-    // copied from the bundled image in bulk, or seeded when there is none.
-    const companies = async (q: DbOrTx) => (await q.select({ n: sql<number>`count(*)::int` }).from(schema.orgs))[0].n;
+    // Load the sample companies into a database that has none, once, atomically:
+    // copied from the bundled image in bulk, or seeded when there is none. A
+    // company someone signed up before the samples were switched on stays as it is.
+    const companies = async (q: DbOrTx) =>
+      (await q.select({ n: sql<number>`count(*)::int` }).from(schema.orgs).where(sql`${schema.orgs.settings}->>'demoBuiltOn' is not null`))[0].n;
     if ((await companies(db)) === 0) {
       const { hasImage, readImage, putBackSamples } = await import("./sample-image");
       const image = hasImage() ? await readImage() : null;
