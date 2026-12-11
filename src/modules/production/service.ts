@@ -532,34 +532,6 @@ export async function deleteWorkOrder(db: DbOrTx, actor: Actor, workOrderId: str
   return wo;
 }
 
-/** The schedule board: open operations per work centre with load vs capacity. */
-export async function scheduleBoard(db: DbOrTx, orgId: string) {
-  const centers = await db.select().from(workCenters).where(and(eq(workCenters.orgId, orgId), eq(workCenters.active, true))).orderBy(asc(workCenters.code));
-  const ops = await db
-    .select({
-      op: workOrderOperations,
-      woNumber: workOrders.number,
-      woId: workOrders.id,
-      woStatus: workOrders.status,
-      dueDate: workOrders.dueDate,
-      priority: workOrders.priority,
-      woQty: workOrders.qty,
-      sku: items.sku,
-      itemName: items.name,
-    })
-    .from(workOrderOperations)
-    .innerJoin(workOrders, eq(workOrders.id, workOrderOperations.workOrderId))
-    .innerJoin(items, eq(items.id, workOrders.itemId))
-    .where(and(eq(workOrderOperations.orgId, orgId), inArray(workOrders.status, ["released", "in_progress"]), inArray(workOrderOperations.status, ["pending", "in_progress"])))
-    .orderBy(asc(workOrders.priority), asc(workOrders.dueDate), asc(workOrderOperations.seq));
-  return centers.map((wc) => {
-    const mine = ops.filter((o) => o.op.workCenterId === wc.id);
-    const loadHours = round4(mine.reduce((s, o) => s + Math.max(0, Number(o.op.plannedSetupHours) + Number(o.op.plannedRunHours) - Number(o.op.actualHours)), 0));
-    const daysOfWork = Number(wc.capacityHoursPerDay) > 0 ? round4(loadHours / Number(wc.capacityHoursPerDay)) : 0;
-    return { workCenter: wc, operations: mine, loadHours, daysOfWork };
-  });
-}
-
 export async function listWorkOrders(db: DbOrTx, orgId: string, statuses?: string[], q?: string) {
   const conds = [eq(workOrders.orgId, orgId)];
   if (statuses?.length) conds.push(inArray(workOrders.status, statuses as (typeof workOrders.status.enumValues)[number][]));

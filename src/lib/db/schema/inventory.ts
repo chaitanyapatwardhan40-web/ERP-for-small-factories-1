@@ -1,7 +1,8 @@
-import { pgTable, text, uuid, index } from "drizzle-orm/pg-core";
+import { date, pgTable, text, uniqueIndex, uuid, index } from "drizzle-orm/pg-core";
 import { base, money, qty, ts } from "./_shared";
 import { orgs, users } from "./platform";
 import { items, locations } from "./items";
+import { vendors } from "./parties";
 
 export const TXN_TYPES = [
   "receipt", // purchase receipt into stock (+)
@@ -53,4 +54,32 @@ export const inventoryTransactions = pgTable(
     index("inv_txn_item").on(t.orgId, t.itemId),
     index("inv_txn_ref").on(t.orgId, t.refType, t.refId),
   ],
+);
+
+/**
+ * A lot of material as it came in: the heat or lot number on the vendor's
+ * paperwork, who it came from and on which receipt. Stock movements carry the
+ * number; this row is where the mill cert is attached (an attachment on
+ * "lot"), so the cert follows the material to the job and the certificate.
+ */
+export const lots = pgTable(
+  "lots",
+  {
+    ...base,
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    lotNumber: text("lot_number").notNull(),
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    /** The receipt it first came in on. */
+    receiptId: uuid("receipt_id"),
+    receivedAt: date("received_at"),
+    /** In stock units, over every receipt of the lot. */
+    qtyReceived: qty("qty_received").notNull().default(0),
+    notes: text("notes"),
+  },
+  (t) => [uniqueIndex("lots_org_item_lot").on(t.orgId, t.itemId, t.lotNumber)],
 );

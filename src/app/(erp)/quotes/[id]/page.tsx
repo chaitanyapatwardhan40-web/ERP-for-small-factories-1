@@ -16,7 +16,9 @@ import { lineAmount } from "@/modules/sales/service";
 import { partHistories, hoursVariance, type PartHistory } from "@/modules/sales/history";
 import { DeleteCard } from "@/components/forms/delete-card";
 import { SendDocumentCard } from "@/components/forms/send-document";
-import { fmtDate, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
+import { fmtDate, fmtDay, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
+import { quoteShipDates, shipDateWords } from "@/modules/schedule/service";
+import { quoteLeadTimesAction } from "@/modules/schedule/actions";
 
 export default async function QuotePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -53,6 +55,9 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const modes = await orgModes(db, ctx.orgId);
   const goods = modes.make || modes.stock || modes.sellOnline;
   const [project] = await db.select({ id: projects.id, number: projects.number }).from(projects).where(and(eq(projects.orgId, ctx.orgId), eq(projects.quoteId, q.id))).limit(1);
+  // When it could ship if it were won today, from the load on the schedule.
+  const ship = editable && modes.make ? await quoteShipDates(db, ctx.orgId, q.id) : null;
+  const dated = ship?.lines.filter((l) => l.date) ?? [];
   // The lines that are parts: new ones (with a part number) and made ones.
   const parts = lines.filter(({ l, type }) => l.partNo || type === "make");
   const newParts = lines.filter(({ l }) => !l.itemId && l.partNo).length;
@@ -315,6 +320,36 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               <p className="mt-2 text-xs text-ink-3">The quote total becomes the budget and each line becomes a task.</p>
             </Card>
           ) : null}
+          {ship && dated.length ? (
+            <Card title="When could it ship">
+              <ul className="space-y-2 text-sm" data-ship-dates>
+                {dated.map((l) => (
+                  <li key={l.lineId} data-line={l.lineNo}>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span>
+                        <span className="text-ink-3">{l.lineNo}</span> {l.label} × {fmtQty(l.qty)}
+                      </span>
+                      <span className={`font-medium ${l.longer ? "text-warn" : ""}`} data-ship={l.date!.shipOn}>
+                        {fmtDay(l.date!.shipOn)} · {l.date!.days} {l.date!.days === 1 ? "day" : "days"}
+                      </span>
+                    </div>
+                    <div className="text-xs text-ink-3">
+                      {shipDateWords(l.date!)} {l.date!.days !== l.quotedDays ? <span className={l.longer ? "text-warn" : ""}>Quoted at {l.quotedDays} days.</span> : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-ink-3">If it were ordered today, with the jobs already on the schedule. A lead time is counted in days from today.</p>
+              {dated.some((l) => l.date!.days !== l.quotedDays) ? (
+                <ActionForm action={quoteLeadTimesAction} className="mt-2">
+                  <input type="hidden" name="id" value={q.id} />
+                  <SubmitButton variant="secondary" className="w-full">
+                    Use these lead times
+                  </SubmitButton>
+                </ActionForm>
+              ) : null}
+            </Card>
+          ) : null}
           {editable ? (
             <>
               {goods ? (
@@ -322,6 +357,22 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                   <ActionForm action={acceptQuoteAction} className="space-y-2">
                     <input type="hidden" name="id" value={q.id} />
                     <Input name="customerPo" placeholder="Customer PO number (optional)" />
+                    {ship ? (
+                      <label className="block text-sm">
+                        <span className="text-ink-2">Promise date</span>
+                        {/* Keyed on the date: an input already on screen keeps what it shows when only its default changes. */}
+                        <Input key={ship.promise} name="promisedDate" type="date" defaultValue={ship.promise} min={ship.today} />
+                        <input type="hidden" name="offered" value={ship.promise} />
+                        <span className="mt-1 block text-xs text-ink-3">
+                          {ship.shipOn && ship.shipOn > ship.quotedBy
+                            ? `The load today puts it at ${fmtDay(ship.shipOn)}, after the lead time quoted (${fmtDay(ship.quotedBy)}).`
+                            : ship.shipOn
+                              ? `The lead time quoted. The load today would allow ${fmtDay(ship.shipOn)}.`
+                              : "The lead time quoted."}{" "}
+                          Left as it is, it is worked out again for the quantities won.
+                        </span>
+                      </label>
+                    ) : null}
                     {choices.map(({ l, sku }) => (
                       <label key={l.id} className="block text-sm">
                         <span className="text-ink-2">

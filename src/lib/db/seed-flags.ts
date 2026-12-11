@@ -69,8 +69,9 @@ async function lateVendor(db: DbOrTx, orgName: string) {
     const arrived = addDays(expected, late[i]);
     const po = await createPurchaseOrder(db, actor, { vendorId, orderDate: ordered, expectedDate: expected, lines: offers.map((o) => ({ itemId: o.itemId, vendorPartNo: o.part, qty: Math.max(Number(o.min) || 0, 12), unitCost: Number(o.cost) })) });
     await setPoStatus(db, actor, po.id, "sent");
-    const poLines = await db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, po.id));
-    await receivePurchaseOrder(db, actor, { poId: po.id, receivedAt: new Date(`${arrived}T15:00:00Z`), packingSlip: `PS-${po.number.slice(-4)}`, lines: poLines.map((l) => ({ poLineId: l.id, qty: Number(l.qty), locationId: place.id })) });
+    const poLines = await db.select({ id: purchaseOrderLines.id, qty: purchaseOrderLines.qty, lineNo: purchaseOrderLines.lineNo, tracked: items.trackLots }).from(purchaseOrderLines).innerJoin(items, eq(items.id, purchaseOrderLines.itemId)).where(eq(purchaseOrderLines.poId, po.id));
+    // Material kept by lot comes in under the heat number on its tag.
+    await receivePurchaseOrder(db, actor, { poId: po.id, receivedAt: new Date(`${arrived}T15:00:00Z`), packingSlip: `PS-${po.number.slice(-4)}`, lines: poLines.map((l) => ({ poLineId: l.id, qty: Number(l.qty), locationId: place.id, lotNumber: l.tracked ? `H${po.number.slice(-4)}${l.lineNo}` : null })) });
     const bill = await createBillFromPo(db, actor, { poId: po.id, billDate: addDays(arrived, 1), vendorRef: `INV-${po.number.slice(-4)}${i}` });
     if (addDays(arrived, 30) < today()) await payBill(db, actor, { billId: bill.id, amount: Number(bill.total), paidAt: addDays(arrived, 30), method: "ach" });
   }

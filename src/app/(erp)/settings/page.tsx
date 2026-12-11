@@ -17,6 +17,7 @@ import { payLinksOn } from "@/modules/payments/stripe";
 import { businessTypeOf, modesOf } from "@/lib/modes";
 import { fmtDateTime } from "@/lib/money";
 import { FrontLineCard } from "@/components/settings/front-line-card";
+import { WorkingDaysCard } from "@/components/settings/working-days-card";
 import { allows } from "@/lib/editions";
 import { requireTwoFactorAction, signMemberOutAction } from "@/modules/platform/account-actions";
 
@@ -105,6 +106,7 @@ export default async function SettingsPage() {
               <SubmitButton>Save settings</SubmitButton>
             </ActionForm>
           </Card>
+          {modes.make ? <WorkingDaysCard calendar={s.calendar} canEdit={ctx.role === "owner" && !ctx.locked} /> : null}
           {ctx.role === "owner" ? <FrontLineCard orgId={ctx.orgId} /> : null}
           <Card title="Audit log" padded={false}>
             <table className="data">

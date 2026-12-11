@@ -53,10 +53,39 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
 
 ## Found while focusing on job shops (smaller, in order)
 
-1. **A date for each step.** The schedule shows the hours waiting at each work center; it does
-   not give each step a start date or put the jobs in order.
-2. **Material certs** carried from the receipt (the heat number) to the certificate of
+1. **Material certs** carried from the receipt (the heat number) to the certificate of
    conformance.
+
+## Found while building material and paperwork (smaller, in order)
+
+1. **Pick the heat on the tablet.** A job takes the oldest heat first; the office can type
+   another when issuing one part. The floor cannot choose yet.
+2. **Two heats on one receiving line.** Each heat is received on its own today; one line split
+   across heats in one go is not built.
+3. **Offcuts.** A job takes the inches on its BOM. The remnant that goes back on the rack, or the
+   kerf that does not, is a count adjustment.
+4. **A selling unit.** A part is bought in one unit and kept in another; selling it in a third
+   (by the box of ten) is not built.
+5. **Asking a vendor for a missing cert.** Not on file is shown; an email to the vendor from that
+   line is not.
+6. **Sampling.** A plan has a sample size typed in; tables by lot size (AQL) are not built.
+7. **Measured dimensions against limits on the report.** A plan's check can carry a minimum and
+   a maximum; the sign-up plans say "per drawing".
+8. **Landed cost.** Freight on a PO is expensed, not spread into the cost of what it carried.
+
+## Found while building the schedule (smaller, in order)
+
+1. **Machines one by one.** A work center with two machines is planned as one that runs twice the
+   hours; a step is not split across them, and one machine down is not on the calendar.
+2. **Overtime and odd days.** The calendar has the days of the week and days off, the same for
+   every work center; a Saturday shift for one machine, or a second shift some weeks, is not on it.
+3. **People.** Work centers are planned, not the people who run them; one person minding two
+   machines is not known.
+4. **Steps that overlap.** A job's next step starts when the step before is done on the whole
+   quantity; sending the first parts on while the rest run is not planned.
+5. **A sub-assembly with no job yet** is given its lead time, not planned as a job of its own.
+6. **Planned jobs on the floor's lists.** A job not released holds its place in the plan, so a
+   released job behind it shows a later day than the floor could run it.
 
 ## Found while quoting any part (smaller, in order)
 

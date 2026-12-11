@@ -6,7 +6,8 @@ import { PrintDoc } from "@/components/print";
 import { QrCode } from "@/components/qr";
 import { formatAddress } from "@/lib/forms";
 import { poTotal } from "@/modules/purchasing/service";
-import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
+import { fmtDate, fmtMoney, fmtQty, fmtCost } from "@/lib/money";
+import { qtyWords, unitWord } from "@/lib/units";
 
 /**
  * The printable document, rendered for the signed-in company or for a public
@@ -18,7 +19,7 @@ export async function PoDocument({ orgId, id, receiving = false }: { orgId: stri
   const [row] = await db.select({ po: purchaseOrders, vendor: vendors }).from(purchaseOrders).innerJoin(vendors, eq(vendors.id, purchaseOrders.vendorId)).where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.orgId, orgId)));
   if (!row) notFound();
   const [org] = await db.select().from(orgs).where(eq(orgs.id, orgId));
-  const lines = await db.select({ l: purchaseOrderLines, sku: items.sku }).from(purchaseOrderLines).leftJoin(items, eq(items.id, purchaseOrderLines.itemId)).where(eq(purchaseOrderLines.poId, row.po.id)).orderBy(asc(purchaseOrderLines.lineNo));
+  const lines = await db.select({ l: purchaseOrderLines, sku: items.sku, stockUom: items.uom }).from(purchaseOrderLines).leftJoin(items, eq(items.id, purchaseOrderLines.itemId)).where(eq(purchaseOrderLines.poId, row.po.id)).orderBy(asc(purchaseOrderLines.lineNo));
   const { po, vendor } = row;
   return (
     <PrintDoc
@@ -52,7 +53,7 @@ export async function PoDocument({ orgId, id, receiving = false }: { orgId: stri
           </tr>
         </thead>
         <tbody>
-          {lines.map(({ l, sku }) => (
+          {lines.map(({ l, sku, stockUom }) => (
             <tr key={l.id}>
               <td>{l.lineNo}</td>
               <td className="font-mono text-xs">
@@ -62,10 +63,18 @@ export async function PoDocument({ orgId, id, receiving = false }: { orgId: stri
               <td>
                 {l.description}
                 {l.notes ? <div className="text-xs text-ink-3">{l.notes}</div> : null}
+                {/* The vendor sees what one of our units is: a bar of 144 in, a box of 100. */}
+                {Number(l.stockFactor) !== 1 && stockUom ? (
+                  <div className="text-xs text-ink-3">
+                    1 {l.uom} = {qtyWords(Number(l.stockFactor), stockUom)}
+                  </div>
+                ) : null}
               </td>
-              <td className="num">{fmtQty(l.qty)}</td>
+              <td className="num">
+                {fmtQty(l.qty)} {l.lineType === "item" ? unitWord(Number(l.qty), l.uom ?? stockUom) : null}
+              </td>
               <td>{fmtDate(l.expectedDate)}</td>
-              <td className="num">{fmtMoney(l.unitCost)}</td>
+              <td className="num">{fmtCost(l.unitCost)}</td>
               <td className="num">{fmtMoney(Number(l.qty) * Number(l.unitCost))}</td>
             </tr>
           ))}

@@ -23,6 +23,7 @@ import {
   workOrders,
 } from "@/lib/db/schema";
 import { addDays, round4, today } from "@/lib/money";
+import { loadSchedule } from "@/modules/schedule/service";
 
 /**
  * What the front line sees: one person's running job or timer, the jobs at
@@ -55,10 +56,12 @@ export async function runningTimer(db: DbOrTx, orgId: string, employeeId: string
 }
 
 /**
- * Open operations, most urgent first. "Mine" means at the work centres this
- * person has clocked on in the last month; someone new sees everything.
+ * Open operations, by work center, in the order the schedule runs them: the
+ * first three under each work center are what it does next. "Mine" means at
+ * the work centres this person has clocked on in the last month; someone new
+ * sees everything.
  */
-export async function jobsFor(db: DbOrTx, orgId: string, employeeId: string, opts: { all?: boolean } = {}) {
+export async function jobsFor(db: DbOrTx, orgId: string, employeeId: string, opts: { all?: boolean; today?: string } = {}) {
   const since = new Date(`${addDays(today(), -30)}T00:00:00Z`);
   const usual = opts.all
     ? []
@@ -71,26 +74,51 @@ export async function jobsFor(db: DbOrTx, orgId: string, employeeId: string, opt
       )
         .map((r) => r.wc)
         .filter((w): w is string => !!w);
-  const rows = await db
-    .select({
-      op: workOrderOperations,
-      woId: workOrders.id,
-      woNumber: workOrders.number,
-      woQty: workOrders.qty,
-      priority: workOrders.priority,
-      dueDate: workOrders.dueDate,
-      sku: items.sku,
-      itemName: items.name,
-      wc: workCenters.name,
-    })
-    .from(workOrderOperations)
-    .innerJoin(workOrders, eq(workOrders.id, workOrderOperations.workOrderId))
-    .innerJoin(items, eq(items.id, workOrders.itemId))
-    .leftJoin(workCenters, eq(workCenters.id, workOrderOperations.workCenterId))
-    .where(and(eq(workOrderOperations.orgId, orgId), inArray(workOrders.status, ["released", "in_progress"]), inArray(workOrderOperations.status, ["pending", "in_progress"])))
-    .orderBy(asc(workOrders.priority), asc(workOrders.dueDate), asc(workOrders.number), asc(workOrderOperations.seq));
+  const [found, plan] = await Promise.all([
+    db
+      .select({
+        op: workOrderOperations,
+        woId: workOrders.id,
+        woNumber: workOrders.number,
+        woQty: workOrders.qty,
+        priority: workOrders.priority,
+        dueDate: workOrders.dueDate,
+        sku: items.sku,
+        itemName: items.name,
+        wc: workCenters.name,
+        wcCode: workCenters.code,
+      })
+      .from(workOrderOperations)
+      .innerJoin(workOrders, eq(workOrders.id, workOrderOperations.workOrderId))
+      .innerJoin(items, eq(items.id, workOrders.itemId))
+      .leftJoin(workCenters, eq(workCenters.id, workOrderOperations.workCenterId))
+      .where(and(eq(workOrderOperations.orgId, orgId), inArray(workOrders.status, ["released", "in_progress"]), inArray(workOrderOperations.status, ["pending", "in_progress"])))
+      .orderBy(asc(workOrders.priority), asc(workOrders.dueDate), asc(workOrders.number), asc(workOrderOperations.seq)),
+    loadSchedule(db, orgId, { today: opts.today }),
+  ]);
+  // Where each step stands at its work center, and when the plan runs it.
+  const place = new Map<string, { at: number; startOn: string; endOn: string; here: boolean; out: boolean; note: string | null; daysLate: number }>();
+  for (const c of plan.centers) {
+    c.next.filter((r) => r.job.status !== "planned").forEach((r, i) => place.set(r.step.opId, { at: i, startOn: r.step.startOn, endOn: r.step.endOn, here: r.here, out: false, note: r.note, daysLate: r.job.daysLate }));
+  }
+  for (const r of plan.outside) place.set(r.step.opId, { at: 0, startOn: r.step.startOn, endOn: r.step.endOn, here: r.here, out: r.step.out, note: r.note, daysLate: r.job.daysLate });
+  const code = (r: { wcCode: string | null }) => (r.wcCode === null ? 1 : 0);
+  const rows = found
+    .map((r) => ({ ...r, plan: place.get(r.op.id) ?? null }))
+    // A vendor's step is listed once the parts are ready to go or already out, not while the job is still steps away from it.
+    .filter((r) => !r.op.outsideVendorId || !r.plan || r.plan.here || r.plan.out)
+    // Work centers by name, vendors' steps last; within each, the order the schedule runs them.
+    .sort((a, b) => code(a) - code(b) || (a.wc ?? "").localeCompare(b.wc ?? "") || (a.plan?.at ?? 999) - (b.plan?.at ?? 999) || (a.plan?.endOn ?? "").localeCompare(b.plan?.endOn ?? ""));
   const mine = usual.length ? rows.filter((r) => r.op.workCenterId && usual.includes(r.op.workCenterId)) : rows;
-  return { jobs: mine, filtered: usual.length > 0 && mine.length !== rows.length, total: rows.length };
+  // One group for each work center, and one for the steps a vendor does.
+  const groups: { id: string; name: string; jobs: typeof mine }[] = [];
+  for (const r of mine) {
+    const id = r.op.workCenterId ?? "outside";
+    let g = groups.find((x) => x.id === id);
+    if (!g) groups.push((g = { id, name: r.wc ?? (r.op.outsideVendorId ? "At vendors" : "No work center"), jobs: [] }));
+    g.jobs.push(r);
+  }
+  return { jobs: mine, groups, today: plan.today, filtered: usual.length > 0 && mine.length !== rows.length, total: rows.length };
 }
 
 /** A work order with its steps and materials, for the job screen. */

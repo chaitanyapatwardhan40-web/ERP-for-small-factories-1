@@ -153,19 +153,19 @@ export async function updateWorkOrderAction(_prev: ActionState, formData: FormDa
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "production.edit");
-    const input = z.object({ workOrderId: reqStr, priority: optNum, dueDate: optDate, scheduledStart: optDate, scheduledEnd: optDate, notes: optStr, qty: optNum }).parse(formObject(formData));
+    const input = z.object({ workOrderId: reqStr, priority: optNum, dueDate: optDate, scheduledStart: optDate, notes: optStr, qty: optNum }).parse(formObject(formData));
     const db = await getDb();
     await db.transaction((tx) =>
       updateWorkOrder(tx, ctx, input.workOrderId, {
         priority: input.priority ?? null,
         dueDate: input.dueDate ?? null,
         scheduledStart: input.scheduledStart ?? null,
-        scheduledEnd: input.scheduledEnd ?? null,
         notes: input.notes ?? null,
         qty: input.qty ?? null,
       }),
     );
     revalidatePath(`/work-orders/${input.workOrderId}`);
+    revalidatePath("/schedule");
     return { ok: "Work order updated." };
   });
 }

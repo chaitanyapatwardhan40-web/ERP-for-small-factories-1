@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { items, purchaseOrderLines, purchaseOrders, vendors } from "@/lib/db/schema";
-import { fmtQty, round4 } from "@/lib/money";
+import { round4 } from "@/lib/money";
+import { qtyWords } from "@/lib/units";
 import { uuidOr404 } from "@/lib/ids";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Stepper } from "@/components/go/controls";
@@ -40,7 +41,10 @@ export default async function ReceivePoPage({ params }: { params: Promise<{ id: 
     <GoPage title={row.po.number} back={{ href: "/go/receive", label: "Receive" }}>
       <GoCard>
         <div className="text-lg font-semibold">{row.vendor}</div>
-        <div className="text-base text-ink-2">{row.po.status.replaceAll("_", " ")}</div>
+        <div className="text-base text-ink-2">
+          {row.po.status.replaceAll("_", " ")}
+          {row.po.workOrderId ? " · parts back from outside work" : ""}
+        </div>
       </GoCard>
       {receivable && lines.length ? (
         <ActionForm action={goReceiveAction} className="space-y-3" large>
@@ -48,11 +52,19 @@ export default async function ReceivePoPage({ params }: { params: Promise<{ id: 
           {lines.map((x, i) => (
             <GoCard key={x.l.id} title={`${x.sku ?? x.l.description}`}>
               <input type="hidden" name={`lines[${i}][poLineId]`} value={x.l.id} />
-              <p className="mb-2 text-sm text-ink-3">
-                {x.name} · {fmtQty(x.due)} {x.uom} due
+              <input type="hidden" name={`lines[${i}][row]`} value={i} />
+              <p className="mb-2 text-sm text-ink-3" data-due>
+                {x.name} · {qtyWords(x.due, x.l.uom ?? x.uom)} due
+                {Number(x.l.stockFactor) !== 1 && x.uom ? ` (${qtyWords(x.due * Number(x.l.stockFactor), x.uom)})` : ""}
               </p>
               <Stepper name={`lines[${i}][qty]`} label={`${x.sku} received`} defaultValue={x.due} />
-              {x.trackLots ? <input name={`lines[${i}][lotNumber]`} className={`${bigInput} mt-2`} placeholder="Lot number on the box" /> : null}
+              {x.trackLots && !row.po.workOrderId ? <input name={`lines[${i}][lotNumber]`} className={`${bigInput} mt-2`} placeholder="Heat or lot number on the tag" /> : null}
+              {x.trackLots || row.po.workOrderId ? (
+                <label className="mt-2 block text-sm text-ink-2">
+                  {row.po.workOrderId ? "Photo of the vendor's cert" : "Photo of the mill cert"} (optional)
+                  <input type="file" name={`lines[${i}][cert]`} accept="image/*,application/pdf" capture="environment" className="mt-1 block w-full text-sm" />
+                </label>
+              ) : null}
             </GoCard>
           ))}
           <div>

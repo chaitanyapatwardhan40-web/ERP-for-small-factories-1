@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
-import { inventoryTransactions, items, locations, type TxnType } from "@/lib/db/schema";
+import { inventoryTransactions, items, locations, lots, type TxnType } from "@/lib/db/schema";
 import { round4 } from "@/lib/money";
 import { postEvent } from "@/modules/books/service";
 
@@ -152,6 +152,14 @@ export async function moveStock(db: DbOrTx, input: MoveInput) {
       })),
     )
     .returning();
+  // A lot coming in gets its own record the first time it is seen: that is where its cert is kept.
+  if (qty > 0 && input.lotNumber && input.type !== "move_in") {
+    const day = input.date ?? new Date().toISOString().slice(0, 10);
+    await db
+      .insert(lots)
+      .values({ orgId: input.orgId, itemId: input.itemId, lotNumber: input.lotNumber, receivedAt: day, qtyReceived: qty })
+      .onConflictDoUpdate({ target: [lots.orgId, lots.itemId, lots.lotNumber], set: { qtyReceived: sql`${lots.qtyReceived} + ${qty}`, updatedAt: new Date() } });
+  }
   return { txn: txns[0], txns, unitCost, value: round4(Math.abs(qty) * unitCost) };
 }
 

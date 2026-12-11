@@ -13,7 +13,8 @@ import { dismissFlag, flagsFor, type Flag } from "./service";
 /**
  * Checkpoint 8: flags on Today, each naming its evidence: a PO likely late
  * from the vendor's history, a job running over its hours, a customer paying
- * more slowly, a part about to run out.
+ * more slowly, a part about to run out. Checkpoint 11 adds a job the schedule
+ * puts past its due date.
  */
 let db: Db;
 const org: Record<string, string> = {};
@@ -34,7 +35,7 @@ beforeAll(async () => {
 describe("flags", () => {
   it("finds each kind in the sample companies, with the numbers it rests on", async () => {
     const trade = await flagsFor(db, org.machining);
-    expect(kinds(trade)).toEqual(new Set(["slow_payer", "po_late", "going_short", "job_cost"]));
+    expect(kinds(trade)).toEqual(new Set(["slow_payer", "po_late", "going_short", "job_cost", "job_late"]));
     const slow = trade.find((f) => f.kind === "slow_payer")!;
     expect(slow.title).toMatch(/is paying more slowly$/);
     expect(slow.evidence).toMatch(/usually pay in \d+ days|took \d+ days to pay on average, against \d+ before/);
@@ -45,8 +46,14 @@ describe("flags", () => {
     expect(short.length).toBeGreaterThan(0);
     expect(short.length).toBeLessThanOrEqual(3);
     for (const f of short) expect(f.evidence).toMatch(/on hand, using about .+ a day \(.+ in the last 4 weeks\)\. .+ takes \d+ days?, and .+\. It is not on the buy list/);
+    // The pump shafts are still at the passivator the day after they are due: the schedule says how late, and what is left.
+    const missed = trade.filter((f) => f.kind === "job_late");
+    expect(missed).toHaveLength(1);
+    expect(missed[0].title).toMatch(/^WO-\d+ \(BW-7702\) will be \d+ days late$/);
+    expect(missed[0].evidence).toMatch(/^Due \w+, \w+ \d+ for Brightwater Pumps; as scheduled it is done \w+, \w+ \d+\. What is left: at Great Lakes Anodizing until \w+, \w+ \d+ · Inspect \w+, \w+ \d+\.$/);
+    expect(missed[0].at).toBeGreaterThan(0);
     // One of each kind comes first, so one kind cannot fill the card.
-    expect(new Set(trade.slice(0, 4).map((f) => f.kind)).size).toBe(4);
+    expect(new Set(trade.slice(0, 5).map((f) => f.kind)).size).toBe(5);
     expect(trade.find((f) => f.kind === "slow_payer")!.title).toBe("Halvorsen Ag Equipment is paying more slowly");
 
     const make = await flagsFor(db, org.manufacturer);
@@ -54,6 +61,8 @@ describe("flags", () => {
     expect(job.title).toMatch(/^WO-\d+ \(.+\) is running over its hours$/);
     expect(job.evidence).toMatch(/1 step done in [\d.]+ h against [\d.]+ h planned\. That is about \$[\d,.]+ over so far: the job now comes to \$[\d,.]+ against \$[\d,.]+ estimated \(\+\d+%\), a margin of \d+% instead of \d+%/);
     expect(make.some((f) => f.kind === "po_late" && /all of its last 4 orders/.test(f.evidence))).toBe(true);
+    // The kitting shop's two oldest jobs are past their dates.
+    expect(make.filter((f) => f.kind === "job_late")).toHaveLength(2);
   }, 60_000);
 
   it("puts a flag aside for two weeks, and shows it again after if it still holds", async () => {

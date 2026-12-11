@@ -16,7 +16,9 @@ import { labelMode, labelSetup, scanned } from "@/modules/labels/service";
 import { voidLabelAction } from "@/modules/labels/actions";
 import { TRACKING_WORDS } from "@/modules/labels/easypost";
 import { LabelBuyer } from "@/components/labels/label-buyer";
-import { messagesFor, describeMessage } from "@/modules/messages/service";
+import { messagesFor, describeMessage, paperworkToken } from "@/modules/messages/service";
+import { shipmentPaperwork } from "@/modules/trace/service";
+import { PaperworkCard } from "@/components/trace/paperwork-card";
 import { can } from "@/lib/tenancy";
 
 export default async function ShipmentPage({ params }: { params: Promise<{ id: string }> }) {
@@ -43,7 +45,9 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
   const setup = await labelSetup(db, ctx.orgId, s.id);
   const mode = await labelMode(db, ctx.orgId);
   const label = setup.live;
-  const notices = (await messagesFor(db, ctx.orgId, "shipment", s.id)).slice(0, 3);
+  const allNotices = await messagesFor(db, ctx.orgId, "shipment", s.id);
+  const notices = allNotices.filter((m) => m.kind !== "paperwork").slice(0, 3);
+  const paper = await shipmentPaperwork(db, ctx.orgId, s.id);
   const mayShip = can(ctx.role, "inventory.edit");
   return (
     <>
@@ -81,7 +85,8 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
         }
       />
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Contents" padded={false} className="lg:col-span-2">
+        <div className="space-y-4 lg:col-span-2">
+        <Card title="Contents" padded={false}>
           <table className="data">
             <thead>
               <tr>
@@ -98,7 +103,7 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
                   <td>{l.sku}</td>
                   <td>{l.description}</td>
                   <td className="num">{fmtQty(l.l.qty)}</td>
-                  <td>{l.l.lotNumber}</td>
+                  <td>{paper?.lines.find((x) => x.lineId === l.l.id)?.lots.join(", ") || l.l.lotNumber}</td>
                   <td className="num">{fmtMoney(Number(l.l.qty) * Number(l.unitPrice))}</td>
                 </tr>
               ))}
@@ -113,6 +118,17 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
             </tfoot>
           </table>
         </Card>
+        {paper ? (
+          <PaperworkCard
+            shipmentId={s.id}
+            paper={paper}
+            publicHref={`/d/${paperworkToken(ctx.orgId, s.id)}`}
+            customerEmail={customer.email}
+            sent={allNotices.filter((m) => m.kind === "paperwork").slice(0, 3).map(describeMessage)}
+            maySend={can(ctx.role, "sales.edit")}
+          />
+        ) : null}
+        </div>
         <div className="space-y-4">
           <Card title="Shipping label">
             {label ? (

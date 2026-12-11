@@ -39,6 +39,11 @@ export async function readFile(key: string): Promise<{ redirect?: string; data?:
     const { renderSampleDrawing, sampleDrawingFromKey } = await import("./sample-drawing");
     return { data: Buffer.from(await renderSampleDrawing(sampleDrawingFromKey(key))) };
   }
+  // So are the sample companies' mill certs and vendor certs.
+  if (key.startsWith("sample:cert:")) {
+    const { renderSampleCert, sampleCertFromKey } = await import("./sample-cert");
+    return { data: Buffer.from(await renderSampleCert(sampleCertFromKey(key))) };
+  }
   if (key.startsWith("local:")) {
     const rel = key.slice(6);
     if (rel.includes("..")) throw new Error("Bad key");

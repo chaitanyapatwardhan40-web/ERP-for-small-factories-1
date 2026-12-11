@@ -2,10 +2,10 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { bomLines, bomRevisions, items, locations, orgs, routingOperations, routings, workCenters, ITEM_TYPES } from "@/lib/db/schema";
+import { bomLines, bomRevisions, items, locations, orgs, routingOperations, routings, vendorItems, workCenters, ITEM_TYPES } from "@/lib/db/schema";
 import { requireOrg, assertCan, can } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
 import { bool, formObject, optNum, optStr, reqStr, typed, withFormErrors } from "@/lib/forms";
@@ -20,6 +20,8 @@ const itemSchema = z.object({
   description: optStr,
   type: z.enum(ITEM_TYPES),
   uom: z.string().trim().min(1).default("ea"),
+  purchaseUom: optStr,
+  purchaseFactor: optNum,
   standardCost: optNum,
   salesPrice: optNum,
   reorderPoint: optNum,
@@ -59,12 +61,18 @@ export async function saveItemAction(_prev: ActionState, formData: FormData): Pr
         };
       }
     }
+    // Bought in another unit than it is kept in: the unit, and how many stock units one holds.
+    const other = input.purchaseUom && input.purchaseUom.toLowerCase() !== input.uom.toLowerCase() ? input.purchaseUom : null;
+    if (other && !(Number(input.purchaseFactor) > 0)) return { error: `Say how many ${input.uom} one ${other} holds.` };
+    const factor = other ? Number(input.purchaseFactor) : 1;
     const values = {
       sku: input.sku,
       name: input.name,
       description: input.description ?? null,
       type: input.type,
       uom: input.uom,
+      purchaseUom: other && factor !== 1 ? other : null,
+      purchaseFactor: other ? factor : 1,
       standardCost: input.standardCost ?? 0,
       salesPrice: input.salesPrice ?? 0,
       reorderPoint: input.reorderPoint ?? 0,
@@ -85,6 +93,16 @@ export async function saveItemAction(_prev: ActionState, formData: FormData): Pr
       updatedAt: new Date(),
     };
     if (input.id) {
+      // Vendors' prices for the part are per purchase unit: when that unit changes, they are restated so they still mean the same money.
+      // Only while the stock unit stays the same: a part moved to another stock unit is a different measure altogether.
+      const [was] = await db.select({ factor: items.purchaseFactor, uom: items.uom }).from(items).where(and(eq(items.id, input.id), eq(items.orgId, ctx.orgId)));
+      const ratio = was && was.uom === values.uom ? values.purchaseFactor / (Number(was.factor) || 1) : 1;
+      if (was && Math.abs(ratio - 1) > 1e-9) {
+        await db
+          .update(vendorItems)
+          .set({ lastCost: sql`round(${vendorItems.lastCost} * ${ratio}, 4)`, minQty: sql`round(${vendorItems.minQty} / ${ratio}, 4)`, updatedAt: new Date() })
+          .where(and(eq(vendorItems.orgId, ctx.orgId), eq(vendorItems.itemId, input.id)));
+      }
       await db.update(items).set(values).where(and(eq(items.id, input.id), eq(items.orgId, ctx.orgId)));
       await audit(db, { orgId: ctx.orgId, userId: ctx.userId, action: "item.update", entityType: "item", entityId: input.id });
       revalidatePath(`/items/${input.id}`);

@@ -4,7 +4,7 @@
  * accuracy trend on Today have something to show. Runs after the companies are built. Deterministic, with
  * its own sequence, so it never changes the data made before it.
  */
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql, or, ne } from "drizzle-orm";
 import type { DbOrTx } from "./index";
 import { countLines, countSessions, employees, inventoryTransactions, items, locations, orgs } from "./schema";
 import { hashPin } from "@/modules/frontline/service";
@@ -53,8 +53,8 @@ async function countHistory(db: DbOrTx, actor: { orgId: string; userId: string }
     .from(inventoryTransactions)
     .innerJoin(items, eq(items.id, inventoryTransactions.itemId))
     .innerJoin(locations, eq(locations.id, inventoryTransactions.locationId))
-    // Parts and sub-assemblies on open shelves; finished kits are kept by lot and counted when they ship.
-    .where(and(eq(inventoryTransactions.orgId, actor.orgId), eq(items.trackLots, false), eq(locations.type, "stock")))
+    // Parts, material and sub-assemblies on open shelves; finished kits are kept by lot and counted when they ship.
+    .where(and(eq(inventoryTransactions.orgId, actor.orgId), or(eq(items.trackLots, false), ne(items.type, "make")), eq(locations.type, "stock")))
     .orderBy(asc(items.sku));
   const byClass = (c: string) => held.filter((h) => (classes.get(h.itemId) ?? "C") === c).map((h) => h.itemId);
   const often = [...byClass("A"), ...byClass("B")];

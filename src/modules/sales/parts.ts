@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { round4 } from "@/lib/money";
 import { hasEstimate, perPart, runHours, type EstimateMaterial } from "@/lib/estimate";
 import { refreshStandardCost } from "@/modules/items/service";
+import { buyUnit } from "@/lib/units";
 import { SalesError } from "./errors";
 
 type Actor = { orgId: string; userId: string };
@@ -88,11 +89,15 @@ export async function makePartFromLine(db: DbOrTx, actor: Actor, line: QuoteLine
     if (e.material.length) {
       const [rev] = await db.insert(bomRevisions).values({ orgId: actor.orgId, itemId: part.id, rev: "A", status: "active" }).returning({ id: bomRevisions.id });
       const known = e.material.map((m) => m.itemId).filter((x): x is string => !!x);
-      const still = new Set(known.length ? (await db.select({ id: items.id }).from(items).where(and(eq(items.orgId, actor.orgId), inArray(items.id, known)))).map((r) => r.id) : []);
+      const onFile = known.length ? await db.select({ id: items.id, uom: items.uom, purchaseUom: items.purchaseUom, purchaseFactor: items.purchaseFactor }).from(items).where(and(eq(items.orgId, actor.orgId), inArray(items.id, known))) : [];
+      const still = new Set(onFile.map((r) => r.id));
       const rows = [];
       for (const [i, m] of e.material.entries()) {
         const componentItemId = m.itemId && still.has(m.itemId) ? m.itemId : await newStockItem(db, actor, m);
-        rows.push({ orgId: actor.orgId, bomRevisionId: rev.id, componentItemId, qty: perPart(m), position: (i + 1) * 10, notes: m.fromOne ? `${m.fromOne} parts from one` : null });
+        // "From one" is from one piece as bought: say which, when the stock is kept in another unit.
+        const stock = onFile.find((r) => r.id === m.itemId);
+        const piece = stock && buyUnit(stock).converts ? `a ${buyUnit(stock).uom}` : "one";
+        rows.push({ orgId: actor.orgId, bomRevisionId: rev.id, componentItemId, qty: perPart(m), position: (i + 1) * 10, notes: m.fromOne ? `${m.fromOne} parts from ${piece}` : null });
       }
       await db.insert(bomLines).values(rows);
     }

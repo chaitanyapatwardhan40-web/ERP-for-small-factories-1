@@ -5,7 +5,7 @@ import { stockSummary } from "@/modules/inventory/service";
 import { orgModes } from "@/modules/platform/service";
 import { Card, EmptyState, PageHeader, Badge, Tabs } from "@/components/ui/page";
 import { LinkButton } from "@/components/ui/button";
-import { fmtMoney, fmtQty } from "@/lib/money";
+import { fmtMoney, fmtQty, fmtCost } from "@/lib/money";
 import { keepsStock, labelsFor, typeLabel } from "@/lib/modes";
 import { itemTabs } from "./tabs";
 
@@ -90,7 +90,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                       </td>
                       <td>{r.uom}</td>
                       <td className={`num ${r.onHand < Number(r.reorderPoint) ? "text-warn" : ""}`}>{fmtQty(r.onHand)}</td>
-                      <td className="num">{fmtMoney(r.avgCost)}</td>
+                      <td className="num">{fmtCost(r.avgCost)}</td>
                       <td className="num">{fmtMoney(r.value)}</td>
                       <td className="num">{fmtQty(r.reorderPoint)}</td>
                     </tr>

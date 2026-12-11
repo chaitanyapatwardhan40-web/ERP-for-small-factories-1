@@ -50,6 +50,7 @@ export const DEFAULT_RULES: PostingRuleTemplate[] = [
   { event: "purchase.bill", debit: "accrued_purchases", credit: "accounts_payable", description: "Vendor bill for received goods" },
   { event: "purchase.expense_bill", debit: "operating_expense", credit: "accounts_payable", description: "Vendor bill with no PO (rent, utilities)" },
   { event: "purchase.price_variance", debit: "cogs", credit: "accounts_payable", description: "Vendor billed received goods above the PO price (below it: the reverse)" },
+  { event: "purchase.unit_rounding", debit: "accrued_purchases", credit: "cogs", description: "Cents left over when a price per bar or box is restated per inch or piece (the other way: the reverse)" },
   { event: "purchase.payment", debit: "accounts_payable", credit: "cash", description: "Vendor paid" },
   { event: "production.issue", debit: "wip", credit: "inventory", description: "Material issued to a work order" },
   { event: "production.return", debit: "inventory", credit: "wip", description: "Unused material returned from a work order" },

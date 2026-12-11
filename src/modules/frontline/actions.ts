@@ -16,10 +16,11 @@ import { isDemo, sharedSamples } from "@/lib/env";
 import type { ActionState } from "@/components/ui/form";
 import { backflushedMaterials, clockIn, clockOut, completeWorkOrder, issueMaterial } from "@/modules/production/service";
 import { onHand, transferStock } from "@/modules/inventory/service";
-import { receivePurchaseOrder } from "@/modules/purchasing/service";
+import { linesWithoutLot, NoLotGiven, receivePurchaseOrder, type ReceiveLine } from "@/modules/purchasing/service";
 import { createShipment, shipShipment } from "@/modules/shipping/service";
 import { addExpense, logTime, startTimer, stopTimer } from "@/modules/projects/service";
 import { storeFile } from "@/modules/documents/storage";
+import { storeUpload } from "@/modules/documents/attach";
 import { addFoundLine, createCountSession, enterCount } from "@/modules/counts/service";
 import { createDevice, employeeByPin, freePin, newJoinCode, pinAttempt, revokeDevice, setEmployeePin, updateDevice } from "./service";
 import { clearDeviceCookie, clearPersonCookie, currentDevice, requireGo, setDeviceCookie, setPersonCookie } from "./session";
@@ -271,18 +272,28 @@ export async function goIssueAllAction(_prev: ActionState, formData: FormData): 
 export async function goReceiveAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const ctx = await stillHere();
-    const input = z.object({ poId: reqStr, locationId: reqStr, packingSlip: optStr }).parse(formObject(formData));
-    const lines = formLines(formData)
-      .map((l) => ({ poLineId: l.poLineId ?? "", qty: Number(l.qty ?? 0), lotNumber: l.lotNumber || null }))
+    const input = z.object({ poId: reqStr, locationId: reqStr, packingSlip: optStr, force: optStr }).parse(formObject(formData));
+    const rows = formLines(formData)
+      .map((l) => ({ poLineId: l.poLineId ?? "", row: l.row, qty: Number(l.qty ?? 0), lotNumber: l.lotNumber || null }))
       .filter((l) => l.poLineId && l.qty > 0);
-    if (!lines.length) return { error: "Nothing to receive: every quantity is zero." };
+    if (!rows.length) return { error: "Nothing to receive: every quantity is zero." };
     const db = await getDb();
+    if (!input.force) {
+      const missing = await linesWithoutLot(db, ctx.orgId, input.poId, rows);
+      if (missing.length) throw new NoLotGiven(missing);
+    }
+    // A photo of the cert taken at the dock goes to storage first, then the receipt is one transaction.
+    const lines: ReceiveLine[] = [];
+    for (const { row, ...l } of rows) {
+      const file = row === undefined ? null : formData.get(`lines[${row}][cert]`);
+      lines.push({ ...l, locationId: input.locationId, cert: file instanceof File && file.size > 0 ? await storeUpload(ctx.orgId, file) : null });
+    }
     const r = await db.transaction((tx) =>
       receivePurchaseOrder(tx, ctx.actor, {
         poId: input.poId,
         packingSlip: input.packingSlip ?? null,
         notes: `Received by ${ctx.employee.name} on ${ctx.device.name}`,
-        lines: lines.map((l) => ({ ...l, locationId: input.locationId })),
+        lines,
       }),
     );
     const [po] = await db.select({ number: purchaseOrders.number }).from(purchaseOrders).where(eq(purchaseOrders.id, input.poId));

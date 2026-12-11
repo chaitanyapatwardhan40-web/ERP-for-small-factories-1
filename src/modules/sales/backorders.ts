@@ -86,7 +86,8 @@ export async function backorders(db: DbOrTx, orgId: string, asOf: string = today
   const incoming = new Map<string, Incoming[]>();
   const add = (itemId: string, i: Incoming) => incoming.set(itemId, [...(incoming.get(itemId) ?? []), i]);
   for (const p of pos) {
-    const qty = round4(Number(p.line.qty) - Number(p.line.qtyReceived) - Number(p.line.qtyCancelled));
+    // What the line still brings to the shelf, in the unit the part is stocked in.
+    const qty = round4((Number(p.line.qty) - Number(p.line.qtyReceived) - Number(p.line.qtyCancelled)) * (Number(p.line.stockFactor) || 1));
     const date = p.line.expectedDate ?? p.confirmed ?? p.expected;
     if (qty > 0 && p.line.itemId) add(p.line.itemId, { kind: "po", id: p.poId, number: p.number, from: p.vendorName, qty, date, late: !!date && date < asOf });
   }

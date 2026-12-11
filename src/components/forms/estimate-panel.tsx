@@ -110,10 +110,15 @@ export function EstimatePanel({
                         <td>{it ? <div className="text-right tabular-nums">{money(it.cost)}</div> : <input inputMode="decimal" value={m.unitCost} onChange={(e) => setMat(m.key, { unitCost: e.target.value })} className={num} aria-label={`Stock cost ${mi + 1}, line ${index + 1}`} />}</td>
                         <td>{it ? <span className="text-ink-3">{it.uom ?? "ea"}</span> : <input value={m.uom} onChange={(e) => setMat(m.key, { uom: e.target.value })} className={cell} aria-label={`Stock unit ${mi + 1}, line ${index + 1}`} />}</td>
                         <td>
-                          <input inputMode="decimal" value={m.fromOne ? String(perFromOne(n(m.fromOne))) : m.per} onChange={(e) => setMat(m.key, { per: e.target.value, fromOne: "" })} className={num} aria-label={`Per part ${mi + 1}, line ${index + 1}`} />
+                          <input inputMode="decimal" value={m.fromOne ? String(perFromOne(n(m.fromOne), it?.holds ?? 1)) : m.per} onChange={(e) => setMat(m.key, { per: e.target.value, fromOne: "" })} className={num} aria-label={`Per part ${mi + 1}, line ${index + 1}`} />
                         </td>
                         <td>
                           <input inputMode="decimal" value={m.fromOne} onChange={(e) => setMat(m.key, { fromOne: e.target.value })} placeholder="—" className={num} aria-label={`Parts from one ${mi + 1}, line ${index + 1}`} />
+                          {it?.buy ? (
+                            <div className="mt-0.5 text-right text-[11px] leading-tight text-ink-3">
+                              from a {it.buy} of {it.holds} {it.uom}
+                            </div>
+                          ) : null}
                         </td>
                         <td className="num tabular-nums">{row ? money(materialCost(row)) : "—"}</td>
                         <td>

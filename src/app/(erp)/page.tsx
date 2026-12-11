@@ -22,6 +22,7 @@ import { figure } from "@/lib/figures";
 import { flagsFor } from "@/modules/flags/service";
 import { Card, PageHeader, Stat, StatusBadge, EmptyState } from "@/components/ui/page";
 import { addDays, fmtDate, fmtDateTime, fmtMoney, fmtQty } from "@/lib/money";
+import { qtyWords } from "@/lib/units";
 
 export const metadata = { title: "Today" };
 
@@ -499,7 +500,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
                       <td className="num">{fmtQty(r.onHand)}</td>
                       {anyDemand ? <td className="num">{fmtQty(r.demand)}</td> : null}
                       <td className="num">{fmtQty(r.onOrder)}</td>
-                      <td className="num font-medium">{fmtQty(r.suggestedQty)}</td>
+                      <td className="num font-medium">{r.buyFactor !== 1 ? qtyWords(r.buyQty, r.buyUom) : fmtQty(r.buyQty)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -584,7 +585,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
                     </td>
                     <td>{vendorName}</td>
                     <td>{sku ?? line.description}</td>
-                    <td className="num">{fmtQty(Number(line.qty) - Number(line.qtyReceived) - Number(line.qtyCancelled))}</td>
+                    <td className="num">{Number(line.stockFactor) !== 1 && line.uom ? qtyWords(Number(line.qty) - Number(line.qtyReceived) - Number(line.qtyCancelled), line.uom) : fmtQty(Number(line.qty) - Number(line.qtyReceived) - Number(line.qtyCancelled))}</td>
                     <td className="text-bad">{fmtDate(line.expectedDate) || "no date"}</td>
                   </tr>
                 ))}

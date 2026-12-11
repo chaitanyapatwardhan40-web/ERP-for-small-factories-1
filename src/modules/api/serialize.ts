@@ -59,6 +59,9 @@ export function itemOut(i: typeof items.$inferSelect, stock?: { on_hand: number;
     description: i.description,
     type: i.type,
     uom: i.uom,
+    // How it is bought when that is another unit: a bar holding 144 of the stock unit.
+    purchase_uom: i.purchaseUom,
+    purchase_factor: n(i.purchaseFactor),
     status: i.status,
     price: n(i.salesPrice),
     barcode: i.barcode,
@@ -229,7 +232,8 @@ export async function purchaseOrderOut(db: DbOrTx, orgId: string, id: string) {
     order_date: p.orderDate,
     expected_date: p.expectedDate,
     confirmed_date: p.confirmedDate,
-    lines: lines.map((l) => ({ id: l.id, item_id: l.itemId, type: l.lineType, description: l.description, qty: n(l.qty), unit_cost: n(l.unitCost), qty_received: n(l.qtyReceived), qty_cancelled: n(l.qtyCancelled) })),
+    // Quantities and the cost are in the line's own unit; stock_factor is how many stock units one of them holds.
+    lines: lines.map((l) => ({ id: l.id, item_id: l.itemId, type: l.lineType, description: l.description, qty: n(l.qty), uom: l.uom, stock_factor: n(l.stockFactor), unit_cost: n(l.unitCost), qty_received: n(l.qtyReceived), qty_cancelled: n(l.qtyCancelled) })),
     created_at: iso(p.createdAt),
     updated_at: iso(p.updatedAt),
   };
@@ -243,9 +247,10 @@ export async function receiptOut(db: DbOrTx, orgId: string, id: string) {
     .where(and(eq(receipts.id, id), eq(receipts.orgId, orgId)));
   if (!row) return null;
   const lines = await db
-    .select({ l: receiptLines, sku: items.sku })
+    .select({ l: receiptLines, sku: items.sku, uom: purchaseOrderLines.uom, factor: purchaseOrderLines.stockFactor })
     .from(receiptLines)
     .innerJoin(items, eq(items.id, receiptLines.itemId))
+    .innerJoin(purchaseOrderLines, eq(purchaseOrderLines.id, receiptLines.poLineId))
     .where(eq(receiptLines.receiptId, id));
   return {
     object: "receipt",
@@ -255,7 +260,7 @@ export async function receiptOut(db: DbOrTx, orgId: string, id: string) {
     purchase_order_number: row.po,
     received_at: iso(row.r.receivedAt),
     packing_slip: row.r.packingSlip,
-    lines: lines.map(({ l, sku }) => ({ item_id: l.itemId, sku, qty: n(l.qty), unit_cost: n(l.unitCost), lot: l.lotNumber })),
+    lines: lines.map(({ l, sku, uom, factor }) => ({ item_id: l.itemId, sku, qty: n(l.qty), uom, stock_qty: n(Number(l.qty) * (Number(factor) || 1)), unit_cost: n(l.unitCost), lot: l.lotNumber })),
   };
 }
 

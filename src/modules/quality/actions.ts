@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { capas, gauges, inspectionPlans, inspections, ncrs, vendors, type Measurement } from "@/lib/db/schema";
+import { capas, gauges, inspectionPlans, inspections, ncrs, vendors, workOrders, type Measurement } from "@/lib/db/schema";
 import { requireOrg, assertCan } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
 import { nextNumber } from "@/lib/numbering";
@@ -38,15 +38,23 @@ export async function recordInspectionAction(_prev: ActionState, formData: FormD
     const measurements: Measurement[] = results.map((r) => ({ name: r.name, value: r.value === undefined ? undefined : isNaN(Number(r.value)) ? r.value : Number(r.value), pass: r.pass === "on" || r.pass === "true" }));
     const result = measurements.every((m) => m.pass) && !(head.qtyRejected && head.qtyRejected > 0) ? "pass" : "fail";
     const db = await getDb();
+    // Against a job: from the job's own page, or a job number typed as the reference. The record then follows the job to the shipment's paperwork.
+    const [job] =
+      head.refType === "wo" && head.refId
+        ? await db.select({ id: workOrders.id, itemId: workOrders.itemId }).from(workOrders).where(and(eq(workOrders.id, head.refId), eq(workOrders.orgId, ctx.orgId)))
+        : head.refType && !head.refId
+          ? await db.select({ id: workOrders.id, itemId: workOrders.itemId }).from(workOrders).where(and(eq(workOrders.orgId, ctx.orgId), sql`upper(${workOrders.number}) = ${head.refType.trim().toUpperCase()}`))
+          : [];
+    if (head.refType === "wo" && !job) throw new Error("Work order not found.");
     const [row] = await db
       .insert(inspections)
       .values({
         orgId: ctx.orgId,
         planId: head.planId || null,
         stage: head.stage,
-        refType: head.refType ?? null,
-        refId: head.refId || null,
-        itemId: head.itemId || null,
+        refType: job ? "wo" : (head.refType ?? null),
+        refId: job ? job.id : head.refId || null,
+        itemId: head.itemId || job?.itemId || null,
         qtyInspected: head.qtyInspected ?? 1,
         qtyRejected: head.qtyRejected ?? 0,
         result,
@@ -61,7 +69,8 @@ export async function recordInspectionAction(_prev: ActionState, formData: FormD
         orgId: ctx.orgId,
         number,
         source: head.stage === "incoming" ? "incoming" : head.stage === "final" ? "final" : "in_process",
-        itemId: head.itemId || null,
+        itemId: head.itemId || job?.itemId || null,
+        workOrderId: job?.id ?? null,
         qty: head.qtyRejected ?? 1,
         description: `Failed ${head.stage} inspection: ${measurements.filter((m) => !m.pass).map((m) => m.name).join(", ") || "rejected"}${head.notes ? `. ${head.notes}` : ""}`,
         openedBy: ctx.userId,
@@ -70,6 +79,7 @@ export async function recordInspectionAction(_prev: ActionState, formData: FormD
     await audit(db, { orgId: ctx.orgId, userId: ctx.userId, action: "inspection.record", entityType: "inspection", entityId: row.id, data: { result } });
     revalidatePath(head.returnTo ?? "/quality");
     revalidatePath("/quality/ncrs");
+    if (job) revalidatePath(`/work-orders/${job.id}`);
     return { ok: result === "pass" ? "Passed." : `Failed${head.openNcr ? "; NCR opened" : ""}.` };
   });
 }

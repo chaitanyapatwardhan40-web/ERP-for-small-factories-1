@@ -4,6 +4,7 @@ import { items, vendors, workCenters } from "@/lib/db/schema";
 import { round4 } from "@/lib/money";
 import { hasEstimate, perFromOne, type Estimate, type EstimateMaterial, type EstimateStep } from "@/lib/estimate";
 import { rollUpCost } from "@/modules/items/service";
+import { buyUnit } from "@/lib/units";
 
 /** Each work center's hourly rate. */
 export async function workCenterRates(db: DbOrTx, orgId: string): Promise<Record<string, number>> {
@@ -49,7 +50,8 @@ export async function settleEstimate(db: DbOrTx, orgId: string, raw: Estimate | 
     if (!m || typeof m !== "object") continue;
     const it = stock.find((s) => s.id === m.itemId);
     const fromOne = num(m.fromOne);
-    const per = fromOne ? perFromOne(fromOne) : round4(num(m.per));
+    // "From one" is from one piece as it is bought: a bar, when the stock is kept by the inch.
+    const per = fromOne ? perFromOne(fromOne, it ? buyUnit(it).factor : 1) : round4(num(m.per));
     let unitCost = round4(num(m.unitCost));
     if (it) {
       // What the part's BOM line will roll up: a bought item's cost, a made one's own build-up.

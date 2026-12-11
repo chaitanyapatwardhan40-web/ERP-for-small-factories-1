@@ -39,15 +39,18 @@ import { deleteProject, invoiceProject, listProjects, logTime, runningTimers, st
 import { helpFor, searchHelp } from "@/content/help";
 import { backorders } from "@/modules/sales/backorders";
 import { assertCan } from "@/lib/tenancy";
-import { addDays, fmtDate, fmtMoney, fmtQty, today } from "@/lib/money";
-import { shortageReport, latePoLines, createPurchaseOrder, deletePurchaseOrder, receivePurchaseOrder, payBill, setPoStatus, PO_OPEN_STATUSES } from "@/modules/purchasing/service";
+import { addDays, fmtDate, fmtDay, fmtMoney, fmtQty, today } from "@/lib/money";
+import { qtyWords } from "@/lib/units";
+import { listLots, lotStory } from "@/modules/trace/service";
+import { shortageReport, latePoLines, createPurchaseOrder, deletePurchaseOrder, linesWithoutLot, receivePurchaseOrder, payBill, setPoStatus, PO_OPEN_STATUSES } from "@/modules/purchasing/service";
 import { todaySummary } from "@/modules/reports/service";
 import { onHand, stockByLocation } from "@/modules/inventory/service";
 import { arAging, apAging, createInvoiceFromShipment, recordCustomerPayment, shipOrderInFull } from "@/modules/shipping/service";
 import { addOrderLine, confirmOrder, deleteOrder, deleteQuote, setQuoteStatus } from "@/modules/sales/service";
 import { winQuote } from "@/modules/sales/win";
 import { hoursVariance, partHistories } from "@/modules/sales/history";
-import { clockIn, createWorkOrder, deleteWorkOrder, releaseWorkOrder, scheduleBoard } from "@/modules/production/service";
+import { clockIn, createWorkOrder, deleteWorkOrder, releaseWorkOrder } from "@/modules/production/service";
+import { dayWords, jobWords, loadSchedule, orderShipDates, shipDateWords, shipDates } from "@/modules/schedule/service";
 import { balanceOfSubtype } from "@/modules/books/service";
 import { accuracyByLocation, createCountSession, dueForCounting, type NewCount } from "@/modules/counts/service";
 import { wipByJob } from "@/modules/reports/wip";
@@ -88,6 +91,7 @@ const SCREENS: [RegExp, string, string][] = [
   [/^(items?|parts?|boms?|items? and boms?)$/, "/items", "Items"],
   [/^(inventory|stock)$/, "/inventory", "Inventory"],
   [/^(cycle counts?|count sheets?|counts)$/, "/inventory/counts", "Cycle counts"],
+  [/^(lots?|heats?|certs?|lots? and certs?|mill certs?|traceability)$/, "/lots", "Lots and certs"],
   [/^(wip ledger|work in process|unbilled work)$/, "/books/wip", "WIP and unbilled"],
   [/^(front line|phones|devices)$/, "/go", "Front line"],
   [/^(work orders?|wos?|jobs?)$/, "/work-orders", "Work orders"],
@@ -231,6 +235,27 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
 
   // --- Actions on a document.
   if (target) {
+    // "when will WO-00041 be done", "when does SO-00041 ship", and "when will this be done" on a job or an order.
+    if (modes.make && (target.kind === "wo" || target.kind === "order") && /^when (?:will|does|is|can)\b.*\b(?:done|finish(?:ed)?|ship(?:ped)?|ready|complete(?:d)?|go out)\??$/.test(lower)) {
+      if (target.kind === "wo") {
+        const j = (await loadSchedule(db, orgId)).byJob.get(target.id);
+        if (!j) return { type: "answer", title: `${target.label} is not on the schedule`, lines: ["It is complete, closed or cancelled."], href: target.href };
+        return {
+          type: "answer",
+          title: `${target.label} is done ${fmtDay(j.finishOn)} and can ship ${fmtDay(j.shipOn)}`,
+          lines: [j.daysLate > 0 ? `${j.daysLate} ${j.daysLate === 1 ? "day" : "days"} after it is due (${fmtDay(j.due)}).` : j.due ? `In time for ${fmtDay(j.due)}.` : "It has no due date.", `What is left: ${jobWords(j)}.`],
+          href: target.href,
+        };
+      }
+      const o = await orderShipDates(db, orgId, target.id);
+      if (!o.shipOn) return { type: "answer", title: `${target.label} has nothing left to ship`, href: target.href };
+      return {
+        type: "answer",
+        title: `${target.label} can ship ${fmtDay(o.shipOn)}`,
+        rows: o.lines.map((l) => ({ label: l.sku, detail: l.job ? `${l.job.number} done ${fmtDay(l.job.finishOn)}${l.promised && l.shipOn && l.shipOn > l.promised ? `, after the ${fmtDay(l.promised)} promised` : ""}` : l.asked ? `no job yet · ${shipDateWords(l.asked)}` : "nothing to make" })),
+        href: target.href,
+      };
+    }
     if (/^(receive|receive all|receive in full|receive this|receive it)\b/.test(lower) && target.kind === "po") {
       return receiveConfirm(db, ctx, target.id);
     }
@@ -423,7 +448,7 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     const byVendor = new Map<string, typeof rows>();
     for (const r of rows) byVendor.set(r.preferredVendorId!, [...(byVendor.get(r.preferredVendorId!) ?? []), r]);
     const vnames = await db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(inArray(vendors.id, [...byVendor.keys()]));
-    const summary = [...byVendor.entries()].map(([vid, rs]) => `${vnames.find((v) => v.id === vid)?.name}: ${rs.map((r) => `${fmtQty(r.suggestedQty)} × ${r.sku}`).join(", ")} (${money(rs.reduce((s, r) => s + r.suggestedQty * r.lastCost, 0))})`);
+    const summary = [...byVendor.entries()].map(([vid, rs]) => `${vnames.find((v) => v.id === vid)?.name}: ${rs.map((r) => `${r.buyFactor !== 1 ? qtyWords(r.buyQty, r.buyUom) : fmtQty(r.buyQty)} × ${r.sku}`).join(", ")} (${money(rs.reduce((s, r) => s + r.buyQty * r.lastCost, 0))})`);
     return { type: "confirm", title: `Create ${byVendor.size} purchase order${byVendor.size > 1 ? "s" : ""}`, summary, action: { command: "pos_from_shortages", args: { itemIds: rows.map((r) => r.itemId) } } };
   }
 
@@ -457,7 +482,7 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
   }
   if (/^(shortages?|what to buy|what do we need to buy|what('s| is) short)$/.test(lower)) {
     const r = await shortageReport(db, orgId);
-    return { type: "answer", title: `${r.length} item${r.length === 1 ? "" : "s"} to buy`, rows: r.slice(0, 12).map((x) => ({ label: x.sku, detail: `${x.name} · on hand ${fmtQty(x.onHand)}, demand ${fmtQty(x.demand)}, on order ${fmtQty(x.onOrder)} · buy ${fmtQty(x.suggestedQty)}`, href: `/items/${x.itemId}` })), href: "/purchasing/shortages" };
+    return { type: "answer", title: `${r.length} item${r.length === 1 ? "" : "s"} to buy`, rows: r.slice(0, 12).map((x) => ({ label: x.sku, detail: `${x.name} · on hand ${fmtQty(x.onHand)}, demand ${fmtQty(x.demand)}, on order ${fmtQty(x.onOrder)} · buy ${x.buyFactor !== 1 ? qtyWords(x.buyQty, x.buyUom) : fmtQty(x.buyQty)}`, href: `/items/${x.itemId}` })), href: "/purchasing/shortages" };
   }
   const stockQ = lower.match(/^(?:stock|on hand|how many|how much|qty|quantity)(?:\s+(?:of|for|do we have of|is there of))?\s+(?:do we have\s+)?(?:of\s+)?([a-z0-9][a-z0-9\-_. ]+?)(?:\s+(?:do we have|in stock|on hand))?\??$/);
   if (stockQ) {
@@ -465,6 +490,30 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     if (!it) return help(`No item like "${stockQ[1]}".`);
     const [total, byLoc] = await Promise.all([onHand(db, orgId, it.id), stockByLocation(db, orgId, it.id)]);
     return { type: "answer", title: `${it.sku}: ${fmtQty(total)} ${it.uom} on hand`, lines: [it.name, ...byLoc.map((l) => `${l.code}${l.lotNumber ? ` lot ${l.lotNumber}` : ""}: ${fmtQty(l.onHand)}`), `Average cost ${money(Number(it.avgCost))}`], href: `/items/${it.id}` };
+  }
+  // A heat or lot: where it came from, the jobs it went into and the shipments it left on.
+  const lotQ = lower.match(/^(?:where did\s+)?(?:heat|lot|cert(?:s)? for|mill cert for|trace)\s+(?:number\s+|no\.?\s+|#)?([a-z0-9][a-z0-9\-_./]*?)(?:\s+go)?\??$/);
+  if (lotQ) {
+    const found = (await listLots(db, orgId, lotQ[1], 8)).filter((r) => r.lot.lotNumber.toLowerCase().includes(lotQ[1]));
+    if (!found.length) return help(`No heat or lot like "${lotQ[1].toUpperCase()}". Lots and certs lists them all.`);
+    if (found.length > 1) return { type: "answer", title: `${found.length} lots like "${lotQ[1].toUpperCase()}"`, rows: found.map((r) => ({ label: r.lot.lotNumber, detail: `${r.sku} · ${r.vendor ?? "made here"} · ${r.certs ? "cert on file" : "no cert"}`, href: `/lots/${r.lot.id}` })), href: `/lots?q=${encodeURIComponent(lotQ[1])}` };
+    const story = await lotStory(db, orgId, found[0].lot.id);
+    if (!story) return help("That lot is gone.");
+    const held = story.onHand.reduce((n, h) => n + h.qty, 0);
+    return {
+      type: "answer",
+      title: `${story.madeOn ? "Lot" : "Heat"} ${story.lot.lotNumber}: ${story.sku}`,
+      lines: [
+        story.vendor ? `From ${story.vendor}${story.receipt ? ` on ${story.receipt.poNumber}` : ""}: ${qtyWords(Number(story.lot.qtyReceived), story.uom)}, received ${fmtDate(story.lot.receivedAt)}.` : story.madeOn ? `Made on ${story.madeOn.number}: ${qtyWords(Number(story.lot.qtyReceived), story.uom)}.` : `${qtyWords(Number(story.lot.qtyReceived), story.uom)}, counted in ${fmtDate(story.lot.receivedAt)}.`,
+        story.certs.some((c) => c.kind === "cert" && c.current) ? "Mill cert on file." : story.madeOn ? "" : "No mill cert on file.",
+        `${held > 0 ? qtyWords(held, story.uom) : "None"} on the shelf. Used on ${story.jobs.length} job${story.jobs.length === 1 ? "" : "s"}, left on ${story.shipments.length} shipment${story.shipments.length === 1 ? "" : "s"}.`,
+      ].filter(Boolean),
+      rows: [
+        ...story.jobs.slice(0, 6).map((j) => ({ label: j.number, detail: `${j.sku} · used ${qtyWords(j.qty, story.uom)}`, href: `/work-orders/${j.woId}` })),
+        ...story.shipments.slice(0, 6).map((x) => ({ label: x.number, detail: `${x.customer} · ${x.sku}${x.shippedAt ? ` · ${fmtDate(x.shippedAt)}` : ""}`, href: `/shipments/${x.id}` })),
+      ],
+      href: `/lots/${story.lot.id}`,
+    };
   }
   // A repeat part: what it sold for and how its last job ran against the estimate.
   const histQ = lower.match(/^(?:history|last price|last time|last job|what did we (?:charge|sell it|get))(?:\s+(?:of|for|on))?\s+([a-z0-9][a-z0-9\-_. ]*?)(?:\s+last time)?\??$/);
@@ -629,12 +678,63 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     if ((modes.make || modes.stock || modes.sellOnline) && s.otd.pct !== null) lines.push(`On-time delivery ${s.otd.pct.toFixed(0)}% over 30 days`);
     return { type: "answer", title: `Today, ${fmtDate(s.date)}`, lines, href: "/" };
   }
-  if (/^(schedule|load|what('s| is) on the schedule)(\s+(?:for|at|on)\s+(.+))?$/.test(lower)) {
-    const wcName = lower.match(/(?:for|at|on)\s+(.+)$/)?.[1];
-    const board = await scheduleBoard(db, orgId);
-    const sel = wcName ? board.filter((b) => b.workCenter.name.toLowerCase().includes(wcName) || b.workCenter.code.toLowerCase().includes(wcName)) : board;
-    if (!sel.length) return help(`No work center like "${wcName}".`);
-    return { type: "answer", title: "Schedule", rows: sel.map((b) => ({ label: b.workCenter.name, detail: `${b.operations.length} operations · ${fmtQty(b.loadHours)} h · ${b.daysOfWork.toFixed(1)} days of work` })), href: "/schedule" };
+  // --- The schedule: when something could ship, what will be late, what each work center runs next.
+  if (modes.make) {
+    // "when can we ship 25 CR-4410", "ship date for CR-4410 x 25", "lead time for 100 of TSN-12"
+    const ask = lower.match(/^(?:when (?:can|could|would|will) (?:we |i |you )?(?:ship|deliver|make|have)|ship date for|lead time (?:for|on)|how long for)\s+(.+?)\??$/);
+    if (ask) {
+      const what = ask[1].replace(/\s+(?:if (?:we|i) (?:start|order(?:ed)?) (?:it )?today|today|by)$/, "").trim();
+      const m = what.match(/^(\d[\d,]*(?:\.\d+)?)\s*(?:x|×|of|pcs?(?: of)?|pieces?(?: of)?|ea(?: of)?)?\s+(.+)$/) ?? what.match(/^(.+?)\s*(?:x|×)\s*(\d[\d,]*(?:\.\d+)?)$/);
+      const qty = m ? Number((/^\d/.test(m[1]) ? m[1] : m[2]).replace(/,/g, "")) : 1;
+      const needle = m ? (/^\d/.test(m[1]) ? m[2] : m[1]) : what;
+      const it = await findItem(db, orgId, needle.replace(/^(?:of|the)\s+/, ""));
+      if (!it) return help(`No part like "${needle}". Try: when can we ship 25 ${businessType === "machining" ? "CR-4410" : "KIT-ROBOT-ARM"}`, modes);
+      const d = await shipDates(db, orgId, [{ key: "ask", label: it.sku, qty, itemId: it.id }]);
+      const line = d.lines[0];
+      if (!line) return { type: "answer", title: `${it.sku} has nothing to make or ship`, lines: ["It is a service, or it has no routing and no stock."], href: `/items/${it.id}` };
+      return {
+        type: "answer",
+        title: `${it.sku} × ${fmtQty(qty)} could ship ${fmtDay(line.shipOn)}`,
+        lines: [`${line.days === 0 ? "Today" : `${line.days} ${line.days === 1 ? "day" : "days"} from today`}, if it were ordered now.`, shipDateWords(line)],
+        href: "/schedule",
+      };
+    }
+    if (/^(late jobs?|jobs? (?:running |that (?:are|will be) )?late|what (?:will|is going to) be late|which jobs? (?:are|will be) late|jobs? (?:that )?(?:will )?miss(?:ing)? (?:its|their) dates?)\??$/.test(lower)) {
+      const late = (await loadSchedule(db, orgId)).jobs.filter((j) => j.daysLate > 0).sort((x, y) => y.daysLate - x.daysLate);
+      if (!late.length) return { type: "answer", title: "No job will be late", lines: ["As scheduled, every open job is done by its due date."], href: "/schedule" };
+      return {
+        type: "answer",
+        title: `${late.length} ${late.length === 1 ? "job" : "jobs"} will miss ${late.length === 1 ? "its date" : "their dates"}`,
+        rows: late.slice(0, 12).map((j) => ({ label: j.number, detail: `${j.sku} × ${fmtQty(j.qty)}${j.order ? ` · ${j.order.customer}` : ""} · due ${fmtDay(j.due)}, done ${fmtDay(j.finishOn)}: ${j.daysLate} ${j.daysLate === 1 ? "day" : "days"} late · ${jobWords(j)}`, href: `/work-orders/${j.woId}` })),
+        href: "/schedule",
+      };
+    }
+    const sched = lower.match(/^(?:schedule|load|what(?:'s| is) (?:on the schedule|next|running)|next(?: jobs?| up)?|queue)(?:\s+(?:for|at|on)\s+(?:the\s+)?(.+?))?\??$/);
+    if (sched) {
+      const s = await loadSchedule(db, orgId);
+      const wcName = sched[1];
+      const span = (r: { step: { startOn: string; endOn: string; status: string } }) => (r.step.status === "in_progress" ? "running" : r.step.startOn === r.step.endOn ? dayWords(r.step.endOn, s.today) : `${dayWords(r.step.startOn, s.today)} to ${fmtDay(r.step.endOn)}`);
+      if (wcName) {
+        const sel = s.centers.filter((c) => c.name.toLowerCase().includes(wcName) || c.code.toLowerCase().includes(wcName) || wcName.includes(c.code.toLowerCase()));
+        if (!sel.length) return help(`No work center like "${wcName}".`, modes);
+        const c = sel[0];
+        if (!c.next.length) return { type: "answer", title: `${c.name} has nothing queued`, href: "/schedule" };
+        return {
+          type: "answer",
+          title: `${c.name}: ${c.next.length} ${c.next.length === 1 ? "step" : "steps"}, ${fmtQty(Math.round(c.loadHours * 10) / 10)} h, clear ${dayWords(c.freeOn, s.today)}`,
+          rows: c.next.slice(0, 12).map((r, i) => ({ label: `${i + 1}. ${r.job.number}`, detail: `${r.job.sku} · ${r.step.name} · ${span(r)}${r.note ? ` · ${r.note}` : ""}${r.job.daysLate > 0 ? ` · ${r.job.daysLate} d late` : ""}`, href: `/work-orders/${r.job.woId}` })),
+          href: "/schedule",
+        };
+      }
+      const busy = s.centers.filter((c) => c.next.length);
+      const late = s.jobs.filter((j) => j.daysLate > 0).length;
+      return {
+        type: "answer",
+        title: `${s.jobs.length} open ${s.jobs.length === 1 ? "job" : "jobs"}, ${late ? `${late} will be late` : "none late"}`,
+        rows: busy.map((c) => ({ label: c.name, detail: `next ${c.next[0].job.number} ${c.next[0].step.name} (${span(c.next[0])}) · ${c.next.length} ${c.next.length === 1 ? "step" : "steps"}, ${fmtQty(Math.round(c.loadHours * 10) / 10)} h · clear ${dayWords(c.freeOn, s.today)}` })),
+        href: "/schedule",
+      };
+    }
   }
   if (/^(gauges? due|calibration due|what needs calibrat)/.test(lower)) {
     const rows = await db.select().from(gauges).where(and(eq(gauges.orgId, orgId), sql`${gauges.nextDueAt} <= ${addDays(today(), 30)}`)).orderBy(asc(gauges.nextDueAt));
@@ -736,7 +836,7 @@ function suggestionsFor(m: Modes): { label: string; text: string }[] {
   if (m.serve) out.push({ label: "Unbilled work", text: "unbilled" }, { label: "Open projects", text: "open projects" }, { label: "Hours this week", text: "hours this week" }, { label: "Log time", text: "log 2 hours on PRJ-00001" });
   if (m.make || m.stock || m.sellOnline) out.push({ label: "Late orders", text: "late orders" });
   if ((m.stock || m.sellOnline) && !m.make) out.push({ label: "On backorder", text: "what's on backorder" });
-  if (m.make) out.push({ label: "What is in WIP", text: "wip" });
+  if (m.make) out.push({ label: "Late jobs", text: "late jobs" }, { label: "What is in WIP", text: "wip" });
   if (m.make || m.stock) out.push({ label: "Count accuracy", text: "count accuracy" });
   if (m.make || m.stock || m.sellOnline) out.push({ label: "What to buy", text: "what to buy" });
   out.push({ label: "Did we make money", text: m.serve && !m.make && !m.stock ? "what did we make on PRJ-00001" : "what did we make on SO-00057" });
@@ -771,12 +871,15 @@ async function receiveConfirm(db: DbOrTx, ctx: Ctx, poId: string): Promise<Assis
   const lines = await db.select({ l: purchaseOrderLines, sku: items.sku }).from(purchaseOrderLines).leftJoin(items, eq(items.id, purchaseOrderLines.itemId)).where(eq(purchaseOrderLines.poId, po.id));
   const open = lines.filter(({ l }) => l.lineType === "item" && Number(l.qty) - Number(l.qtyReceived) - Number(l.qtyCancelled) > 0);
   if (!open.length) return help(`Nothing left to receive on ${po.number}.`);
+  // Material kept by lot is received on the PO itself, where the heat numbers and certs go in.
+  const tracked = await linesWithoutLot(db, ctx.orgId, po.id, open.map(({ l }) => ({ poLineId: l.id, qty: 1 })));
+  if (tracked.length) return { type: "navigate", href: `/purchasing/${po.id}`, label: `${tracked.join(", ")} ${tracked.length > 1 ? "are" : "is"} kept by lot: receive ${po.number} on its page, with the heat numbers` };
   const [loc] = await db.select().from(locations).where(and(eq(locations.orgId, ctx.orgId), eq(locations.type, "stock"), eq(locations.active, true))).orderBy(asc(locations.code)).limit(1);
   if (!loc) return help("No stock location set up.");
   return {
     type: "confirm",
     title: `Receive ${po.number} in full`,
-    summary: [...open.map(({ l, sku }) => `${fmtQty(Number(l.qty) - Number(l.qtyReceived) - Number(l.qtyCancelled))} × ${sku}`), `Into ${loc.code} at PO cost; posts inventory and accrued purchases`],
+    summary: [...open.map(({ l, sku }) => `${Number(l.stockFactor) !== 1 && l.uom ? qtyWords(Number(l.qty) - Number(l.qtyReceived) - Number(l.qtyCancelled), l.uom) : fmtQty(Number(l.qty) - Number(l.qtyReceived) - Number(l.qtyCancelled))} × ${sku}`), `Into ${loc.code} at PO cost; posts inventory and accrued purchases`],
     action: { command: "receive_po", args: { poId: po.id, locationId: loc.id } },
   };
 }
@@ -970,7 +1073,7 @@ export async function execute(db: DbOrTx, ctx: Ctx, command: string, args: Recor
       for (const r of report) byVendor.set(r.preferredVendorId!, [...(byVendor.get(r.preferredVendorId!) ?? []), r]);
       const made: { id: string; number: string }[] = [];
       for (const [vendorId, rows] of byVendor) {
-        const po = await createPurchaseOrder(db, ctx, { vendorId, orderDate: today(), lines: rows.map((r) => ({ itemId: r.itemId, qty: r.suggestedQty, unitCost: r.lastCost })) });
+        const po = await createPurchaseOrder(db, ctx, { vendorId, orderDate: today(), lines: rows.map((r) => ({ itemId: r.itemId, qty: r.buyQty, unitCost: r.lastCost })) });
         made.push({ id: po.id, number: po.number });
       }
       if (!made.length) return { message: "Nothing to order.", href: "/purchasing/shortages" };
@@ -1020,7 +1123,9 @@ Known command shapes (examples):
 - clock in <employee> on WO-00050 op 20 | make 10 SKU due 2026-12-01 | create POs for shortages from <vendor>
 - anything I should know (what is likely to go wrong: a late PO, a job over its hours, a slow payer, a part running out)
 - <measure> by <breakdown> <period>, for any question about how much: measures sales, orders, purchases, payments, hours; breakdowns customer, product, vendor, rep, project, person, month, week; periods this week, last week, this month, last month, this quarter, last quarter, this year, last year, last 30 days, last 90 days, last 12 months, Q3 2026, November 2026 (e.g. "sales by customer this quarter", "purchases by vendor last year", "hours by person last month")
-- late orders | what to buy | stock SKU | history SKU (what a part last sold for and how its last job ran against the estimate) | open POs from <vendor> | late deliveries | who owes us | bills due | cash | summary | schedule for <work center> | gauges due | pm due | open ncrs | who is clocked in
+- heat <number> or lot <number> (where a heat or lot of material came from, its cert, the jobs it went into and the shipments it left on) | lots (the list of lots and certs)
+- when can we ship <qty> <SKU> (the first day it could leave, from the load on the schedule) | when will WO-00050 be done | when does SO-00057 ship | late jobs (jobs the schedule puts past their due date) | schedule | schedule for <work center> (what it runs next, with the days)
+- late orders | what to buy | stock SKU | history SKU (what a part last sold for and how its last job ran against the estimate) | open POs from <vendor> | late deliveries | who owes us | bills due | cash | summary | gauges due | pm due | open ncrs | who is clocked in
 - note on <customer>: text | follow up with <customer> tomorrow: text | downtime on <machine>: reason | find <name>
 - log 2.5 hours on PRJ-00003 [for <employee>]: notes | start timer on PRJ-00003 | stop timer | invoice PRJ-00003 | unbilled | open projects | hours this week (service businesses)
 - how do I <thing> (answers from help: receive a delivery, invoice a shipment, add a user, export everything)

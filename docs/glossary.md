@@ -36,6 +36,15 @@ The words the code uses, in the sense a shop uses them.
   orders of one kitting program (one order per kit). Changes after confirmation are logged.
 - **Work order (WO)**: the instruction to make a quantity of one item: materials (exploded BOM),
   operations (copied routing), accumulated cost (material, labour, outside, overhead).
+- **Schedule**: the days each open step will run, worked out from each work center's hours a day,
+  the **working days** (the days of the week the shop works, less its days off), the order of each
+  queue, and what each job waits for. Never typed in.
+- **Queue**: a work center's open steps in the order it takes them: what is running, then the job
+  due first (priority 1 before 5), unless someone has set the order by hand. A step **not here
+  yet** is one whose job is still at an earlier step or waiting for material.
+- **Hold until**: a day a job may not start before.
+- **Ship date**: the first working day after a job's last step. **Promise date**: the day given
+  to the customer; the job is due that day, and is **late** when it is done after it.
 - **Traveler**: the printed work order that travels with the job.
 - **Issue**: move material from stock into WIP for a work order. **Backflush**: a routing step
   that issues the parts used at it when its units are reported, instead of someone issuing them.
@@ -59,7 +68,23 @@ The words the code uses, in the sense a shop uses them.
 - **NCR**: non-conformance report; **disposition** is what happens to the bad parts; **CAPA** is
   the corrective action.
 - **Gauge**: a measuring tool with a calibration interval.
-- **Lot**: a traceable batch (heat number, PO receipt, work order number).
+- **Lot**: a traceable batch (heat number, PO receipt, work order number). A **heat** is the
+  mill's number for one melt of metal; it is the lot number of bar, plate and sheet. A finished
+  job's parts go on the shelf under the job's number.
+- **Lot record**: what is known about a lot apart from its stock: the part, who sent it, on which
+  receipt, how much came in. Its **mill cert** (the mill's test report for the heat) is attached
+  to it.
+- **Purchase unit / stock unit**: the unit a part is bought in (bar, spool, box) and the unit it
+  is kept, used and costed in (in, ft, ea). **Holds**: how many stock units one purchase unit
+  is. A PO line is in the purchase unit; everything else is in the stock unit.
+- **Outside processing**: a job step a vendor does (anodize, heat treat, powder coat). The parts
+  go out on a PO raised from the job with a **packing slip**, and come back with the vendor's
+  **cert** (its certificate that the process met the spec); the cost lands on the job then.
+- **First article**: the inspection of the first part off a job, before the rest are run.
+  **Final inspection**: the one before the parts ship.
+- **Certificate of conformance (CoC)**: the shop's statement that what shipped meets the order,
+  with the heats, outside processes and inspections behind it. **Paperwork**: the certs and
+  inspection records behind a shipment.
 - **Reactivation radar**: customers with no order in N months and what they used to buy.
 - **Implementer**: the import wizard that reads a business's spreadsheets and the exports of
   QuickBooks, Xero and Sage 100, recognises what they are, maps the columns (named layouts, header

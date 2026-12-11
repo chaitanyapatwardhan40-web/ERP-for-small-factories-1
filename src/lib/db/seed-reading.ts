@@ -39,9 +39,10 @@ async function receivedNotBilled(db: DbOrTx, orgName: string) {
     lines: picks.map((o) => ({ itemId: o.itemId, vendorPartNo: o.part, qty: Math.max(Number(o.min) || 0, 12), unitCost: Number(o.cost) })),
   });
   await setPoStatus(db, actor, po.id, "sent");
-  const lines = await db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, po.id));
+  const lines = await db.select({ id: purchaseOrderLines.id, qty: purchaseOrderLines.qty, lineNo: purchaseOrderLines.lineNo, tracked: items.trackLots }).from(purchaseOrderLines).innerJoin(items, eq(items.id, purchaseOrderLines.itemId)).where(eq(purchaseOrderLines.poId, po.id));
   const yesterday = new Date(`${addDays(today(), -1)}T15:00:00Z`);
-  await receivePurchaseOrder(db, actor, { poId: po.id, receivedAt: yesterday, packingSlip: `PS-${po.number.slice(-4)}`, lines: lines.map((l) => ({ poLineId: l.id, qty: Number(l.qty), locationId: main.id })) });
+  // Material kept by lot comes in under the heat number on its tag.
+  await receivePurchaseOrder(db, actor, { poId: po.id, receivedAt: yesterday, packingSlip: `PS-${po.number.slice(-4)}`, lines: lines.map((l) => ({ poLineId: l.id, qty: Number(l.qty), locationId: main.id, lotNumber: l.tracked ? `H${po.number.slice(-4)}${l.lineNo}` : null })) });
 }
 
 export async function seedReading(db: DbOrTx) {

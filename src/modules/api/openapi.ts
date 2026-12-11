@@ -25,7 +25,7 @@ export function openApiSpec(base: string) {
       schemas: {
         Address: address,
         Customer: { type: "object", properties: { id: { type: "string" }, code: { type: "string" }, name: { type: "string" }, email: { type: ["string", "null"] }, phone: { type: ["string", "null"] }, terms_days: { type: "integer" }, billing_address: address, shipping_address: address, active: { type: "boolean" } } },
-        Item: { type: "object", properties: { id: { type: "string" }, sku: { type: "string" }, name: { type: "string" }, type: { type: "string" }, uom: { type: "string" }, price: { type: "number" }, on_hand: { type: "number" }, available: { type: "number", description: "On the shelf less what open orders still need" } } },
+        Item: { type: "object", properties: { id: { type: "string" }, sku: { type: "string" }, name: { type: "string" }, type: { type: "string" }, uom: { type: "string", description: "The unit it is stocked and used in" }, purchase_uom: { type: ["string", "null"], description: "The unit it is bought in, when that is another one (bar, spool, box)" }, purchase_factor: { type: "number", description: "Stock units in one purchase unit" }, price: { type: "number" }, on_hand: { type: "number" }, available: { type: "number", description: "On the shelf less what open orders still need" } } },
         Stock: { type: "object", properties: { item_id: { type: "string" }, sku: { type: "string" }, on_hand: { type: "number" }, available: { type: "number" } } },
         Order: {
           type: "object",
@@ -60,7 +60,7 @@ export function openApiSpec(base: string) {
         },
         Shipment: { type: "object", properties: { id: { type: "string" }, number: { type: "string" }, status: { type: "string" }, order_id: { type: "string" }, carrier: { type: ["string", "null"] }, tracking: { type: ["string", "null"] }, tracking_url: { type: ["string", "null"] }, shipped_at: { type: ["string", "null"] } } },
         Invoice: { type: "object", properties: { id: { type: "string" }, number: { type: "string" }, status: { type: "string" }, customer_id: { type: "string" }, issue_date: { type: "string" }, due_date: { type: "string" }, total: { type: "number" }, amount_open: { type: "number" }, pay_link_url: { type: ["string", "null"] } } },
-        PurchaseOrder: { type: "object", properties: { id: { type: "string" }, number: { type: "string" }, status: { type: "string" }, vendor_id: { type: "string" }, expected_date: { type: ["string", "null"] }, lines: { type: "array", items: { type: "object" } } } },
+        PurchaseOrder: { type: "object", properties: { id: { type: "string" }, number: { type: "string" }, status: { type: "string" }, vendor_id: { type: "string" }, expected_date: { type: ["string", "null"] }, lines: { type: "array", description: "qty and unit_cost are in the line's uom; stock_factor is the stock units in one", items: { type: "object" } } } },
       },
     },
     paths: {

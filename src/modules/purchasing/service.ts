@@ -4,6 +4,7 @@ import {
   attachments,
   inventoryTransactions,
   items,
+  lots,
   orgs,
   purchaseOrderLines,
   purchaseOrders,
@@ -17,17 +18,30 @@ import {
   vendorPayments,
   vendors,
   workOrderMaterials,
+  workOrderOperations,
   workOrders,
   type AccountSubtype,
   type Address,
 } from "@/lib/db/schema";
+import { NeedsConfirmation } from "@/lib/errors";
 import { nextNumber } from "@/lib/numbering";
 import { audit } from "@/lib/audit";
 import { addDays, round4 } from "@/lib/money";
+import { buyUnit, costPerBuy, costPerStock, qtyWords, toBuy, toStock } from "@/lib/units";
 import { moveStock } from "@/modules/inventory/service";
 import { postEvent } from "@/modules/books/service";
 
 export class PurchasingError extends Error {}
+
+/** Material kept by lot is about to go on the shelf with no heat or lot number; the receiver may go ahead once asked. */
+export class NoLotGiven extends NeedsConfirmation {
+  constructor(public skus: string[]) {
+    super(
+      `${skus.join(", ")} ${skus.length > 1 ? "are" : "is"} kept by lot. With no heat or lot number this stock cannot be traced to its cert, on the job or on a shipment. Type the number from the tag, or receive without one.`,
+      "Receive without a lot number",
+    );
+  }
+}
 type Actor = { orgId: string; userId: string };
 
 export type PoLineInput = {
@@ -35,8 +49,12 @@ export type PoLineInput = {
   lineType?: "item" | "service";
   description?: string | null;
   vendorPartNo?: string | null;
+  /** In the unit the part is bought in: bars, spools, boxes. The part's own unit when it has no other. */
   qty: number;
+  /** For one of those. */
   unitCost?: number | null;
+  /** Outside work: the job step this line is for. */
+  workOrderOperationId?: string | null;
   expectedDate?: string | null;
   notes?: string | null;
   expenseSubtype?: AccountSubtype | null;
@@ -67,12 +85,13 @@ export function poTotal(po: { subtotal: number; freight: number; tax: number }) 
 /**
  * Fill in what the form left blank: description from the item, unit cost and
  * vendor part number from the vendor's price list, then the item's last or
- * standard cost.
+ * standard cost. A line for a part is written in the unit the part is bought
+ * in, and keeps how many stock units one of those held on the day.
  */
 async function resolveLines(db: DbOrTx, actor: Actor, vendorId: string, lines: PoLineInput[], fallbackDate: string | null) {
   const itemIds = lines.map((l) => l.itemId).filter((x): x is string => !!x);
   const [itemRows, priceRows] = await Promise.all([
-    itemIds.length ? db.select({ id: items.id, name: items.name, lastCost: items.lastCost, standardCost: items.standardCost }).from(items).where(and(eq(items.orgId, actor.orgId), inArray(items.id, itemIds))) : Promise.resolve([]),
+    itemIds.length ? db.select({ id: items.id, name: items.name, uom: items.uom, purchaseUom: items.purchaseUom, purchaseFactor: items.purchaseFactor, lastCost: items.lastCost, standardCost: items.standardCost }).from(items).where(and(eq(items.orgId, actor.orgId), inArray(items.id, itemIds))) : Promise.resolve([]),
     itemIds.length ? db.select().from(vendorItems).where(and(eq(vendorItems.orgId, actor.orgId), eq(vendorItems.vendorId, vendorId), inArray(vendorItems.itemId, itemIds))) : Promise.resolve([]),
   ]);
   return lines.map((l, i) => {
@@ -82,7 +101,10 @@ async function resolveLines(db: DbOrTx, actor: Actor, vendorId: string, lines: P
       const it = itemRows.find((r) => r.id === l.itemId);
       if (!it) throw new PurchasingError(`Item not found on line ${i + 1}`);
       const vp = priceRows.find((r) => r.itemId === l.itemId);
-      const unitCost = l.unitCost != null && Number(l.unitCost) > 0 ? Number(l.unitCost) : Number(vp?.lastCost) || Number(it.lastCost) || Number(it.standardCost) || 0;
+      const bought = buyUnit(it);
+      // The vendor's price is for the unit bought; the part's own costs are for the unit stocked.
+      // Outside work on a made part is priced by the vendor or not at all: the part's own cost is not what the vendor charges.
+      const unitCost = l.unitCost != null && Number(l.unitCost) > 0 ? Number(l.unitCost) : Number(vp?.lastCost) || (l.workOrderOperationId ? 0 : costPerBuy(Number(it.lastCost) || Number(it.standardCost) || 0, bought.factor));
       return {
         orgId: actor.orgId,
         lineNo: i + 1,
@@ -91,6 +113,9 @@ async function resolveLines(db: DbOrTx, actor: Actor, vendorId: string, lines: P
         description: l.description?.trim() || it.name,
         vendorPartNo: l.vendorPartNo?.trim() || vp?.vendorPartNo || null,
         qty,
+        uom: bought.uom,
+        stockFactor: bought.factor,
+        workOrderOperationId: l.workOrderOperationId ?? null,
         unitCost: round4(unitCost),
         expectedDate: l.expectedDate ?? fallbackDate,
         notes: l.notes?.trim() || null,
@@ -106,6 +131,9 @@ async function resolveLines(db: DbOrTx, actor: Actor, vendorId: string, lines: P
       description: l.description.trim(),
       vendorPartNo: l.vendorPartNo?.trim() || null,
       qty,
+      uom: null,
+      stockFactor: 1,
+      workOrderOperationId: l.workOrderOperationId ?? null,
       unitCost: round4(Number(l.unitCost ?? 0)),
       expectedDate: l.expectedDate ?? fallbackDate,
       notes: l.notes?.trim() || null,
@@ -123,6 +151,87 @@ async function loadVendor(db: DbOrTx, actor: Actor, vendorId: string) {
   return vendor;
 }
 
+/**
+ * A PO raised from a job is outside work. Each of its lines belongs to one of
+ * the job's vendor steps: the step named on the line, else the first step at
+ * this vendor that is not finished and that no other open PO already covers.
+ */
+async function linkOutsideSteps<T extends { lineType: "item" | "service"; workOrderOperationId: string | null }>(db: DbOrTx, actor: Actor, workOrderId: string | null | undefined, vendorId: string, lines: T[], exceptPoId?: string): Promise<T[]> {
+  if (!workOrderId) return lines.map((l) => ({ ...l, workOrderOperationId: null }));
+  const steps = await db
+    .select()
+    .from(workOrderOperations)
+    .where(and(eq(workOrderOperations.orgId, actor.orgId), eq(workOrderOperations.workOrderId, workOrderId)))
+    .orderBy(asc(workOrderOperations.seq));
+  const taken = new Set(
+    (
+      await db
+        .select({ opId: purchaseOrderLines.workOrderOperationId, poId: purchaseOrders.id })
+        .from(purchaseOrderLines)
+        .innerJoin(purchaseOrders, eq(purchaseOrders.id, purchaseOrderLines.poId))
+        .where(and(eq(purchaseOrderLines.orgId, actor.orgId), eq(purchaseOrders.workOrderId, workOrderId), ne(purchaseOrders.status, "cancelled")))
+    )
+      .filter((r) => r.opId && r.poId !== exceptPoId)
+      .map((r) => r.opId as string),
+  );
+  return lines.map((l) => {
+    if (l.lineType !== "item") return { ...l, workOrderOperationId: null };
+    const named = l.workOrderOperationId ? steps.find((x) => x.id === l.workOrderOperationId) : undefined;
+    const step = named ?? steps.find((x) => x.outsideVendorId === vendorId && x.status !== "complete" && !taken.has(x.id));
+    if (step) taken.add(step.id);
+    return { ...l, workOrderOperationId: step?.id ?? null };
+  });
+}
+
+/**
+ * Send a job's vendor step out: a PO to the step's vendor for the parts, at
+ * the step's cost a part, marked sent. The packing slip prints from it, the
+ * parts are received back against it, and the cost lands on the job then.
+ */
+export async function sendOutside(db: DbOrTx, actor: Actor, input: { operationId: string; qty?: number | null; expectedDate?: string | null; unitCost?: number | null; notes?: string | null; orderDate?: string }) {
+  const [st] = await db.select().from(workOrderOperations).where(and(eq(workOrderOperations.id, input.operationId), eq(workOrderOperations.orgId, actor.orgId)));
+  if (!st) throw new PurchasingError("Step not found");
+  if (!st.outsideVendorId) throw new PurchasingError(`${st.name} is not a vendor's step. Set its vendor on the part's routing.`);
+  const [job] = await db.select({ wo: workOrders, sku: items.sku, rev: items.revision }).from(workOrders).innerJoin(items, eq(items.id, workOrders.itemId)).where(eq(workOrders.id, st.workOrderId));
+  if (!job) throw new PurchasingError("Work order not found");
+  if (!["released", "in_progress"].includes(job.wo.status)) throw new PurchasingError(job.wo.status === "planned" ? `Release ${job.wo.number} first.` : `${job.wo.number} is ${job.wo.status}.`);
+  const [already] = await db
+    .select({ number: purchaseOrders.number })
+    .from(purchaseOrderLines)
+    .innerJoin(purchaseOrders, eq(purchaseOrders.id, purchaseOrderLines.poId))
+    .where(and(eq(purchaseOrderLines.orgId, actor.orgId), eq(purchaseOrderLines.workOrderOperationId, st.id), ne(purchaseOrders.status, "cancelled")));
+  if (already) throw new PurchasingError(`${already.number} already covers ${st.name}. Open it to send more or to receive the parts back.`);
+  const qty = Number(input.qty ?? 0) > 0 ? Number(input.qty) : round4(Number(job.wo.qty) - Number(job.wo.qtyScrap));
+  const po = await createPurchaseOrder(db, actor, {
+    vendorId: st.outsideVendorId,
+    orderDate: input.orderDate ?? new Date().toISOString().slice(0, 10),
+    expectedDate: input.expectedDate ?? null,
+    workOrderId: job.wo.id,
+    notes: input.notes?.trim() || `${st.name}, ${job.sku}${job.rev ? ` rev ${job.rev}` : ""}. Certificate of conformance with the parts.`,
+    lines: [{ itemId: job.wo.itemId, description: `${st.name}: ${job.sku}`, qty, unitCost: input.unitCost != null && Number(input.unitCost) >= 0 ? Number(input.unitCost) : Number(st.outsideCostPerUnit), workOrderOperationId: st.id }],
+  });
+  await setPoStatus(db, actor, po.id, "sent");
+  return { ...po, status: "sent" as const };
+}
+
+/** A job's vendor step goes out when its PO does: the step is under way, and so is the job. */
+async function stepsOut(db: DbOrTx, actor: Actor, poId: string) {
+  const rows = await db
+    .select({ opId: purchaseOrderLines.workOrderOperationId })
+    .from(purchaseOrderLines)
+    .where(and(eq(purchaseOrderLines.orgId, actor.orgId), eq(purchaseOrderLines.poId, poId)));
+  const ids = rows.map((r) => r.opId).filter((x): x is string => !!x);
+  if (!ids.length) return;
+  const steps = await db.select().from(workOrderOperations).where(and(eq(workOrderOperations.orgId, actor.orgId), inArray(workOrderOperations.id, ids)));
+  for (const st of steps) {
+    if (st.status === "pending") await db.update(workOrderOperations).set({ status: "in_progress", updatedAt: new Date() }).where(eq(workOrderOperations.id, st.id));
+    await db
+      .update(workOrders)
+      .set({ status: "in_progress", updatedAt: new Date() })
+      .where(and(eq(workOrders.id, st.workOrderId), eq(workOrders.status, "released")));
+  }
+}
+
 /** The shop's own address, used as the default ship-to on a PO. */
 export async function companyShipTo(db: DbOrTx, orgId: string): Promise<Address | null> {
   const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, orgId));
@@ -133,7 +242,7 @@ export async function createPurchaseOrder(db: DbOrTx, actor: Actor, input: PoHea
   if (!input.lines.length) throw new PurchasingError("A PO needs at least one line");
   const vendor = await loadVendor(db, actor, input.vendorId);
   const expected = input.expectedDate ?? addDays(input.orderDate, vendor.leadTimeDays);
-  const lines = await resolveLines(db, actor, vendor.id, input.lines, expected);
+  const lines = await linkOutsideSteps(db, actor, input.workOrderId, vendor.id, await resolveLines(db, actor, vendor.id, input.lines, expected));
   const number = await nextNumber(db, actor.orgId, "po");
   const subtotal = round4(lines.reduce((s, l) => s + l.qty * l.unitCost, 0));
   const [po] = await db
@@ -175,7 +284,10 @@ export async function updatePurchaseOrder(db: DbOrTx, actor: Actor, poId: string
   if (!input.lines.length) throw new PurchasingError("A PO needs at least one line");
   const vendor = await loadVendor(db, actor, input.vendorId);
   const expected = input.expectedDate ?? po.expectedDate ?? addDays(input.orderDate, vendor.leadTimeDays);
-  const lines = await resolveLines(db, actor, vendor.id, input.lines, expected);
+  // A line keeps the job step it was for, by its place on the PO.
+  const before = [...existing].sort((a, b) => a.lineNo - b.lineNo);
+  const resolved = (await resolveLines(db, actor, vendor.id, input.lines, expected)).map((l, i) => ({ ...l, workOrderOperationId: l.workOrderOperationId ?? before[i]?.workOrderOperationId ?? null }));
+  const lines = await linkOutsideSteps(db, actor, po.workOrderId, vendor.id, resolved, po.id);
   const subtotal = round4(lines.reduce((s, l) => s + l.qty * l.unitCost, 0));
   await db.delete(purchaseOrderLines).where(eq(purchaseOrderLines.poId, po.id));
   await db.insert(purchaseOrderLines).values(lines.map((l) => ({ ...l, poId: po.id })));
@@ -228,6 +340,7 @@ export async function setPoStatus(
       updatedAt: now,
     })
     .where(eq(purchaseOrders.id, poId));
+  if (status === "sent") await stepsOut(db, actor, poId);
   if (status === "closed" || status === "cancelled") {
     // Whatever was not received is cancelled, so it stops counting as on order.
     await db
@@ -259,13 +372,33 @@ export async function deletePurchaseOrder(db: DbOrTx, actor: Actor, poId: string
   return po;
 }
 
-export type ReceiveLine = { poLineId: string; qty: number; lotNumber?: string | null; locationId: string };
+/** The lot-tracked parts among these receiving lines that have a quantity and no heat or lot number. Outside work is not stock, so it has none. */
+export async function linesWithoutLot(db: DbOrTx, orgId: string, poId: string, lines: { poLineId: string; qty: number; lotNumber?: string | null }[]): Promise<string[]> {
+  const open = lines.filter((l) => Number(l.qty) > 0 && !l.lotNumber?.trim());
+  if (!open.length) return [];
+  const rows = await db
+    .select({ id: purchaseOrderLines.id, sku: items.sku, tracked: items.trackLots, outside: purchaseOrders.workOrderId })
+    .from(purchaseOrderLines)
+    .innerJoin(purchaseOrders, eq(purchaseOrders.id, purchaseOrderLines.poId))
+    .innerJoin(items, eq(items.id, purchaseOrderLines.itemId))
+    .where(and(eq(purchaseOrderLines.orgId, orgId), eq(purchaseOrderLines.poId, poId), inArray(purchaseOrderLines.id, open.map((l) => l.poLineId))));
+  return [...new Set(rows.filter((r) => r.tracked && !r.outside).map((r) => r.sku))];
+}
+
+/** A file already in storage: the mill cert or the vendor's cert that came with the goods. */
+export type CertFile = { key: string; size: number; filename: string; mime: string };
+/** `qty` is in the unit the PO line is written in. */
+export type ReceiveLine = { poLineId: string; qty: number; lotNumber?: string | null; locationId: string; cert?: CertFile | null };
 
 /**
  * Receive goods against a PO. Each line becomes an inventory receipt valued at
- * the PO cost and posts Inventory / Accrued purchases. Outside-processing POs
- * (raised from a work order) post straight to WIP instead. Service lines are
- * never received; they are billed.
+ * the PO cost and posts Inventory / Accrued purchases. A line bought in one
+ * unit and stocked in another goes to the shelf in the stock unit: five bars
+ * of 144 in arrive as 720 in. A heat or lot number given at the dock gets a
+ * lot record, and the cert that came with it is kept on that record.
+ * Outside-processing POs (raised from a work order) post straight to WIP
+ * instead and report the job's vendor step as back. Service lines are never
+ * received; they are billed.
  */
 export async function receivePurchaseOrder(
   db: DbOrTx,
@@ -297,6 +430,7 @@ export async function receivePurchaseOrder(
     if (Number(l.qty) > allowed + 1e-9) {
       throw new PurchasingError(`Line ${pl.lineNo}: only ${round4(remaining)} left to receive${tolerance ? ` (${org?.settings.overReceiptPct}% over-receipt allowed)` : ""}`);
     }
+    const lot = l.lotNumber?.trim() || null;
     await db.insert(receiptLines).values({
       orgId: actor.orgId,
       receiptId: receipt.id,
@@ -304,33 +438,63 @@ export async function receivePurchaseOrder(
       itemId: pl.itemId,
       qty: Number(l.qty),
       unitCost: Number(pl.unitCost),
-      lotNumber: l.lotNumber ?? null,
+      lotNumber: po.workOrderId ? null : lot,
       locationId: l.locationId,
     });
+    const keep = (entityType: string, entityId: string, f: CertFile, note: string) =>
+      db.insert(attachments).values({ orgId: actor.orgId, entityType, entityId, filename: f.filename, mime: f.mime, size: f.size, storageKey: f.key, kind: "cert", note, uploadedBy: actor.userId });
+    // What the PO says the goods cost, to the cent: the bill clears exactly this.
+    const poValue = round4(Number(l.qty) * Number(pl.unitCost));
     if (po.workOrderId) {
       // Outside processing: the value goes to WIP, no stock movement of the service.
-      const value = round4(Number(l.qty) * Number(pl.unitCost));
-      await postEvent(db, { orgId: actor.orgId, event: "production.outside", amount: value, date, memo: `${po.number} outside processing`, sourceType: "receipt", sourceId: receipt.id });
+      await postEvent(db, { orgId: actor.orgId, event: "production.outside", amount: poValue, date, memo: `${po.number} outside processing`, sourceType: "receipt", sourceId: receipt.id });
       await db
         .update(workOrders)
-        .set({ outsideCost: sql`${workOrders.outsideCost} + ${value}`, updatedAt: new Date() })
+        .set({ outsideCost: sql`${workOrders.outsideCost} + ${poValue}`, updatedAt: new Date() })
         .where(eq(workOrders.id, po.workOrderId));
+      // The parts are back: the job's vendor step has that many done, and is finished when the line is.
+      if (pl.workOrderOperationId) {
+        const [st] = await db.select().from(workOrderOperations).where(and(eq(workOrderOperations.id, pl.workOrderOperationId), eq(workOrderOperations.orgId, actor.orgId)));
+        if (st) {
+          const allBack = Number(pl.qtyReceived) + Number(l.qty) + Number(pl.qtyCancelled) >= Number(pl.qty) - 1e-9;
+          await db
+            .update(workOrderOperations)
+            .set({ qtyComplete: round4(Number(st.qtyComplete) + Number(l.qty)), status: allBack ? "complete" : "in_progress", updatedAt: new Date() })
+            .where(eq(workOrderOperations.id, st.id));
+        }
+      }
+      if (l.cert) await keep("receipt", receipt.id, l.cert, pl.description);
     } else {
-      await moveStock(db, {
+      const factor = Number(pl.stockFactor) || 1;
+      const moved = await moveStock(db, {
         orgId: actor.orgId,
         userId: actor.userId,
         itemId: pl.itemId,
         locationId: l.locationId,
-        qty: Number(l.qty),
-        unitCost: Number(pl.unitCost),
+        qty: toStock(Number(l.qty), factor),
+        unitCost: costPerStock(Number(pl.unitCost), factor),
         type: "receipt",
-        lotNumber: l.lotNumber ?? null,
+        lotNumber: lot,
         refType: "receipt",
         refId: receipt.id,
         memo: `${po.number} line ${pl.lineNo}`,
         date,
         glEvent: "purchase.receipt",
       });
+      // A price per bar restated per inch leaves cents over. They are posted, never dropped:
+      // stock stays worth what its movements say, and accrued purchases what the PO says.
+      const over = round4(moved.value - poValue);
+      const rounding = { orgId: actor.orgId, event: "purchase.unit_rounding", date, memo: `${po.number} line ${pl.lineNo}: ${pl.uom ?? "unit"} to stock unit`, sourceType: "receipt", sourceId: receipt.id };
+      if (over > 0) await postEvent(db, { ...rounding, amount: over });
+      if (over < 0) await postEvent(db, { ...rounding, amount: -over, debitSubtype: "cogs", creditSubtype: "accrued_purchases" });
+      if (lot) {
+        // The lot record remembers who it came from and on which receipt, the first time it comes in.
+        const [rec] = await db.select().from(lots).where(and(eq(lots.orgId, actor.orgId), eq(lots.itemId, pl.itemId), eq(lots.lotNumber, lot)));
+        if (rec) {
+          if (!rec.receiptId) await db.update(lots).set({ receiptId: receipt.id, vendorId: po.vendorId, updatedAt: new Date() }).where(eq(lots.id, rec.id));
+          if (l.cert) await keep("lot", rec.id, l.cert, `${lot} from ${po.number}`);
+        }
+      } else if (l.cert) await keep("receipt", receipt.id, l.cert, pl.description);
     }
     await db
       .update(purchaseOrderLines)
@@ -352,7 +516,7 @@ export async function receivePurchaseOrder(
     .set({ status: allReceived ? "received" : "partially_received", updatedAt: new Date() })
     .where(eq(purchaseOrders.id, po.id));
   await audit(db, { ...actor, action: "po.receive", entityType: "po", entityId: po.id, data: { receiptId: receipt.id } });
-  return receipt;
+  return { ...receipt, outside: !!po.workOrderId };
 }
 
 /**
@@ -614,15 +778,20 @@ export async function listReceipts(db: DbOrTx, orgId: string, limit = 200) {
       sku: items.sku,
       itemName: items.name,
       qty: receiptLines.qty,
+      // The unit the line was bought in; the part's own when the PO is older than purchase units.
+      uom: sql<string>`coalesce(${purchaseOrderLines.uom}, ${items.uom})`,
       unitCost: receiptLines.unitCost,
       lotNumber: receiptLines.lotNumber,
+      lotId: lots.id,
       inspectionStatus: receiptLines.inspectionStatus,
     })
     .from(receiptLines)
     .innerJoin(receipts, eq(receipts.id, receiptLines.receiptId))
     .innerJoin(purchaseOrders, eq(purchaseOrders.id, receipts.poId))
+    .innerJoin(purchaseOrderLines, eq(purchaseOrderLines.id, receiptLines.poLineId))
     .innerJoin(vendors, eq(vendors.id, purchaseOrders.vendorId))
     .innerJoin(items, eq(items.id, receiptLines.itemId))
+    .leftJoin(lots, and(eq(lots.orgId, receiptLines.orgId), eq(lots.itemId, receiptLines.itemId), eq(lots.lotNumber, receiptLines.lotNumber)))
     .where(eq(receipts.orgId, orgId))
     .orderBy(desc(receipts.receivedAt))
     .limit(limit);
@@ -632,7 +801,7 @@ export async function listReceipts(db: DbOrTx, orgId: string, limit = 200) {
 
 export async function vendorPriceList(db: DbOrTx, orgId: string, vendorId: string) {
   return db
-    .select({ vi: vendorItems, sku: items.sku, name: items.name, standardCost: items.standardCost })
+    .select({ vi: vendorItems, sku: items.sku, name: items.name, standardCost: items.standardCost, uom: items.uom, purchaseUom: items.purchaseUom, purchaseFactor: items.purchaseFactor })
     .from(vendorItems)
     .innerJoin(items, eq(items.id, vendorItems.itemId))
     .where(and(eq(vendorItems.orgId, orgId), eq(vendorItems.vendorId, vendorId)))
@@ -680,14 +849,14 @@ export async function deleteVendorItem(db: DbOrTx, actor: Actor, id: string) {
 }
 
 /** Plain-text email body for sending a PO; the shop pastes it into its mail client. */
-export function poEmailText(po: typeof purchaseOrders.$inferSelect, vendor: typeof vendors.$inferSelect, lines: { lineNo: number; description: string; vendorPartNo: string | null; qty: number; unitCost: number; expectedDate: string | null }[], orgName: string) {
+export function poEmailText(po: typeof purchaseOrders.$inferSelect, vendor: typeof vendors.$inferSelect, lines: { lineNo: number; description: string; vendorPartNo: string | null; qty: number; uom?: string | null; unitCost: number; expectedDate: string | null }[], orgName: string) {
   const fmt = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
   const body = [
     `Hello ${vendor.name},`,
     "",
     `Please find our purchase order ${po.number}${po.revision > 1 ? ` rev ${po.revision}` : ""} below.`,
     "",
-    ...lines.map((l) => `${l.lineNo}. ${l.description}${l.vendorPartNo ? ` (your p/n ${l.vendorPartNo})` : ""}: ${l.qty} @ ${fmt(l.unitCost)}${l.expectedDate ? `, need by ${l.expectedDate}` : ""}`),
+    ...lines.map((l) => `${l.lineNo}. ${l.description}${l.vendorPartNo ? ` (your p/n ${l.vendorPartNo})` : ""}: ${l.uom ? qtyWords(l.qty, l.uom) : l.qty} @ ${fmt(l.unitCost)}${l.expectedDate ? `, need by ${l.expectedDate}` : ""}`),
     "",
     `Subtotal ${fmt(Number(po.subtotal))}${Number(po.freight) ? `, freight ${fmt(Number(po.freight))}` : ""}${Number(po.tax) ? `, tax ${fmt(Number(po.tax))}` : ""}. Terms net ${po.termsDays ?? vendor.termsDays}.${po.shipVia ? ` Ship via ${po.shipVia}.` : ""}`,
     po.notes ? `\n${po.notes}` : "",
@@ -704,6 +873,8 @@ export type Shortage = {
   sku: string;
   name: string;
   type: string;
+  /** The unit the part is stocked in. Stock, demand, on order and the suggestion are in it. */
+  uom: string;
   onHand: number;
   demand: number;
   onOrder: number;
@@ -711,7 +882,12 @@ export type Shortage = {
   reorderQty: number;
   safetyStock: number;
   suggestedQty: number;
+  /** What a PO line would say: whole purchase units that cover the suggestion, the unit, and the stock units in one. */
+  buyQty: number;
+  buyUom: string;
+  buyFactor: number;
   preferredVendorId: string | null;
+  /** For one purchase unit. */
   lastCost: number;
   leadTimeDays: number;
 };
@@ -749,7 +925,8 @@ export async function shortageReport(db: DbOrTx, orgId: string): Promise<Shortag
   const onOrder = await db
     .select({
       itemId: purchaseOrderLines.itemId,
-      qty: sql<number>`coalesce(sum(${purchaseOrderLines.qty} - ${purchaseOrderLines.qtyReceived} - ${purchaseOrderLines.qtyCancelled}), 0)`.mapWith(Number),
+      // A line is in the unit bought; what it brings to the shelf is in the unit stocked.
+      qty: sql<number>`coalesce(sum((${purchaseOrderLines.qty} - ${purchaseOrderLines.qtyReceived} - ${purchaseOrderLines.qtyCancelled}) * ${purchaseOrderLines.stockFactor}), 0)`.mapWith(Number),
     })
     .from(purchaseOrderLines)
     .innerJoin(purchaseOrders, eq(purchaseOrders.id, purchaseOrderLines.poId))
@@ -771,11 +948,16 @@ export async function shortageReport(db: DbOrTx, orgId: string): Promise<Shortag
       const suggested = round4(Math.max(need, Number(it.reorderQty), Number(it.minOrderQty)));
       const vp = preferred.find((p) => p.itemId === it.id);
       const vendorId = vp?.vendorId ?? it.preferredVendorId;
+      const bought = buyUnit(it);
       out.push({
         itemId: it.id,
         sku: it.sku,
         name: it.name,
         type: it.type,
+        uom: it.uom,
+        buyQty: toBuy(suggested, bought.factor, bought.uom),
+        buyUom: bought.uom,
+        buyFactor: bought.factor,
         onHand: round4(onHand),
         demand: round4(demand),
         onOrder: round4(ordered),
@@ -784,7 +966,7 @@ export async function shortageReport(db: DbOrTx, orgId: string): Promise<Shortag
         safetyStock: Number(it.safetyStock),
         suggestedQty: suggested,
         preferredVendorId: vendorId,
-        lastCost: Number(vp?.lastCost) || Number(it.lastCost) || Number(it.standardCost),
+        lastCost: Number(vp?.lastCost) || costPerBuy(Number(it.lastCost) || Number(it.standardCost), bought.factor),
         // The vendor's price list first, then the item's own lead time, then the vendor's usual one (what its POs use).
         leadTimeDays: vp?.leadTimeDays ?? (it.leadTimeDays || (vendorId ? (vendorLead.get(vendorId) ?? 0) : 0)),
       });

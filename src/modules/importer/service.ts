@@ -47,6 +47,13 @@ export function termsDays(v: string | undefined): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+/** A part bought in another unit than it is stocked in, when the file gives both the unit and how many stock units it holds. */
+function boughtAs(uom: string, purchaseUom: string | undefined, factor: number | undefined): { purchaseUom?: string; purchaseFactor?: number } {
+  const other = purchaseUom?.trim().toLowerCase();
+  if (!other || other === uom.trim().toLowerCase() || !(Number(factor) > 0) || Number(factor) === 1) return {};
+  return { purchaseUom: other, purchaseFactor: Number(factor) };
+}
+
 function yes(v: string | undefined): boolean {
   return /^(y|yes|true|1|x|on)$/i.test((v ?? "").trim());
 }
@@ -196,6 +203,7 @@ export async function runImport(db: DbOrTx, actor: Actor, kind: EntityKind, mapp
           category: get(row, mapping, "category") ?? null,
           // Only when the file has it, so an update from a file without the column keeps what was set.
           ...(get(row, mapping, "batchSize") != null ? { batchSize: Math.max(1, toNumber(get(row, mapping, "batchSize")) ?? 1) } : {}),
+          ...boughtAs(get(row, mapping, "uom") ?? "ea", get(row, mapping, "purchaseUom"), toNumber(get(row, mapping, "purchaseFactor"))),
           updatedAt: new Date(),
         };
         const [existing] = await db.select().from(items).where(and(eq(items.orgId, actor.orgId), eq(items.sku, sku)));

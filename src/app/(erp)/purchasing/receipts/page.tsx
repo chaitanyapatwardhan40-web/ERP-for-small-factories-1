@@ -3,7 +3,8 @@ import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { listReceipts } from "@/modules/purchasing/service";
 import { Card, EmptyState, PageHeader, StatusBadge } from "@/components/ui/page";
-import { fmtDateTime, fmtMoney, fmtQty } from "@/lib/money";
+import { fmtDateTime, fmtQty, fmtCost } from "@/lib/money";
+import { unitWord } from "@/lib/units";
 
 export const metadata = { title: "Receiving log" };
 
@@ -45,9 +46,19 @@ export default async function ReceiptsPage() {
                   <td>
                     {r.sku} <span className="text-ink-3">{r.itemName}</span>
                   </td>
-                  <td className="num">{fmtQty(r.qty)}</td>
-                  <td className="num">{fmtMoney(r.unitCost)}</td>
-                  <td>{r.lotNumber}</td>
+                  <td className="num">
+                    {fmtQty(r.qty)} <span className="text-ink-3">{unitWord(Number(r.qty), r.uom)}</span>
+                  </td>
+                  <td className="num">{fmtCost(r.unitCost)}</td>
+                  <td>
+                    {r.lotId ? (
+                      <Link href={`/lots/${r.lotId}`} className="text-brand hover:underline">
+                        {r.lotNumber}
+                      </Link>
+                    ) : (
+                      r.lotNumber
+                    )}
+                  </td>
                   <td>{r.packingSlip}</td>
                   <td>{r.inspectionStatus === "not_required" ? <span className="text-ink-3">—</span> : <StatusBadge status={r.inspectionStatus} />}</td>
                 </tr>

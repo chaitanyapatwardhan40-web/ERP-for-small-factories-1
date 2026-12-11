@@ -53,7 +53,7 @@ export const STEPS: Step[] = [
     see: [
       "The quote is accepted and linked to the order; the lead is won.",
       "The order is confirmed after the credit check against Helix’s $75,000 limit (owners can override a hold), and sits in the backlog on Today.",
-      "The kit is a make item, so it has its work order for 30, due on the promised date.",
+      "The kit is a make item, so it has its work order for 30, due on the promise date. Won it fills that date in: the lead time quoted, or the day the load allows when that is later.",
     ],
     ask: "Q-00003 won",
   },
@@ -63,15 +63,20 @@ export const STEPS: Step[] = [
     doing: [
       "Open the order: its Work orders card has the job made when the quote was won. Open the work order: materials come from the BOM, operations from the routing (pick, kit and label, final check).",
       "Materials short of stock are amber, with a link to What to buy.",
+      "The Operations card gives each step its days, and says when the job is done and can ship. Schedule lists every work center's steps in the order they will run.",
     ],
-    see: ["The order is in production, and its Work orders card tracks completion and operations as the job moves."],
+    see: [
+      "The order is in production, and its Work orders card tracks completion and operations as the job moves.",
+      "The order's When it can ship card sets the job's date against the date promised.",
+    ],
+    ask: "when can we ship 10 KIT-ROBOT-ARM",
   },
   {
     title: "Buy what is short",
     where: { href: "/purchasing/shortages", label: "What to buy" },
     doing: [
       "Press Create POs: one purchase order per vendor, costs from each vendor’s price list.",
-      "On a PO: Mark sent, copy the email draft, then Receive when the goods arrive (per-line location, lot number, packing slip).",
+      "On a PO: Mark sent, copy the email draft, then Receive when the goods arrive (per-line location, lot number, the cert if one came, packing slip).",
       "Bill the received goods: on Vendor bills drop the vendor's bill to have it read and matched to the PO (Try a sample bill makes one from yesterday's delivery), or press Create bill on the PO. Then pay the bill.",
     ],
     see: [
@@ -95,7 +100,7 @@ export const STEPS: Step[] = [
     see: [
       "Issuing moves component cost into WIP; each hour clocked adds labour at the work center's rate, the rate the quote used, and overhead goes on at completion.",
       "Completion puts 30 kits into stock at actual cost and clears WIP. The work order shows the actual unit cost.",
-      "The Schedule shows load by work center while this is open.",
+      "Next at each work center, at the top of Shop floor, is what each one runs next, in the order the schedule gives.",
     ],
     ask: "clock in Grace Kim on WO-00050",
     phone: [
@@ -110,7 +115,7 @@ export const STEPS: Step[] = [
     doing: [
       "On the order: Pack a shipment from MAIN. On the shipment, Shipping label: weigh the box, Get prices, pick UPS, FedEx or USPS and Buy label, then Print label.",
       "Press Ship now. Or Ship in full from the order with carrier and tracking typed in, with Invoice it too ticked.",
-      "Print the packing list and the certificate of conformance from the shipment.",
+      "Print the packing list and the certificate of conformance from the shipment. Paperwork lists the certs and inspections behind what is on it.",
     ],
     see: [
       "Stock drops by 30; the order moves to shipped; cost of goods is posted at the actual cost of the kits.",
@@ -225,24 +230,54 @@ const JOBSHOP: Step[] = [
     ask: "mark this sent (on the quote)",
   },
   {
+    title: "Give it a date",
+    where: { href: "/quotes", label: "Quotes" },
+    doing: [
+      "On the quote, When could it ship gives each line the first day it could leave if Erik ordered today.",
+      "Press Use these lead times to quote those, or keep the lead times you typed.",
+    ],
+    see: [
+      "Each line says what its date rests on: the sheet on the shelf, each step's days at its work center, and the passivator's five days.",
+      "The dates stand behind the jobs that cannot wait and ahead of the ones that can: nothing on time is made late by them.",
+    ],
+    ask: "when can we ship 50 TM-3301",
+  },
+  {
     title: "Win it",
     where: { href: "/quotes", label: "Quotes" },
-    doing: ["Erik sends PO TM-4630 for 50 TM-3301 and 25 TM-3410. On the quote: Won it? Type the PO number, pick 25 for line 2, and press Won it: make the order and the jobs."],
+    doing: ["Erik sends PO TM-4630 for 50 TM-3301 and 25 TM-3410. On the quote: Won it? Type the PO number, pick 25 for line 2, leave the promise date as offered, and press Won it: make the order and the jobs."],
     see: [
       "TM-3410 is now in Items at rev A with its routing, its material and its drawing. Its standard cost, $48.80, is the quote's cost at 25.",
-      "The order is confirmed, and each part has its work order with the steps and material from the quote. Nothing was typed twice.",
+      "The order is confirmed, and each part has its work order with the steps and material from the quote, due the day promised. Nothing was typed twice.",
     ],
     ask: "this won (on the quote)",
+  },
+  {
+    title: "See when it will run",
+    where: { href: "/schedule", label: "Schedule" },
+    doing: [
+      "Open Schedule. Each work center lists its steps in the order they will run, with the days; the two new jobs are in the queues, not released yet.",
+      "The pump shafts for Brightwater are in red: they are still at the passivator the day after they are due. The top of the page says what is left on them.",
+      "At CNC mills (2), drag the T-slot nuts (for stock) above Pinecrest's sensor housings: the housings' day at the mills moves later. Press Back to due-date order.",
+      "Two jobs for stock wait for 6061 plate nobody has ordered. What to buy lists it.",
+    ],
+    see: [
+      "Every date is worked out again from each work center's hours a day, the days the shop works, the material and the vendors' days.",
+      "Today flags the job that will miss its date. The order's own page sets when it can ship against the date promised.",
+    ],
+    ask: "late jobs",
+    phone: ["On /go, Jobs lists each work center's next jobs in the same order: the top three are what it runs next."],
   },
   {
     title: "Run the job",
     where: { href: "/work-orders", label: "Work orders" },
     doing: [
-      "Open the TM-3410 work order: its drawing is on it. Press Release to floor, then Issue all.",
+      "Open the TM-3410 work order: its drawing is on it. Press Release to floor, then Issue all. Materials shows the heat of stainless sheet the job took, with its mill cert.",
       "On Shop floor, clock Jen Park on Laser cut and Form and Mike Kowalski on Weld; clock out with the good quantity.",
-      "Passivate goes out: press Outside processing PO, pick Great Lakes Anodizing, 25 at $1.75. Receive it when the parts come back.",
+      "Passivate goes out. Under Outside processing press Send out: the PO to Great Lakes Anodizing is raised and marked sent, 25 at $1.75. Packing slip prints what goes in the box.",
+      "When the parts are back press Receive back, attach the passivator's cert if you have a file, and Receive back.",
     ],
-    see: ["Each hour adds labour at the work center's rate; receiving the outside PO puts its cost on the job."],
+    see: ["Each hour adds labour at the work center's rate. Receiving the parts back reports the step done and puts its cost on the job."],
     ask: "clock in Jen Park on WO-00052",
     phone: ["Print the traveler and scan a step on /go: sign in as Jen Park, PIN 5555, tap Start, then Done with the good quantity."],
   },
@@ -256,14 +291,34 @@ const JOBSHOP: Step[] = [
     see: ["Open NCRs show on Quality and count against the vendor's rating."],
   },
   {
+    title: "Take in bar with its heat number",
+    where: { href: "/purchasing", label: "Purchase orders" },
+    doing: [
+      "Open the sent PO to Lakeshore Metals. Bar is bought by the bar and kept by the inch: each line says 24 bars at the bar's price, and 3,456 in under it.",
+      "In Receive, type the heat number from each tag (H52031 and H52032 will do) and press Receive. Leave one blank and the page asks first: that bar could not be traced to a cert.",
+      "The mill cert goes on the same line when it came with the bar, or later on the heat under Lots & certs.",
+    ],
+    see: [
+      "3,456 in of each bar is on the shelf under its heat, at the bar's price an inch. On Inventory, stock and the inventory account still tie to the cent.",
+      "What to buy counts bars on order as inches, and says how many bars or bags to order, never a part of one.",
+    ],
+    ask: "heat H40915",
+    phone: ["On /go, Receive opens the same PO: the tablet asks for the heat number and takes a photo of the cert."],
+  },
+  {
     title: "Ship, bill and check the job",
     where: { href: "/orders", label: "Sales orders" },
     doing: [
-      "Complete the work order with 25 good. On the order: Pack a shipment from MAIN (it starts at the 25 TM-3410 on the shelf) and Create shipment.",
-      "On the shipment: print the Pack list and the Cert of conformance, press Ship now, then Create invoice.",
+      "On the TM-3410 work order, under Inspections, press Record final inspection and record it. Then Complete the work order with 25 good.",
+      "On the order: Pack a shipment from MAIN (it starts at the 25 TM-3410 on the shelf) and Create shipment.",
+      "On the shipment, Paperwork lists the mill cert of the sheet's heat and the inspection, and the passivator's cert if you attached one. Click each one: it opens. Cert of conformance puts them on one page.",
+      "Press Ship now, then Create invoice. Email the certificate and records sends Erik one link to all of it.",
       "Open the work order again: Did we make money sets what it cost against the $1,220.05 the quote said 25 would cost.",
     ],
-    see: ["The next time Tern asks for TM-3410, its line shows this job's hours against the estimate, and the price it sold for."],
+    see: [
+      "Anything an auditor would ask for and is missing shows under Not on file, before the parts leave: the passivator's cert, if none was attached.",
+      "The next time Tern asks for TM-3410, its line shows this job's hours against the estimate, and the price it sold for.",
+    ],
   },
 ];
 
@@ -300,9 +355,9 @@ export const PATHS: Path[] = [
     type: "machining",
     tab: "Job shop",
     title: "Quote a new part, win it, make it",
-    description: "A request for a part never made before, through the quote, the job and the invoice. Read a step, click through, come back.",
+    description: "A request for a part never made before, through the quote, the date, the job, its paperwork and the invoice. Read a step, click through, come back.",
     sample: SAMPLE_JOB_SHOP,
-    minutes: 20,
+    minutes: 30,
     steps: JOBSHOP,
     done: "Drafts you no longer want can be deleted from their own page. A part made from a won quote stays in Items like any other: mark it obsolete if it will not be made again.",
   },

@@ -17,6 +17,7 @@ import {
   createQuote,
   deleteOrder,
   deleteQuote,
+  promiseOrder,
   setQuoteStatus,
   updateDraftOrder,
   updateOrderHeader,
@@ -165,12 +166,28 @@ export async function acceptQuoteAction(_prev: ActionState, formData: FormData):
     const ctx = await requireOrg();
     assertCan(ctx, "sales.edit");
     const raw = formObject(formData);
-    const input = z.object({ id: reqStr, customerPo: optStr }).parse(raw);
+    const input = z.object({ id: reqStr, customerPo: optStr, promisedDate: optDate, offered: optDate }).parse(raw);
     const qtys: Record<string, number> = {};
     for (const [k, v] of Object.entries(raw)) if (k.startsWith("qty_") && Number(v) > 0) qtys[k.slice(4)] = Number(v);
     const db = await getDb();
-    const won = await db.transaction((tx) => winQuote(tx, ctx, input.id, { customerPo: input.customerPo ?? null, qtys }));
+    // A date typed over the one offered is the promise. One left as offered is worked out again at the win, for the quantities picked.
+    const promisedDate = input.promisedDate && input.promisedDate !== input.offered ? input.promisedDate : null;
+    const won = await db.transaction((tx) => winQuote(tx, ctx, input.id, { customerPo: input.customerPo ?? null, qtys, promisedDate }));
     redirect(`/orders/${won.order.id}`);
+  });
+}
+
+/** On an order: promise the day the schedule gives, on the order, its open lines and their jobs. */
+export async function promiseOrderAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return withFormErrors(async () => {
+    const ctx = await requireOrg();
+    assertCan(ctx, "sales.edit");
+    const input = z.object({ orderId: reqStr, date: dateStr }).parse(formObject(formData));
+    const db = await getDb();
+    await db.transaction((tx) => promiseOrder(tx, ctx, input.orderId, input.date));
+    revalidatePath(`/orders/${input.orderId}`);
+    revalidatePath("/schedule");
+    return { ok: "Promised. The jobs are due that day." };
   });
 }
 

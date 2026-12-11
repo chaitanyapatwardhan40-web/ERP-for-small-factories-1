@@ -6,11 +6,11 @@ import type { PickItem } from "@/components/forms/line-editor";
 /** Lightweight lists for selects. Small shops have hundreds of items, not millions. */
 export async function pickItems(db: DbOrTx, orgId: string): Promise<PickItem[]> {
   const rows = await db
-    .select({ id: items.id, sku: items.sku, name: items.name, type: items.type, uom: items.uom, revision: items.revision, salesPrice: items.salesPrice, standardCost: items.standardCost, lastCost: items.lastCost, avgCost: items.avgCost })
+    .select({ id: items.id, sku: items.sku, name: items.name, type: items.type, uom: items.uom, purchaseUom: items.purchaseUom, purchaseFactor: items.purchaseFactor, revision: items.revision, salesPrice: items.salesPrice, standardCost: items.standardCost, lastCost: items.lastCost, avgCost: items.avgCost })
     .from(items)
     .where(and(eq(items.orgId, orgId), eq(items.status, "active")))
     .orderBy(asc(items.sku));
-  return rows.map((r) => ({ ...r, salesPrice: Number(r.salesPrice), standardCost: Number(r.standardCost), lastCost: Number(r.lastCost), avgCost: Number(r.avgCost) }));
+  return rows.map((r) => ({ ...r, purchaseFactor: Number(r.purchaseFactor), salesPrice: Number(r.salesPrice), standardCost: Number(r.standardCost), lastCost: Number(r.lastCost), avgCost: Number(r.avgCost) }));
 }
 
 export async function pickCustomers(db: DbOrTx, orgId: string) {

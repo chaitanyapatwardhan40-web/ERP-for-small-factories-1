@@ -1,7 +1,8 @@
-import { asc, desc, eq } from "drizzle-orm";
+import Link from "@/components/ui/link";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { inspectionPlans, inspections, items, users } from "@/lib/db/schema";
+import { inspectionPlans, inspections, items, users, workOrders } from "@/lib/db/schema";
 import { pickItems } from "@/lib/pick";
 import { Card, PageHeader, Tabs, StatusBadge } from "@/components/ui/page";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
@@ -19,7 +20,7 @@ export default async function QualityPage({ searchParams }: { searchParams: Prom
   const db = await getDb();
   const [plans, recent, itemList] = await Promise.all([
     db.select({ p: inspectionPlans, sku: items.sku }).from(inspectionPlans).leftJoin(items, eq(items.id, inspectionPlans.itemId)).where(eq(inspectionPlans.orgId, ctx.orgId)).orderBy(asc(inspectionPlans.name)),
-    db.select({ i: inspections, sku: items.sku, by: users.name }).from(inspections).leftJoin(items, eq(items.id, inspections.itemId)).leftJoin(users, eq(users.id, inspections.inspectedBy)).where(eq(inspections.orgId, ctx.orgId)).orderBy(desc(inspections.inspectedAt)).limit(50),
+    db.select({ i: inspections, sku: items.sku, by: users.name, job: workOrders.number }).from(inspections).leftJoin(items, eq(items.id, inspections.itemId)).leftJoin(users, eq(users.id, inspections.inspectedBy)).leftJoin(workOrders, and(eq(workOrders.id, inspections.refId), eq(inspections.refType, "wo"))).where(eq(inspections.orgId, ctx.orgId)).orderBy(desc(inspections.inspectedAt)).limit(50),
     pickItems(db, ctx.orgId),
   ]);
   const selected = plans.find((p) => p.p.id === planId) ?? plans[0];
@@ -59,7 +60,7 @@ export default async function QualityPage({ searchParams }: { searchParams: Prom
                           ))}
                         </Select>
                       </Field>
-                      <Field label="Reference (WO, receipt, lot)">
+                      <Field label="Reference (WO, receipt, lot)" hint="A job number ties it to the job">
                         <Input name="refType" placeholder="WO-00012 / lot 24A" />
                       </Field>
                       <Field label="Qty inspected">
@@ -99,12 +100,24 @@ export default async function QualityPage({ searchParams }: { searchParams: Prom
                 </tr>
               </thead>
               <tbody>
-                {recent.map(({ i, sku, by }) => (
+                {recent.map(({ i, sku, by, job }) => (
                   <tr key={i.id}>
-                    <td className="text-xs">{fmtDateTime(i.inspectedAt)}</td>
+                    <td className="text-xs">
+                      <Link href={`/print/inspection/${i.id}`} className="text-brand hover:underline">
+                        {fmtDateTime(i.inspectedAt)}
+                      </Link>
+                    </td>
                     <td>{i.stage.replace("_", " ")}</td>
                     <td>{sku}</td>
-                    <td className="text-xs text-ink-3">{i.refType}</td>
+                    <td className="text-xs text-ink-3">
+                      {job && i.refId ? (
+                        <Link href={`/work-orders/${i.refId}`} className="text-brand hover:underline">
+                          {job}
+                        </Link>
+                      ) : (
+                        i.refType
+                      )}
+                    </td>
                     <td className="num">{fmtQty(i.qtyInspected)}</td>
                     <td className="num">{fmtQty(i.qtyRejected)}</td>
                     <td>

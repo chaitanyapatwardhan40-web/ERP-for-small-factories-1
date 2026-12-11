@@ -9,7 +9,7 @@ import { fmtDateTime } from "@/lib/money";
 export const metadata = { title: "Documents" };
 
 const entityHref = (type: string, id: string) =>
-  type === "item" ? `/items/${id}` : type === "work-order" ? `/work-orders/${id}` : type === "customer" ? `/customers/${id}` : type === "vendor" ? `/vendors/${id}` : "#";
+  type === "item" ? `/items/${id}` : type === "work-order" ? `/work-orders/${id}` : type === "customer" ? `/customers/${id}` : type === "vendor" ? `/vendors/${id}` : type === "lot" ? `/lots/${id}` : type === "po" ? `/purchasing/${id}` : type === "receipt" ? "/purchasing/receipts" : "#";
 
 export default async function DocumentsPage() {
   const ctx = await requireOrg();

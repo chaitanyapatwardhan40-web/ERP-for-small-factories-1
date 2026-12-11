@@ -404,7 +404,7 @@ export async function expireQuotes(db: DbOrTx, orgId: string, asOf: string) {
  * routing and material from the estimate; a charge with no part number becomes
  * a service item; drawings on the lines go to the parts.
  */
-export async function acceptQuote(db: DbOrTx, actor: Actor, quoteId: string, customerPo?: string | null, opts: { qtys?: Record<string, number> } = {}) {
+export async function acceptQuote(db: DbOrTx, actor: Actor, quoteId: string, customerPo?: string | null, opts: { qtys?: Record<string, number>; promisedDate?: string | null } = {}) {
   const [quote] = await db
     .select()
     .from(quotes)
@@ -442,7 +442,8 @@ export async function acceptQuote(db: DbOrTx, actor: Actor, quoteId: string, cus
   await copyLineDrawings(db, actor.orgId, toItem);
   const maxLead = Math.max(0, ...lines.map((l) => l.leadTimeDays));
   const orderDate = new Date().toISOString().slice(0, 10);
-  const promised = new Date(Date.now() + maxLead * 86_400_000).toISOString().slice(0, 10);
+  // The date given at the win (the schedule offers one); without it, the longest lead time quoted, from today.
+  const promised = opts.promisedDate || new Date(Date.now() + maxLead * 86_400_000).toISOString().slice(0, 10);
   const order = await createOrder(db, actor, {
     customerId: quote.customerId,
     customerPo: customerPo ?? null,
@@ -637,6 +638,18 @@ export async function updateOrderHeader(
     updatedAt: new Date(),
   };
   await db.update(salesOrders).set(set).where(eq(salesOrders.id, o.id));
+  // A new promise date goes with the open lines that carried the old one, and the jobs making them: the schedule goes by a job's due date.
+  if (patch.promisedDate && patch.promisedDate !== o.promisedDate) {
+    const lines = await db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id));
+    for (const l of lines) {
+      if (Number(l.qty) - Number(l.qtyShipped) - Number(l.qtyCancelled) <= 0 || (l.promisedDate && l.promisedDate !== o.promisedDate)) continue;
+      await db.update(salesOrderLines).set({ promisedDate: patch.promisedDate, updatedAt: new Date() }).where(eq(salesOrderLines.id, l.id));
+      await db
+        .update(workOrders)
+        .set({ dueDate: patch.promisedDate, updatedAt: new Date() })
+        .where(and(eq(workOrders.salesOrderLineId, l.id), inArray(workOrders.status, ["planned", "released", "in_progress"]), l.promisedDate ? or(eq(workOrders.dueDate, l.promisedDate), isNull(workOrders.dueDate)) : undefined));
+    }
+  }
   if (o.status !== "draft") {
     const changed = Object.entries(patch).filter(([k, v]) => v !== undefined && JSON.stringify(v) !== JSON.stringify((o as Record<string, unknown>)[k]));
     await db.insert(orderChanges).values({
@@ -647,6 +660,27 @@ export async function updateOrderHeader(
       data: { changed: Object.fromEntries(changed.map(([k, v]) => [k, { before: (o as Record<string, unknown>)[k], after: v }])) },
     });
   }
+}
+
+/** Promise an order for a day: on the order, on every line still open, and on the jobs making them. Logged as a change. */
+export async function promiseOrder(db: DbOrTx, actor: Actor, orderId: string, date: string, reason = "promise date from the schedule") {
+  const [o] = await db.select().from(salesOrders).where(and(eq(salesOrders.id, orderId), eq(salesOrders.orgId, actor.orgId)));
+  if (!o) throw new SalesError("Order not found");
+  if (["cancelled", "closed", "shipped", "invoiced"].includes(o.status)) throw new SalesError(`A ${o.status} order has nothing left to promise`);
+  await db.update(salesOrders).set({ promisedDate: date, updatedAt: new Date() }).where(eq(salesOrders.id, o.id));
+  const lines = await db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id));
+  const open = lines.filter((l) => Number(l.qty) - Number(l.qtyShipped) - Number(l.qtyCancelled) > 0).map((l) => l.id);
+  if (open.length) {
+    await db.update(salesOrderLines).set({ promisedDate: date, updatedAt: new Date() }).where(inArray(salesOrderLines.id, open));
+    await db
+      .update(workOrders)
+      .set({ dueDate: date, updatedAt: new Date() })
+      .where(and(inArray(workOrders.salesOrderLineId, open), inArray(workOrders.status, ["planned", "released", "in_progress"])));
+  }
+  if (o.status !== "draft") {
+    await db.insert(orderChanges).values({ orgId: actor.orgId, orderId: o.id, userId: actor.userId, description: `Header: ${reason}`, data: { changed: { promisedDate: { before: o.promisedDate, after: date } } } });
+  }
+  await audit(db, { ...actor, action: "order.promise", entityType: "order", entityId: o.id, data: { date } });
 }
 
 /** Add a line to a confirmed order; logged as a change. */

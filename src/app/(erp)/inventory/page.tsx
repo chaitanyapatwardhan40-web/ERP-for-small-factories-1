@@ -5,7 +5,7 @@ import { inventoryLedgerValue, recentTransactions, stockSummary } from "@/module
 import { balanceOfSubtype } from "@/modules/books/service";
 import { Card, PageHeader, Stat, Badge } from "@/components/ui/page";
 import { LinkButton } from "@/components/ui/button";
-import { fmtDateTime, fmtMoney, fmtQty } from "@/lib/money";
+import { fmtDateTime, fmtMoney, fmtQty, fmtCost } from "@/lib/money";
 
 export const metadata = { title: "Inventory" };
 
@@ -64,7 +64,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                   <td className={`num ${r.onHand < Number(r.reorderPoint) ? "text-warn" : ""}`}>
                     {fmtQty(r.onHand)} {r.uom}
                   </td>
-                  <td className="num">{fmtMoney(r.avgCost)}</td>
+                  <td className="num">{fmtCost(r.avgCost)}</td>
                   <td className="num">{fmtMoney(r.value)}</td>
                 </tr>
               ))}
@@ -99,7 +99,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                   <td>{t.type.replace("_", " ")}</td>
                   <td>{t.location}</td>
                   <td className={`num ${Number(t.qty) < 0 ? "text-bad" : "text-good"}`}>{fmtQty(t.qty)}</td>
-                  <td className="num">{fmtMoney(t.unitCost)}</td>
+                  <td className="num">{fmtCost(t.unitCost)}</td>
                   <td className="text-xs text-ink-3">{t.memo ?? t.refType}</td>
                 </tr>
               ))}

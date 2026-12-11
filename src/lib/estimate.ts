@@ -17,8 +17,12 @@ export const runHours = (minutes: number) => round4((Number(minutes) || 0) / 60)
 /** Stock one part uses, in the stock's unit, as a BOM line keeps it. */
 export const perPart = (m: Pick<EstimateMaterial, "per">) => round4(Number(m.per) || 0);
 
-/** Stock per part when one bar, sheet or length makes `n` parts. */
-export const perFromOne = (n: number) => (Number(n) > 0 ? round4(1 / Number(n)) : 0);
+/**
+ * Stock per part when one bar, sheet or length makes `n` parts. Stock kept by
+ * the inch and bought by the bar is counted by the bar here, the way an
+ * estimator says it: 40 parts from a 144 in bar is 3.6 in a part.
+ */
+export const perFromOne = (n: number, holds = 1) => (Number(n) > 0 ? round4((Number(holds) > 0 ? Number(holds) : 1) / Number(n)) : 0);
 
 /** One part's cost of a material line. */
 export const materialCost = (m: Pick<EstimateMaterial, "unitCost" | "per">) => round4(round4(Number(m.unitCost) || 0) * perPart(m));

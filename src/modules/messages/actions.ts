@@ -11,6 +11,7 @@ import type { ActionState } from "@/components/ui/form";
 import { appUrl, sendDocument, DOC_KINDS, type DocKind } from "./service";
 import { createPayLink } from "@/modules/payments/stripe";
 import { sendDigest } from "@/modules/digest/service";
+import { sendPaperwork } from "@/modules/trace/send";
 
 const CAP: Record<DocKind, string> = {
   quote: "sales.edit",
@@ -49,6 +50,19 @@ export async function sendDocumentAction(_prev: ActionState, formData: FormData)
     return {
       ok: res.sent ? `Sent to ${res.to}.` : `Kept for ${res.to}; email is not set up yet (add RESEND_API_KEY).`,
     };
+  });
+}
+
+/** Email a shipment's certificate with the certs and inspection reports behind it. */
+export async function sendPaperworkAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return withFormErrors(async () => {
+    const ctx = await requireOrg();
+    assertCan(ctx, "sales.edit");
+    const input = z.object({ id: reqStr, to: reqStr, cc: optStr }).parse(formObject(formData));
+    const db = await getDb();
+    const res = await db.transaction((tx) => sendPaperwork(tx, ctx, input.id, { to: input.to, cc: input.cc }));
+    revalidatePath(`/shipments/${input.id}`);
+    return { ok: res.sent ? `Sent to ${res.to}.` : `Kept for ${res.to}; email is not set up yet (add RESEND_API_KEY).` };
   });
 }
 

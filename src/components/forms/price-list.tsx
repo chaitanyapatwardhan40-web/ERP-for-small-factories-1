@@ -3,10 +3,10 @@ import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select } from "@/components/ui/fields";
 import { deleteVendorItemAction, saveVendorItemAction } from "@/modules/purchasing/actions";
 import { deleteCustomerPriceAction, saveCustomerPriceAction } from "@/modules/parties/actions";
-import { fmtDate, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
+import { fmtDate, fmtQty, fmtUnitPrice, fmtCost } from "@/lib/money";
 import type { PickItem } from "@/components/forms/line-editor";
 
-type VendorPriceRow = { id: string; itemId: string; sku: string; name: string; vendorPartNo: string | null; lastCost: number; leadTimeDays: number | null; minQty: number; preferred: boolean; lastPurchasedAt: string | null };
+type VendorPriceRow = { id: string; itemId: string; sku: string; name: string; per?: string; vendorPartNo: string | null; lastCost: number; leadTimeDays: number | null; minQty: number; preferred: boolean; lastPurchasedAt: string | null };
 
 export function VendorPriceListCard({ vendorId, rows, items }: { vendorId: string; rows: VendorPriceRow[]; items: PickItem[] }) {
   return (
@@ -31,7 +31,10 @@ export function VendorPriceListCard({ vendorId, rows, items }: { vendorId: strin
                 {r.sku} <span className="text-ink-3">{r.name}</span>
               </td>
               <td>{r.vendorPartNo}</td>
-              <td className="num">{fmtMoney(r.lastCost)}</td>
+              <td className="num whitespace-nowrap">
+                {fmtCost(r.lastCost)}
+                {r.per ? <span className="text-xs text-ink-3"> / {r.per}</span> : null}
+              </td>
               <td className="num">{r.leadTimeDays ?? "—"}</td>
               <td className="num">{fmtQty(r.minQty)}</td>
               <td>{fmtDate(r.lastPurchasedAt)}</td>
@@ -74,7 +77,7 @@ export function VendorPriceListCard({ vendorId, rows, items }: { vendorId: strin
           <Input name="vendorPartNo" />
         </div>
         <div className="w-28">
-          <span className="mb-1 block text-xs text-ink-2">Cost</span>
+          <span className="mb-1 block text-xs text-ink-2">Cost (per unit bought)</span>
           <Input name="lastCost" type="number" step="0.0001" min="0" />
         </div>
         <div className="w-20">

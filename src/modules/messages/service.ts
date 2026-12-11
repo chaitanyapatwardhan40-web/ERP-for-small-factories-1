@@ -224,6 +224,33 @@ export function documentLink(orgId: string, kind: DocKind, id: string): string {
   return `${appUrl()}/d/${documentToken(orgId, kind, id)}`;
 }
 
+/**
+ * The paperwork that goes with a shipment has a link of the same kind: it
+ * opens the certificate of conformance, and from there the certs and the
+ * inspection reports behind that shipment and no others.
+ */
+export function paperworkToken(orgId: string, shipmentId: string): string {
+  const payload = Buffer.from(`${orgId}:paperwork:${shipmentId}`).toString("base64url");
+  const sig = createHmac("sha256", linkKey()).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+export function parsePaperworkToken(token: string): { orgId: string; shipmentId: string } | null {
+  const [payload, sig] = token.split(".");
+  if (!payload || !sig) return null;
+  const expected = createHmac("sha256", linkKey()).update(payload).digest("base64url");
+  const a = Buffer.from(sig),
+    b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  const [orgId, kind, id] = Buffer.from(payload, "base64url").toString("utf8").split(":");
+  if (!orgId || !id || kind !== "paperwork") return null;
+  return { orgId, shipmentId: id };
+}
+
+export function paperworkLink(orgId: string, shipmentId: string): string {
+  return `${appUrl()}/d/${paperworkToken(orgId, shipmentId)}`;
+}
+
 // ---------------------------------------------------------------------------
 // Composing
 // ---------------------------------------------------------------------------

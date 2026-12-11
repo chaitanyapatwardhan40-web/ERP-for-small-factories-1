@@ -35,6 +35,11 @@ export function fmtUnitPrice(n: number | null | undefined, currency = "USD") {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(v);
 }
 
+/** A cost for one unit: to the cent, or to four places under a dollar (an inch of bar at $0.5167). */
+export function fmtCost(n: number | null | undefined, currency = "USD") {
+  return fmtUnitPrice(roundPrice(Number(n ?? 0)), currency);
+}
+
 /** The same figure for a form field: 47.74, or 0.0477. */
 export function priceText(n: number) {
   const v = round4(n) || 0;
@@ -54,6 +59,12 @@ export function fmtDate(d: string | Date | null | undefined) {
   if (!d) return "";
   const date = typeof d === "string" ? new Date(d.length === 10 ? `${d}T00:00:00` : d) : d;
   return date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+}
+
+/** A day as a schedule shows it: Thu, Dec 18. The year is left out; a schedule looks weeks ahead, not years. */
+export function fmtDay(d: string | null | undefined) {
+  if (!d) return "";
+  return new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 export function fmtDateTime(d: string | Date | null | undefined) {

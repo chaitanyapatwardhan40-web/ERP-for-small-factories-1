@@ -8,7 +8,8 @@ import { perFromOne, priceAtMargin, type Estimate, type QuoteBreak } from "@/lib
  */
 export type WorkCenterPick = { id: string; code: string; name: string; rate: number };
 export type VendorPick = { id: string; name: string };
-export type StockPick = { id: string; sku: string; name: string; uom?: string; cost: number };
+/** `holds` and `buy`: the stock units in the piece it is bought as, and what that piece is called, when it is bought in another unit. */
+export type StockPick = { id: string; sku: string; name: string; uom?: string; cost: number; holds?: number; buy?: string | null };
 
 /** The estimate as it is being typed: strings, so a half-typed number stays as typed. */
 export type MatDraft = { key: number; itemId: string; description: string; uom: string; unitCost: string; per: string; fromOne: string };
@@ -37,7 +38,7 @@ export function estimateFrom(d: EstimateDraft, stock: StockPick[]): Estimate {
       .map((m) => {
         const it = stock.find((x) => x.id === m.itemId);
         const fromOne = n(m.fromOne);
-        return { itemId: it?.id ?? null, description: it ? it.name : m.description.trim(), uom: it?.uom ?? (m.uom.trim() || "ea"), unitCost: it ? round4(it.cost) : round4(n(m.unitCost)), per: fromOne ? perFromOne(fromOne) : round4(n(m.per)), fromOne: fromOne || null };
+        return { itemId: it?.id ?? null, description: it ? it.name : m.description.trim(), uom: it?.uom ?? (m.uom.trim() || "ea"), unitCost: it ? round4(it.cost) : round4(n(m.unitCost)), per: fromOne ? perFromOne(fromOne, it?.holds ?? 1) : round4(n(m.per)), fromOne: fromOne || null };
       }),
     steps: d.steps
       .filter((st) => st.workCenterId || st.vendorId || n(st.setupHours) || n(st.runMinutes) || n(st.outsideCost))

@@ -1,0 +1,1 @@
+ALTER TABLE "work_order_operations" ADD COLUMN "queue_rank" numeric(14, 4);

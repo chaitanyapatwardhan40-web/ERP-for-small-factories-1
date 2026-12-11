@@ -1,10 +1,10 @@
 import Link from "@/components/ui/link";
 import { uuidOr404 } from "@/lib/ids";
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq } from "drizzle-orm";
-import { requireOrg } from "@/lib/tenancy";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { can, requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { attachments, employees, items, laborEntries, purchaseOrders, salesOrderLines, salesOrders, workCenters, workOrderMaterials, workOrderOperations, workOrders } from "@/lib/db/schema";
+import { attachments, employees, inspectionPlans, items, laborEntries, purchaseOrders, salesOrderLines, salesOrders, vendors, workCenters, workOrderMaterials, workOrderOperations, workOrders } from "@/lib/db/schema";
 import { pickEmployees, pickLocations } from "@/lib/pick";
 import { onHand } from "@/modules/inventory/service";
 import { Badge, Card, DL, PageHeader, StatusBadge } from "@/components/ui/page";
@@ -14,9 +14,15 @@ import { Input, Select, Textarea } from "@/components/ui/fields";
 import { cancelWorkOrderAction, completeWorkOrderAction, deleteWorkOrderAction, issueAllAction, issueMaterialAction, recordLaborAction, releaseWorkOrderAction, updateWorkOrderAction } from "@/modules/production/actions";
 import { AttachmentsCard } from "@/components/forms/attachments";
 import { DeleteCard } from "@/components/forms/delete-card";
-import { fmtDate, fmtDateTime, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
+import { fmtDate, fmtDateTime, fmtDay, fmtMoney, fmtQty, fmtUnitPrice, fmtCost } from "@/lib/money";
+import { loadSchedule } from "@/modules/schedule/service";
 import { MarginCard } from "@/components/margin-card";
 import { workOrderMargin } from "@/modules/reports/margin";
+import { jobTrace } from "@/modules/trace/service";
+import { OutsideCard } from "@/components/trace/outside-card";
+import { InspectionsCard } from "@/components/trace/inspections-card";
+import { CertLinks } from "@/components/trace/cert-upload";
+import { qtyWords } from "@/lib/units";
 
 export default async function WorkOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -28,7 +34,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const { wo, item } = row;
   const [ops, mats, labor, emps, locs, pos, docs, soLine, drawings] = await Promise.all([
     db.select({ op: workOrderOperations, wc: workCenters.name }).from(workOrderOperations).leftJoin(workCenters, eq(workCenters.id, workOrderOperations.workCenterId)).where(eq(workOrderOperations.workOrderId, wo.id)).orderBy(asc(workOrderOperations.seq)),
-    db.select({ m: workOrderMaterials, sku: items.sku, name: items.name, avgCost: items.avgCost }).from(workOrderMaterials).innerJoin(items, eq(items.id, workOrderMaterials.itemId)).where(eq(workOrderMaterials.workOrderId, wo.id)),
+    db.select({ m: workOrderMaterials, sku: items.sku, name: items.name, avgCost: items.avgCost, uom: items.uom, trackLots: items.trackLots }).from(workOrderMaterials).innerJoin(items, eq(items.id, workOrderMaterials.itemId)).where(eq(workOrderMaterials.workOrderId, wo.id)),
     db.select({ l: laborEntries, emp: employees.name, opName: workOrderOperations.name }).from(laborEntries).innerJoin(employees, eq(employees.id, laborEntries.employeeId)).innerJoin(workOrderOperations, eq(workOrderOperations.id, laborEntries.workOrderOperationId)).where(eq(workOrderOperations.workOrderId, wo.id)).orderBy(desc(laborEntries.startedAt)),
     pickEmployees(db, ctx.orgId),
     pickLocations(db, ctx.orgId),
@@ -39,7 +45,27 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
     db.select().from(attachments).where(and(eq(attachments.orgId, ctx.orgId), eq(attachments.entityType, "item"), eq(attachments.entityId, item.id), eq(attachments.kind, "drawing"), eq(attachments.current, true))),
   ]);
   const stock = await Promise.all(mats.map((m) => onHand(db, ctx.orgId, m.m.itemId)));
+  // The paper trail: the heats issued, what went outside and came back, and the inspections.
+  const outsideOps = ops.filter((o) => o.op.outsideVendorId);
+  const [trace, outsideVendors, plans] = await Promise.all([
+    jobTrace(db, ctx.orgId, wo.id),
+    outsideOps.length ? db.select({ id: vendors.id, name: vendors.name, lead: vendors.leadTimeDays }).from(vendors).where(inArray(vendors.id, outsideOps.map((o) => o.op.outsideVendorId as string))) : Promise.resolve([]),
+    db
+      .select()
+      .from(inspectionPlans)
+      .where(and(eq(inspectionPlans.orgId, ctx.orgId), inArray(inspectionPlans.stage, ["in_process", "final"]), or(isNull(inspectionPlans.itemId), eq(inspectionPlans.itemId, item.id))))
+      .orderBy(desc(inspectionPlans.stage), asc(inspectionPlans.name)),
+  ]);
+  // What goes out is what the step before made good; the whole job when nothing is reported yet.
+  const goodSoFar = (seq: number) => {
+    const before = ops.filter((o) => o.op.seq < seq && !o.op.outsideVendorId && Number(o.op.qtyComplete) > 0);
+    return before.length ? Number(before[before.length - 1].op.qtyComplete) : Number(wo.qty) - Number(wo.qtyScrap);
+  };
+  const firstOut = outsideOps.find((o) => o.op.status !== "complete");
   const onFloor = ["released", "in_progress"].includes(wo.status);
+  // When its open steps will run, from the schedule.
+  const plan = onFloor || wo.status === "planned" ? ((await loadSchedule(db, ctx.orgId)).byJob.get(wo.id) ?? null) : null;
+  const planned = new Map((plan?.steps ?? []).map((st) => [st.opId, st]));
   const stockLocs = locs.filter((l) => l.type !== "wip");
   const cost = Number(wo.materialCost) + Number(wo.laborCost) + Number(wo.outsideCost) + Number(wo.overheadCost);
   const margin = wo.status === "cancelled" ? null : await workOrderMargin(db, ctx.orgId, wo.id);
@@ -100,13 +126,37 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       />
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          <Card title="Operations" padded={false}>
+          <Card
+            title="Operations"
+            padded={false}
+            actions={
+              plan ? (
+                <span className="text-xs text-ink-2" data-job-plan>
+                  {plan.waitsUntil ? `${plan.waitsFor === "held" ? "Held" : `Waits for ${plan.waitsFor}`} until ${fmtDay(plan.waitsUntil)}. ` : ""}
+                  Done <span className={plan.daysLate > 0 ? "font-medium text-bad" : "font-medium text-ink"}>{fmtDay(plan.finishOn)}</span>, can ship {fmtDay(plan.shipOn)}
+                  {plan.daysLate > 0 ? (
+                    <>
+                      {" "}
+                      <Badge tone="bad">
+                        {plan.daysLate} {plan.daysLate === 1 ? "day" : "days"} late
+                      </Badge>
+                    </>
+                  ) : null}{" "}
+                  ·{" "}
+                  <Link href="/schedule" className="text-brand hover:underline">
+                    Schedule
+                  </Link>
+                </span>
+              ) : null
+            }
+          >
             <table className="data">
               <thead>
                 <tr>
                   <th>Seq</th>
                   <th>Operation</th>
                   <th>Work center</th>
+                  {plan ? <th>When</th> : null}
                   <th className="num">Planned h</th>
                   <th className="num">Actual h</th>
                   <th className="num">Good</th>
@@ -124,7 +174,17 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                       </div>
                       {op.instructions ? <div className="text-xs text-ink-3">{op.instructions}</div> : null}
                     </td>
-                    <td>{op.outsideVendorId ? "Outside" : wc ?? "—"}</td>
+                    <td>{op.outsideVendorId ? (planned.get(op.id)?.vendor ?? "Outside") : wc ?? "—"}</td>
+                    {plan ? (
+                      <td className="whitespace-nowrap text-ink-2" data-step-when={op.seq}>
+                        {(() => {
+                          const st = planned.get(op.id);
+                          if (!st) return op.status === "complete" ? "done" : "—";
+                          if (st.vendor) return st.out ? `back ${fmtDay(st.endOn)}` : `${fmtDay(st.startOn)}, back ${fmtDay(st.endOn)}`;
+                          return st.startOn === st.endOn ? fmtDay(st.endOn) : `${fmtDay(st.startOn)} to ${fmtDay(st.endOn)}`;
+                        })()}
+                      </td>
+                    ) : null}
                     <td className="num">{fmtQty(Number(op.plannedSetupHours) + Number(op.plannedRunHours))}</td>
                     <td className="num">{fmtQty(op.actualHours)}</td>
                     <td className="num">{fmtQty(op.qtyComplete)}</td>
@@ -136,7 +196,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                 ))}
                 {!ops.length ? (
                   <tr>
-                    <td colSpan={8} className="text-ink-3">
+                    <td colSpan={plan ? 9 : 8} className="text-ink-3">
                       No routing on this item. Add operations on the item to get a traveler and labour tracking.
                     </td>
                   </tr>
@@ -151,15 +211,17 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   <th>Component</th>
                   <th className="num">Required</th>
                   <th className="num">Issued</th>
+                  <th>Heat / lot</th>
                   <th className="num">In stock</th>
                   <th className="num">Short</th>
                   <th className="num">Avg cost</th>
                 </tr>
               </thead>
               <tbody>
-                {mats.map(({ m, sku, name, avgCost }, i) => {
+                {mats.map(({ m, sku, name, avgCost, uom, trackLots }, i) => {
                   const short = Number(m.qtyRequired) - Number(m.qtyIssued) > stock[i];
                   const step = m.opSeq ?? lastSeq;
+                  const used = (trace?.materials ?? []).filter((t) => t.itemId === m.itemId);
                   return (
                     <tr key={m.id}>
                       <td>
@@ -174,8 +236,29 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                           </span>
                         ) : null}
                       </td>
-                      <td className="num">{fmtQty(m.qtyRequired)}</td>
+                      <td className="num">
+                        {fmtQty(m.qtyRequired)} <span className="text-ink-3">{uom}</span>
+                      </td>
                       <td className={`num ${Number(m.qtyIssued) >= Number(m.qtyRequired) ? "text-good" : ""}`}>{fmtQty(m.qtyIssued)}</td>
+                      <td className="text-sm" data-lots={sku}>
+                        {used.map((t) => (
+                          <div key={t.lot ?? "none"}>
+                            {t.lot && t.lotId ? (
+                              <Link href={`/lots/${t.lotId}`} className="whitespace-nowrap text-brand hover:underline">
+                                {t.lot}
+                              </Link>
+                            ) : (
+                              <span className={trackLots ? "text-warn" : "text-ink-3"}>{t.lot ?? (trackLots ? "no lot number" : "")}</span>
+                            )}
+                            {used.length > 1 || t.lot ? <span className="whitespace-nowrap text-ink-3"> {qtyWords(t.qty, uom)}</span> : null}
+                            {t.lot ? (
+                              <span className="ml-1 whitespace-nowrap text-xs">
+                                <CertLinks files={t.certs} empty={t.madeOn ? null : <span className="text-warn">no cert</span>} />
+                              </span>
+                            ) : null}
+                          </div>
+                        ))}
+                      </td>
                       <td className={`num ${short && Number(m.qtyIssued) < Number(m.qtyRequired) ? "text-warn" : ""}`}>{fmtQty(stock[i])}</td>
                       <td className="num">
                         {short ? (
@@ -186,13 +269,13 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                           <span className="text-ink-3">—</span>
                         )}
                       </td>
-                      <td className="num">{fmtMoney(avgCost)}</td>
+                      <td className="num">{fmtCost(avgCost)}</td>
                     </tr>
                   );
                 })}
                 {!mats.length ? (
                   <tr>
-                    <td colSpan={6} className="text-ink-3">
+                    <td colSpan={7} className="text-ink-3">
                       No BOM on this item.
                     </td>
                   </tr>
@@ -200,8 +283,8 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               </tbody>
             </table>
             {onFloor && mats.length ? (
-              <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
-                <ActionForm action={issueAllAction} className="flex items-end gap-2">
+              <div className="space-y-3 border-t border-line p-3">
+                <ActionForm action={issueAllAction} className="flex max-w-xl items-end gap-2">
                   <input type="hidden" name="workOrderId" value={wo.id} />
                   <div className="flex-1">
                     <span className="mb-1 block text-xs text-ink-2">{flagged.size ? "Issue everything still required (but backflushed parts) from" : "Issue everything still required from"}</span>
@@ -215,10 +298,10 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   </div>
                   <SubmitButton>Issue all</SubmitButton>
                 </ActionForm>
-                <ActionForm action={issueMaterialAction} className="flex items-end gap-2">
+                <ActionForm action={issueMaterialAction} className="flex max-w-3xl flex-wrap items-end gap-2">
                   <input type="hidden" name="workOrderId" value={wo.id} />
-                  <div className="flex-1">
-                    <span className="mb-1 block text-xs text-ink-2">Issue one component</span>
+                  <div className="min-w-48 flex-1">
+                    <span className="mb-1 block text-xs text-ink-2">Or issue one component</span>
                     <Select name="itemId" defaultValue={mats[0]?.m.itemId ?? ""}>
                       {mats.map(({ m, sku }) => (
                         <option key={m.id} value={m.itemId}>
@@ -230,6 +313,10 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   <div className="w-24">
                     <span className="mb-1 block text-xs text-ink-2">Qty</span>
                     <Input name="qty" type="number" step="0.0001" required />
+                  </div>
+                  <div className="w-36">
+                    <span className="mb-1 block text-xs text-ink-2">Heat / lot</span>
+                    <Input name="lotNumber" placeholder="oldest first" aria-label="Heat or lot to issue from" />
                   </div>
                   <div className="w-32">
                     <span className="mb-1 block text-xs text-ink-2">From</span>
@@ -246,6 +333,22 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               </div>
             ) : null}
           </Card>
+          <OutsideCard
+            woId={wo.id}
+            woNumber={wo.number}
+            steps={outsideOps.map(({ op }) => {
+              const v = outsideVendors.find((x) => x.id === op.outsideVendorId);
+              return { id: op.id, seq: op.seq, name: op.name, vendorId: op.outsideVendorId as string, vendor: v?.name ?? "Vendor", leadDays: v?.lead ?? 5, costEach: Number(op.outsideCostPerUnit), status: op.status, qtyComplete: Number(op.qtyComplete) };
+            })}
+            sent={trace?.outside ?? []}
+            defaultQty={firstOut ? goodSoFar(firstOut.op.seq) : Number(wo.qty)}
+            onFloor={onFloor}
+            mayBuy={can(ctx.role, "purchasing.edit")}
+            mayAttach={can(ctx.role, "documents.edit")}
+          />
+          {wo.status !== "cancelled" ? (
+            <InspectionsCard woId={wo.id} itemId={item.id} plans={plans.map((p) => ({ id: p.id, name: p.name, stage: p.stage, sampleSize: p.sampleSize, checklist: p.checklist }))} done={trace?.inspections ?? []} open={wo.status !== "planned"} mayInspect={can(ctx.role, "quality.edit")} />
+          ) : null}
           {onFloor && ops.length ? (
             <Card title="Record labour (manual entry)">
               <ActionForm action={recordLaborAction} className="grid grid-cols-2 gap-2 md:grid-cols-6">
@@ -416,13 +519,9 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                     <span className="mb-1 block text-xs text-ink-2">Due</span>
                     <Input name="dueDate" type="date" defaultValue={wo.dueDate ?? ""} />
                   </div>
-                  <div>
-                    <span className="mb-1 block text-xs text-ink-2">Scheduled start</span>
+                  <div className="col-span-2">
+                    <span className="mb-1 block text-xs text-ink-2">Hold until (leave empty to start when the schedule gets to it)</span>
                     <Input name="scheduledStart" type="date" defaultValue={wo.scheduledStart ?? ""} />
-                  </div>
-                  <div>
-                    <span className="mb-1 block text-xs text-ink-2">Scheduled end</span>
-                    <Input name="scheduledEnd" type="date" defaultValue={wo.scheduledEnd ?? ""} />
                   </div>
                   {wo.status === "planned" ? (
                     <div>

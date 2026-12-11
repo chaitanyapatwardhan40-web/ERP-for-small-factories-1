@@ -62,6 +62,10 @@ export const items = pgTable(
     description: text("description"),
     type: text("type", { enum: ITEM_TYPES }).notNull().default("buy"),
     uom: text("uom").notNull().default("ea"),
+    /** The unit it is bought in, when that is not the unit it is stocked and used in: a bar, a sheet, a spool, a box. */
+    purchaseUom: text("purchase_uom"),
+    /** How many stock units one purchase unit holds: 144 for a 12 ft bar kept by the inch. */
+    purchaseFactor: qty("purchase_factor").notNull().default(1),
     status: text("status", { enum: ["active", "obsolete"] })
       .notNull()
       .default("active"),

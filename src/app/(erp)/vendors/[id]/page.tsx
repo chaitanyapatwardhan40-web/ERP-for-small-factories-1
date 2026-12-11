@@ -14,6 +14,7 @@ import { vendorPriceList, poTotal, PO_OPEN_STATUSES } from "@/modules/purchasing
 import { pickItems } from "@/lib/pick";
 import { formatAddress } from "@/lib/forms";
 import { fmtDate, fmtMoney } from "@/lib/money";
+import { buyUnit } from "@/lib/units";
 
 export default async function VendorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ merged?: string }> }) {
   const { id } = await params;
@@ -83,7 +84,7 @@ export default async function VendorPage({ params, searchParams }: { params: Pro
           <VendorPriceListCard
             vendorId={v.id}
             items={itemList}
-            rows={prices.map((p) => ({ id: p.vi.id, itemId: p.vi.itemId, sku: p.sku, name: p.name, vendorPartNo: p.vi.vendorPartNo, lastCost: Number(p.vi.lastCost), leadTimeDays: p.vi.leadTimeDays, minQty: Number(p.vi.minQty), preferred: p.vi.preferred, lastPurchasedAt: p.vi.lastPurchasedAt }))}
+            rows={prices.map((p) => ({ id: p.vi.id, itemId: p.vi.itemId, sku: p.sku, name: p.name, per: buyUnit(p).uom, vendorPartNo: p.vi.vendorPartNo, lastCost: Number(p.vi.lastCost), leadTimeDays: p.vi.leadTimeDays, minQty: Number(p.vi.minQty), preferred: p.vi.preferred, lastPurchasedAt: p.vi.lastPurchasedAt }))}
           />
           <Card title="Purchase orders" padded={false}>
             <table className="data">

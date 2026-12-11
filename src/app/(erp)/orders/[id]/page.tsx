@@ -13,14 +13,16 @@ import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select, Textarea } from "@/components/ui/fields";
 import { AttachmentsCard } from "@/components/forms/attachments";
 import { AddressFields } from "@/components/forms/address-fields";
-import { addLineAction, cancelLineAction, cancelOrderAction, changeLineAction, confirmOrderFormAction, deleteOrderAction, updateOrderHeaderAction } from "@/modules/sales/actions";
+import { addLineAction, cancelLineAction, cancelOrderAction, changeLineAction, confirmOrderFormAction, deleteOrderAction, promiseOrderAction, updateOrderHeaderAction } from "@/modules/sales/actions";
 import { orgModes } from "@/modules/platform/service";
 import { DeleteCard } from "@/components/forms/delete-card";
 import { lineAmount, openReceivables } from "@/modules/sales/service";
 import { createWorkOrdersForOrderAction } from "@/modules/production/actions";
 import { shipInFullAction } from "@/modules/shipping/actions";
 import { formatAddress, usableAddress } from "@/lib/forms";
-import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today, fmtUnitPrice } from "@/lib/money";
+import { fmtDate, fmtDateTime, fmtDay, fmtMoney, fmtQty, today, fmtUnitPrice } from "@/lib/money";
+import { daysBetween } from "@/lib/schedule";
+import { orderShipDates, shipDateWords } from "@/modules/schedule/service";
 import { MarginCard } from "@/components/margin-card";
 import { SendDocumentCard } from "@/components/forms/send-document";
 import { orderMargin } from "@/modules/reports/margin";
@@ -80,6 +82,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const openQty = (l: typeof salesOrderLines.$inferSelect) => Number(l.qty) - Number(l.qtyShipped) - Number(l.qtyCancelled);
   const anyToShip = lines.some((l) => openQty(l.l) > 0);
   const stockLocs = locs.filter((l) => l.type === "stock" || l.type === "shipping" || l.type === "staging");
+  // When what is still open can ship: its jobs as scheduled, and lines with no job yet as if made from today.
+  const ship = modes.make && anyToShip && !["cancelled", "closed", "shipped", "invoiced"].includes(o.status) ? await orderShipDates(db, ctx.orgId, o.id) : null;
+  const shipLate = ship?.shipOn && o.promisedDate && ship.shipOn > o.promisedDate ? daysBetween(o.promisedDate, ship.shipOn) : 0;
   const creditWarning = Number(customer.creditLimit) > 0 && arOpen + Number(o.subtotal) > Number(customer.creditLimit);
   // A customer's PO on a draft with no lines yet: read it, or look at its reading.
   const poFile = o.status === "draft" && !lines.length ? docs.filter((d) => d.kind === "customer-po").sort((a, b) => +b.createdAt - +a.createdAt)[0] : undefined;
@@ -403,6 +408,60 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               ]}
             />
           </Card>
+          {ship && ship.lines.length ? (
+            <Card title="When it can ship">
+              <ul className="space-y-2 text-sm" data-ship-dates>
+                {ship.lines.map((l) => (
+                  <li key={l.lineId} data-line={l.lineNo}>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span>
+                        <span className="text-ink-3">{l.lineNo}</span> {l.sku}
+                      </span>
+                      <span className={`font-medium ${l.shipOn && l.promised && l.shipOn > l.promised ? "text-bad" : ""}`} data-ship={l.shipOn ?? ""}>
+                        {l.shipOn ? fmtDay(l.shipOn) : "no date"}
+                      </span>
+                    </div>
+                    <div className="text-xs text-ink-3">
+                      {l.job ? (
+                        <>
+                          <Link href={`/work-orders/${l.job.woId}`} className="text-brand hover:underline">
+                            {l.job.number}
+                          </Link>{" "}
+                          done {fmtDay(l.job.finishOn)}
+                          {l.job.waitsUntil ? `, waits for ${l.job.waitsFor === "held" ? "its hold" : l.job.waitsFor}` : ""}.
+                        </>
+                      ) : l.asked ? (
+                        <>No job yet. If started today: {shipDateWords(l.asked)}</>
+                      ) : (
+                        "Nothing to make or wait for."
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className={`mt-2 text-sm ${shipLate ? "font-medium text-bad" : "text-ink-2"}`} data-ship-all={ship.shipOn ?? ""}>
+                {ship.shipOn
+                  ? o.promisedDate
+                    ? shipLate
+                      ? `All of it ${fmtDay(ship.shipOn)}: ${shipLate} ${shipLate === 1 ? "day" : "days"} after the ${fmtDay(o.promisedDate)} promised.`
+                      : `All of it ${fmtDay(ship.shipOn)}, in time for the ${fmtDay(o.promisedDate)} promised.`
+                    : `All of it ${fmtDay(ship.shipOn)}. No date is promised yet.`
+                  : "Nothing left to date."}
+              </p>
+              {ship.shipOn && (shipLate || !o.promisedDate) ? (
+                <ActionForm action={promiseOrderAction} className="mt-2">
+                  <input type="hidden" name="orderId" value={o.id} />
+                  <input type="hidden" name="date" value={ship.shipOn} />
+                  <SubmitButton variant="secondary" className="w-full">
+                    Promise {fmtDay(ship.shipOn)}
+                  </SubmitButton>
+                </ActionForm>
+              ) : null}
+              <p className="mt-2 text-xs text-ink-3">
+                From the <Link href="/schedule" className="text-brand hover:underline">schedule</Link>: each work center&apos;s hours, the jobs ahead, material and vendors&apos; days.
+              </p>
+            </Card>
+          ) : null}
           {open && anyToShip ? (
             <Card title="Ship everything open">
               <ActionForm action={shipInFullAction} className="space-y-2">
@@ -427,7 +486,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           ) : null}
           {open || o.status === "draft" ? (
             <Card title="Update header">
-              <ActionForm action={updateOrderHeaderAction} className="space-y-2">
+              {/* Keyed on the last change: after a promise set from the card above, the fields show the order as it is now. */}
+              <ActionForm key={o.updatedAt.getTime()} action={updateOrderHeaderAction} className="space-y-2">
                 <input type="hidden" name="orderId" value={o.id} />
                 <div className="grid grid-cols-2 gap-2">
                   <Input name="customerPo" placeholder="Customer PO" defaultValue={o.customerPo ?? ""} />

@@ -77,11 +77,18 @@ export const purchaseOrderLines = pgTable(
     lineType: text("line_type", { enum: ["item", "service"] }).notNull().default("item"),
     description: text("description").notNull(),
     vendorPartNo: text("vendor_part_no"),
+    /** In the unit the line is ordered in (see uom): quantities and the unit cost alike. */
     qty: qty("qty").notNull().default(1),
     unitCost: money("unit_cost").notNull().default(0),
     qtyReceived: qty("qty_received").notNull().default(0),
     qtyBilled: qty("qty_billed").notNull().default(0),
     qtyCancelled: qty("qty_cancelled").notNull().default(0),
+    /** The unit the line is ordered in when the part is bought in one unit and kept in another; none means the part's own unit. */
+    uom: text("uom"),
+    /** Stock units in one ordered unit, as it stood when the line was written: what a receipt multiplies by. */
+    stockFactor: qty("stock_factor").notNull().default(1),
+    /** On an outside-processing PO: the step of the job this line is for. */
+    workOrderOperationId: uuid("work_order_operation_id"),
     expectedDate: date("expected_date"),
     expenseSubtype: text("expense_subtype"),
     notes: text("notes"),

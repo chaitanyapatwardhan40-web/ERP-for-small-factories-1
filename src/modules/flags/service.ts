@@ -14,6 +14,7 @@ import {
   purchaseOrderLines,
   purchaseOrders,
   receipts,
+  salesOrderLines,
   timeEntries,
   vendorItems,
   vendors,
@@ -22,10 +23,11 @@ import {
   workOrders,
 } from "@/lib/db/schema";
 import { modesOf, type Modes } from "@/lib/modes";
-import { addDays, fmtDate, fmtMoney, fmtQty, round2, today } from "@/lib/money";
+import { addDays, fmtDate, fmtDay, fmtMoney, fmtQty, round2, today } from "@/lib/money";
 import { audit } from "@/lib/audit";
 import { workOrderMargin } from "@/modules/reports/margin";
 import { shortageReport } from "@/modules/purchasing/service";
+import { jobWords, loadSchedule } from "@/modules/schedule/service";
 
 /**
  * Worth a look: what is likely to go wrong, from rules over what is already
@@ -33,7 +35,7 @@ import { shortageReport } from "@/modules/purchasing/service";
  * a flag points at one. A person can put a flag aside for a while, and it
  * comes back if it still holds.
  */
-export type FlagKind = "po_late" | "job_cost" | "slow_payer" | "going_short";
+export type FlagKind = "po_late" | "job_cost" | "job_late" | "slow_payer" | "going_short";
 export type Flag = {
   /** The same for the same thing each day, so a flag put aside stays aside. */
   key: string;
@@ -49,6 +51,7 @@ export type Flag = {
 export const FLAG_WORDS: Record<FlagKind, string> = {
   po_late: "A PO likely to be late",
   job_cost: "A job running over",
+  job_late: "A job that will miss its date",
   slow_payer: "A customer paying more slowly",
   going_short: "A part about to run out",
 };
@@ -268,6 +271,33 @@ async function projectBurn(db: DbOrTx, orgId: string, estimated: Set<string>): P
   return out;
 }
 
+// --- A job that will miss its date: the schedule puts its last step after the day it is due ----------
+
+async function jobLate(db: DbOrTx, orgId: string, asOf: string): Promise<Flag[]> {
+  const plan = await loadSchedule(db, orgId, { today: asOf });
+  const late = plan.jobs.filter((j) => j.daysLate > 0 && j.due);
+  if (!late.length) return [];
+  // What each is worth to the customer waiting for it: the order line it is for.
+  const lineIds = late.map((j) => j.order?.lineId).filter((x): x is string => !!x);
+  const values = lineIds.length
+    ? await db
+        .select({ id: salesOrderLines.id, value: sql<number>`(${salesOrderLines.qty} - ${salesOrderLines.qtyShipped} - ${salesOrderLines.qtyCancelled}) * ${salesOrderLines.unitPrice} * (1 - ${salesOrderLines.discountPct} / 100.0)`.mapWith(Number) })
+        .from(salesOrderLines)
+        .where(and(eq(salesOrderLines.orgId, orgId), inArray(salesOrderLines.id, lineIds)))
+    : [];
+  const worth = new Map(values.map((v) => [v.id, v.value]));
+  const out = late.map((j) => ({
+    key: `job_late:${j.woId}`,
+    kind: "job_late" as const,
+    title: `${j.number} (${j.sku}) will be ${plural(j.daysLate, "day")} late`,
+    evidence: `Due ${fmtDay(j.due)}${j.order ? ` for ${j.order.customer}` : ", for stock"}; as scheduled it is done ${fmtDay(j.finishOn)}. What is left: ${jobWords(j)}.`,
+    href: `/work-orders/${j.woId}`,
+    at: round2(j.order ? (worth.get(j.order.lineId) ?? 0) : 0),
+  }));
+  // The three with the most at stake: the schedule lists every one.
+  return out.sort((a, b) => b.at - a.at || a.title.localeCompare(b.title)).slice(0, 3);
+}
+
 // --- A customer paying more slowly than they used to ----------------------------------------------------
 
 async function slowPayers(db: DbOrTx, orgId: string, asOf: string): Promise<Flag[]> {
@@ -348,7 +378,7 @@ async function goingShort(db: DbOrTx, orgId: string, asOf: string): Promise<Flag
         itemId: purchaseOrderLines.itemId,
         number: purchaseOrders.number,
         poId: purchaseOrders.id,
-        qty: sql<number>`(${purchaseOrderLines.qty} - ${purchaseOrderLines.qtyReceived} - ${purchaseOrderLines.qtyCancelled})`.mapWith(Number),
+        qty: sql<number>`((${purchaseOrderLines.qty} - ${purchaseOrderLines.qtyReceived} - ${purchaseOrderLines.qtyCancelled}) * ${purchaseOrderLines.stockFactor})`.mapWith(Number),
         date: sql<string | null>`coalesce(${purchaseOrderLines.expectedDate}, ${purchaseOrders.expectedDate})::text`,
       })
       .from(purchaseOrderLines)
@@ -422,6 +452,7 @@ export async function flagsFor(db: DbOrTx, orgId: string, opts: { asOf?: string;
   const lists = await Promise.all([
     goods ? poLate(db, orgId, asOf) : Promise.resolve([]),
     modes.make || modes.serve ? jobCost(db, orgId, modes) : Promise.resolve([]),
+    modes.make ? jobLate(db, orgId, asOf) : Promise.resolve([]),
     slowPayers(db, orgId, asOf),
     goods ? goingShort(db, orgId, asOf) : Promise.resolve([]),
   ]);
@@ -440,7 +471,7 @@ export async function flagsFor(db: DbOrTx, orgId: string, opts: { asOf?: string;
 
 /** Put a flag aside: hidden until the day given, then back if it still holds. */
 export async function dismissFlag(db: DbOrTx, actor: { orgId: string; userId: string }, key: string, forDays = 14, asOf = today()) {
-  if (!/^(po_late|job_cost|slow_payer|going_short):[0-9a-f-]{36}$/.test(key)) throw new Error("Not a flag.");
+  if (!/^(po_late|job_cost|job_late|slow_payer|going_short):[0-9a-f-]{36}$/.test(key)) throw new Error("Not a flag.");
   const until = addDays(asOf, forDays);
   await db
     .insert(flagDismissals)

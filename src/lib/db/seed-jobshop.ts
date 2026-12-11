@@ -24,6 +24,7 @@ import {
   items,
   leads,
   locations,
+  lots,
   memberships,
   ncrs,
   orgs,
@@ -88,19 +89,57 @@ const PARTS: PartDef[] = [
   { sku: "TSN-12", name: "T-slot nuts, M12 (set of 4)", customer: null, rev: "A", batch: 50, web: true, bom: [["BAR-1018-075", { from: 48 }]], steps: [["Saw", "SAW", 0.2, 0.5], ["Mill and tap", "MILL", 0.75, 3], ["Deburr", "DEBURR", 0, 1]] },
 ];
 
-// sku, name, cost, reorder point, reorder qty, vendor, lead days
+// sku, name, cost, reorder point, reorder qty, vendor, lead days. Cost and quantities are for the piece as it is bought: a plate, a bar, one insert.
 const STOCK: [string, string, number, number, number, string, number][] = [
   ["PLATE-6061-500", "6061-T6 plate 12 x 24 x 0.5", 96, 4, 10, "Lakeshore Metals", 5],
   ["PLATE-6061-250", "6061-T6 plate 12 x 24 x 0.25", 52, 4, 10, "Lakeshore Metals", 5],
-  ["BAR-6061-150", "6061-T6 round bar 1.5 in, 12 ft", 74.4, 3, 8, "Lakeshore Metals", 5],
-  ["BAR-316-100", "316 stainless round bar 1.0 in, 12 ft", 118, 0, 6, "Lakeshore Metals", 12],
-  ["BAR-1018-075", "1018 steel square bar 0.75 in, 12 ft", 28, 3, 10, "Lakeshore Metals", 5],
+  ["BAR-6061-150", "6061-T6 round bar 1.5 in", 74.88, 3, 8, "Lakeshore Metals", 5],
+  ["BAR-316-100", "316 stainless round bar 1.0 in", 118.08, 0, 6, "Lakeshore Metals", 12],
+  ["BAR-1018-075", "1018 steel square bar 0.75 in", 28.8, 3, 10, "Lakeshore Metals", 5],
   ["SHEET-CRS-14", "Cold-rolled steel sheet 14 ga, 48 x 96", 68, 6, 15, "Lakeshore Metals", 5],
   ["SHEET-304-16", "304 stainless sheet 16 ga, 48 x 96", 190, 2, 6, "Lakeshore Metals", 7],
-  ["TUBE-STL-2X2", "Steel tube 2 x 2 x 0.120, 20 ft", 64, 4, 10, "Lakeshore Metals", 5],
+  ["TUBE-STL-2X2", "Steel tube 2 x 2 x 0.120", 64.8, 4, 10, "Lakeshore Metals", 5],
   ["HELICOIL-1420", "Helicoil insert 1/4-20", 0.85, 200, 1000, "Kent Fastener Supply", 14],
   ["PEM-NUT-1032", "PEM nut 10-32", 0.12, 500, 2000, "Kent Fastener Supply", 5],
 ];
+
+/**
+ * Stock bought in one unit and used in another. Bar and tube are bought by the
+ * 12 ft bar and the 20 ft length and kept by the inch, so a job takes what it
+ * saws off; inserts and nuts are bought by the box and the bag and used one at
+ * a time. `piece` says which of the two the figures in STOCK are for.
+ */
+const UNITS: Record<string, { uom: string; buy: string; holds: number; piece: "bought" | "stocked" }> = {
+  "BAR-6061-150": { uom: "in", buy: "bar", holds: 144, piece: "bought" },
+  "BAR-316-100": { uom: "in", buy: "bar", holds: 144, piece: "bought" },
+  "BAR-1018-075": { uom: "in", buy: "bar", holds: 144, piece: "bought" },
+  "TUBE-STL-2X2": { uom: "in", buy: "length", holds: 240, piece: "bought" },
+  "HELICOIL-1420": { uom: "ea", buy: "box", holds: 100, piece: "stocked" },
+  "PEM-NUT-1032": { uom: "ea", buy: "bag", holds: 500, piece: "stocked" },
+};
+
+/** A stock item in the unit it is kept in, and how it is bought. */
+function kept(sku: string) {
+  const [, name, cost, rp, rq] = STOCK.find((x) => x[0] === sku)!;
+  const u = UNITS[sku];
+  if (!u) return { name, uom: "ea", buy: null as string | null, holds: 1, cost, buyCost: cost, rp, rq };
+  if (u.piece === "bought") return { name, uom: u.uom, buy: u.buy, holds: u.holds, cost: round4(cost / u.holds), buyCost: cost, rp: rp * u.holds, rq: rq * u.holds };
+  return { name, uom: u.uom, buy: u.buy, holds: u.holds, cost, buyCost: round4(cost * u.holds), rp, rq };
+}
+
+/** How much of a stock item one part takes, in the unit the item is kept in: an even share of a plate, or the inches sawn off a bar. */
+const perPart = (sku: string, q: { from?: number; per?: number }) => (q.from ? perFromOne(q.from, UNITS[sku]?.piece === "bought" ? UNITS[sku].holds : 1) : (q.per ?? 1));
+
+// The heat each kind of material on the shelf at go-live came from.
+const OPENING_HEAT: Record<string, string> = {
+  "PLATE-6061-500": "H41207",
+  "PLATE-6061-250": "H41388",
+  "BAR-6061-150": "H40915",
+  "BAR-1018-075": "H40662",
+  "SHEET-CRS-14": "H42051",
+  "SHEET-304-16": "H42240",
+  "TUBE-STL-2X2": "H41733",
+};
 
 // Who runs each work center.
 const OPERATOR: Record<string, string[]> = { SAW: ["Ken Albers"], MILL: ["Pat Nguyen", "Rosa Diaz"], LATHE: ["Ken Albers"], DEBURR: ["Sam Ortiz"], INSP: ["Sam Ortiz"], LASER: ["Jen Park"], BRAKE: ["Jen Park"], WELD: ["Mike Kowalski"] };
@@ -198,18 +237,25 @@ export async function seedJobShop(db: DbOrTx, u: DemoUsers) {
     cust[name] = c.id;
   }
 
-  // Stock: plate, bar, sheet and tube by the piece, hardware by the each, on each supplier's price list.
+  // Stock: plate and sheet by the piece; bar and tube by the inch, bought by the bar; hardware by the each, bought by the box. Material is kept by heat.
   const item: Record<string, string> = {};
-  for (const [sku, name, cost, rp, rq, vendorName, lead] of STOCK) {
+  for (const [sku, , , rp, rq, vendorName, lead] of STOCK) {
+    const k = kept(sku);
+    const hardware = sku.startsWith("HELICOIL") || sku.startsWith("PEM");
     const [it] = await db
       .insert(items)
-      .values({ orgId: org.id, sku, name, type: "buy", uom: "ea", category: sku.startsWith("HELICOIL") || sku.startsWith("PEM") ? "Hardware" : "Material", standardCost: cost, lastCost: cost, reorderPoint: rp, reorderQty: rq, leadTimeDays: lead, preferredVendorId: vend[vendorName] })
+      .values({ orgId: org.id, sku, name: k.name, type: "buy", uom: k.uom, purchaseUom: k.buy, purchaseFactor: k.holds, trackLots: !hardware, category: hardware ? "Hardware" : "Material", standardCost: k.cost, lastCost: k.cost, reorderPoint: k.rp, reorderQty: k.rq, leadTimeDays: lead, preferredVendorId: vend[vendorName] })
       .returning();
     item[sku] = it.id;
-    await db.insert(vendorItems).values({ orgId: org.id, vendorId: vend[vendorName], itemId: it.id, vendorPartNo: `${vendorName.split(" ")[0].slice(0, 4).toUpperCase()}-${between(10000, 99999)}`, lastCost: cost, leadTimeDays: lead, minQty: 0, preferred: true });
-    // A few weeks of stock to start from; the jobs buy the rest as they go.
-    const opening = sku === "BAR-316-100" ? 0 : rp + Math.round(rq * 0.6);
-    if (opening) await moveStock(db, { orgId: org.id, userId: u.owner.id, itemId: it.id, locationId: main.id, qty: opening, unitCost: cost, type: "receipt", refType: "opening", memo: "Opening stock", date: addDays(T, -190), glEvent: "inventory.opening" });
+    // The vendor's price is for the unit it sells: a bar, a box.
+    await db.insert(vendorItems).values({ orgId: org.id, vendorId: vend[vendorName], itemId: it.id, vendorPartNo: `${vendorName.split(" ")[0].slice(0, 4).toUpperCase()}-${between(10000, 99999)}`, lastCost: k.buyCost, leadTimeDays: lead, minQty: 0, preferred: true });
+    // A few weeks of stock to start from; the jobs buy the rest as they go. Material on the shelf at go-live went in under its heat number.
+    const pieces = sku === "BAR-316-100" ? 0 : rp + Math.round(rq * 0.6);
+    const opening = UNITS[sku]?.piece === "bought" ? pieces * k.holds : pieces;
+    if (opening) {
+      await moveStock(db, { orgId: org.id, userId: u.owner.id, itemId: it.id, locationId: main.id, qty: opening, unitCost: k.cost, type: "receipt", lotNumber: OPENING_HEAT[sku] ?? null, refType: "opening", memo: "Opening stock", date: addDays(T, -190), glEvent: "inventory.opening" });
+      if (OPENING_HEAT[sku]) await db.update(lots).set({ vendorId: vend[vendorName] }).where(and(eq(lots.orgId, org.id), eq(lots.itemId, it.id), eq(lots.lotNumber, OPENING_HEAT[sku])));
+    }
   }
 
   // The parts, numbered the way each customer numbers them, with the BOM and routing each was quoted from.
@@ -220,7 +266,7 @@ export async function seedJobShop(db: DbOrTx, u: DemoUsers) {
       .returning();
     item[p.sku] = it.id;
     const [rev] = await db.insert(bomRevisions).values({ orgId: org.id, itemId: it.id, rev: "A", status: "active" }).returning();
-    await db.insert(bomLines).values(p.bom.map(([sku, q], i) => ({ orgId: org.id, bomRevisionId: rev.id, componentItemId: item[sku], qty: q.from ? perFromOne(q.from) : (q.per ?? 1), position: (i + 1) * 10, notes: q.from ? `${q.from} parts from one` : null })));
+    await db.insert(bomLines).values(p.bom.map(([sku, q], i) => ({ orgId: org.id, bomRevisionId: rev.id, componentItemId: item[sku], qty: perPart(sku, q), position: (i + 1) * 10, notes: q.from ? (UNITS[sku]?.piece === "bought" ? `${q.from} parts from a ${kept(sku).holds} in ${kept(sku).buy}` : `${q.from} parts from one`) : null })));
     const [rt] = await db.insert(routings).values({ orgId: org.id, itemId: it.id, rev: "A", status: "active" }).returning();
     await db.insert(routingOperations).values(
       p.steps.map(([name, where, setup, run, outside], i) => ({
@@ -240,7 +286,7 @@ export async function seedJobShop(db: DbOrTx, u: DemoUsers) {
     await db.update(items).set({ salesPrice: round2(cost.total / 0.68) }).where(eq(items.id, it.id));
     // The customer's drawing, drawn when it is opened.
     if (p.customer) {
-      const d = { company: p.customer, partNo: p.sku, rev: p.rev, title: p.name, material: (STOCK.find((s) => s[0] === p.bom[0][0])?.[1] ?? "").toUpperCase(), finish: p.steps.find((s) => s[1].startsWith("@"))?.[0].toUpperCase() ?? null };
+      const d = { company: p.customer, partNo: p.sku, rev: p.rev, title: p.name, material: kept(p.bom[0][0]).name.toUpperCase(), finish: p.steps.find((s) => s[1].startsWith("@"))?.[0].toUpperCase() ?? null };
       await db.insert(attachments).values({ orgId: org.id, entityType: "item", entityId: it.id, filename: `${p.sku}-${p.rev}.pdf`, mime: "application/pdf", size: 2400, storageKey: sampleDrawingKey(d), revision: p.rev, kind: "drawing", uploadedBy: u.office.id });
     }
   };
@@ -255,10 +301,13 @@ export async function seedJobShop(db: DbOrTx, u: DemoUsers) {
       if (!def) continue;
       const have = await onHand(db, org.id, n.itemId);
       if (have >= n.qty - 1e-9) continue;
-      const [sku, , cost, , rq, vendorName, lead] = def;
-      const qty = sku === "BAR-316-100" ? Math.ceil(n.qty - have) : Math.ceil(n.qty - have) + rq;
+      const [sku, , , , , vendorName, lead] = def;
+      const k = kept(sku);
+      // Bought in whole bars and boxes: what the job is short, and a reorder quantity on top.
+      const short = Math.ceil((n.qty - have) / k.holds - 1e-9);
+      const qty = sku === "BAR-316-100" ? short : short + k.rq / k.holds;
       const ordered = addDays(date, -lead - 1);
-      const po = await createPurchaseOrder(db, actor, { vendorId: vend[vendorName], orderDate: ordered, expectedDate: addDays(date, -1), lines: [{ itemId: n.itemId, qty, unitCost: cost }] });
+      const po = await createPurchaseOrder(db, actor, { vendorId: vend[vendorName], orderDate: ordered, expectedDate: addDays(date, -1), lines: [{ itemId: n.itemId, qty, unitCost: k.buyCost }] });
       await setPoStatus(db, actor, po.id, "sent");
       const lines = await db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, po.id));
       await receivePurchaseOrder(db, actor, { poId: po.id, receivedAt: at(addDays(date, -1), 10), packingSlip: `PS-${between(10000, 99999)}`, lines: lines.map((l) => ({ poLineId: l.id, qty: Number(l.qty), locationId: main.id, lotNumber: sku.startsWith("HELICOIL") || sku.startsWith("PEM") ? null : `H${between(10000, 99999)}` })) });
@@ -386,8 +435,9 @@ export async function seedJobShop(db: DbOrTx, u: DemoUsers) {
 
   const estimateOf = (bom: Bom, steps: Step[]): Estimate => ({
     material: bom.map(([sku, q]) => {
-      const s = STOCK.find((x) => x[0] === sku)!;
-      return { itemId: item[sku], description: s[1], uom: "ea", unitCost: s[2], per: q.from ? perFromOne(q.from) : (q.per ?? 1), fromOne: q.from ?? null };
+      const k = kept(sku);
+      // Estimated the way it is said: so many parts from a plate, a sheet or a bar.
+      return { itemId: item[sku], description: k.name, uom: k.uom, unitCost: k.cost, per: perPart(sku, q), fromOne: q.from ?? null };
     }),
     steps: steps.map(([name, where, setup, run, outside]) => ({ name, workCenterId: where.startsWith("@") ? null : wc[where], setupHours: setup, runMinutes: run, vendorId: where.startsWith("@") ? vend[where.slice(1)] : null, outsideCost: outside ?? 0 })),
   });

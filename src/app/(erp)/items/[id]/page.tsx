@@ -5,12 +5,13 @@ import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { attachments, bomLines, bomRevisions, items, orgs, routingOperations, vendors, workCenters } from "@/lib/db/schema";
+import { attachments, bomLines, bomRevisions, items, orgs, routingOperations, vendors, workCenters, lots } from "@/lib/db/schema";
 import { Badge, Card, DL, PageHeader } from "@/components/ui/page";
 import { LinkButton, Button } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select, Textarea } from "@/components/ui/fields";
-import { fmtMoney, fmtQty, round2 } from "@/lib/money";
+import { fmtMoney, fmtQty, round2, fmtCost } from "@/lib/money";
+import { boughtWords, buyUnit, costPerBuy, qtyWords } from "@/lib/units";
 import { activeBom, activeRouting, rollUpCost, whereUsed } from "@/modules/items/service";
 import { onHand, stockByLocation } from "@/modules/inventory/service";
 import { addBomLineAction, addOperationAction, newBomRevisionAction, recostItemAction, removeBomLineAction, removeOperationAction, setBackflushAction, setBomLineStepAction } from "@/modules/items/actions";
@@ -33,6 +34,14 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
   const words = labelsFor(modes);
   // Outside a factory a "make" item is a recipe: put together when it sells, never built ahead on a work order.
   const recipe = !modes.make;
+  const bought = buyUnit(item);
+  // A quantity kept in one unit and bought in another reads in both: 432 in (3 bars).
+  const kept = (n: number | string) => {
+    const v = Number(n);
+    if (!bought.converts) return fmtQty(v);
+    return v > 0 && Number.isInteger(v / bought.factor) ? `${qtyWords(v, item.uom)} (${qtyWords(v / bought.factor, bought.uom)})` : qtyWords(v, item.uom);
+  };
+  const lotIds = new Map((await db.select({ id: lots.id, lotNumber: lots.lotNumber }).from(lots).where(and(eq(lots.orgId, ctx.orgId), eq(lots.itemId, item.id)))).map((l) => [l.lotNumber, l.id]));
   const shelved = keepsStock(modes) && item.type !== "service" && !(recipe && item.type === "make");
 
   const bom = await activeBom(db, ctx.orgId, item.id);
@@ -73,7 +82,6 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
   ]);
   // In a recipe, ingredients are picked from a list rather than typed as part numbers.
   const ingredients = recipe && item.type === "make" ? await db.select({ sku: items.sku, name: items.name, uom: items.uom }).from(items).where(and(eq(items.orgId, ctx.orgId), eq(items.type, "buy"), eq(items.status, "active"))).orderBy(asc(items.name)) : [];
-  const fmtCost = (n: unknown) => (Math.abs(Number(n ?? 0)) > 0 && Math.abs(Number(n)) < 1 ? `$${Number(n).toFixed(3)}` : fmtMoney(Number(n ?? 0)));
   let cost = { material: 0, labor: 0, outside: 0, overhead: 0, total: 0 };
   try {
     cost = await rollUpCost(db, ctx.orgId, item.id, { overheadPct });
@@ -174,7 +182,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                       <td>{recipe ? <span className="text-ink-2">{l.uom}</span> : <Badge tone={l.type === "make" ? "info" : "neutral"}>{l.type}</Badge>}</td>
                       <td className="num">{fmtQty(l.line.qty)}</td>
                       <td className="num">{Number(l.line.scrapPct).toFixed(1)}</td>
-                      <td className="num">{fmtMoney(l.standardCost)}</td>
+                      <td className="num">{fmtCost(l.standardCost)}</td>
                       <td className="num">{fmtMoney(Number(l.standardCost) * Number(l.line.qty) * (1 + Number(l.line.scrapPct) / 100))}</td>
                       {steps ? (
                         <td>
@@ -398,7 +406,9 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                       <span className="text-ink-3">{u.parentName}</span>
                     </td>
                     <td>rev {u.rev}</td>
-                    <td className="num">{fmtQty(u.qty)} per</td>
+                    <td className="num whitespace-nowrap">
+                      {fmtQty(u.qty)} {bought.converts ? `${item.uom} ` : ""}per
+                    </td>
                   </tr>
                 ))}
                 {!used.length ? (
@@ -446,9 +456,9 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                   ["Outside", fmtMoney(cost.outside)],
                   [`Overhead (${overheadPct}% of labour)`, fmtMoney(cost.overhead)],
                   ["Rolled-up cost", <strong key="t">{fmtMoney(cost.total)}</strong>],
-                  ["Stored standard", fmtMoney(item.standardCost)],
-                  ["Average cost (stock)", fmtMoney(item.avgCost)],
-                  ["Last purchase cost", fmtMoney(item.lastCost)],
+                  ["Stored standard", fmtCost(item.standardCost)],
+                  ["Average cost (stock)", fmtCost(item.avgCost)],
+                  ["Last purchase cost", bought.converts ? `${fmtCost(item.lastCost)} / ${item.uom} · ${fmtCost(costPerBuy(Number(item.lastCost), bought.factor))} / ${bought.uom}` : fmtCost(item.lastCost)],
                   ["Sales price", fmtMoney(item.salesPrice)],
                   ["Margin at price", item.salesPrice ? `${(((Number(item.salesPrice) - cost.total) / Number(item.salesPrice)) * 100).toFixed(1)}%` : "—"],
                 ]}
@@ -468,7 +478,15 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                   {stock.map((s) => (
                     <tr key={`${s.locationId}-${s.lotNumber}`}>
                       <td>{s.code}</td>
-                      <td className="text-ink-3">{s.lotNumber ?? ""}</td>
+                      <td className="text-ink-3">
+                        {s.lotNumber && lotIds.get(s.lotNumber) ? (
+                          <Link href={`/lots/${lotIds.get(s.lotNumber)}`} className="text-brand hover:underline">
+                            {s.lotNumber}
+                          </Link>
+                        ) : (
+                          (s.lotNumber ?? "")
+                        )}
+                      </td>
                       <td className="num">{fmtQty(s.onHand)}</td>
                     </tr>
                   ))}
@@ -491,10 +509,11 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           <Card title={recipe ? "Reordering" : "Planning"}>
             <DL
               rows={[
-                ["Reorder point", fmtQty(item.reorderPoint)],
-                ["Reorder qty", fmtQty(item.reorderQty)],
-                ["Safety stock", fmtQty(item.safetyStock)],
-                ["Min order qty", fmtQty(item.minOrderQty)],
+                ["Reorder point", kept(item.reorderPoint)],
+                ["Reorder qty", kept(item.reorderQty)],
+                ["Safety stock", kept(item.safetyStock)],
+                ["Min order qty", kept(item.minOrderQty)],
+                ...(bought.converts ? ([["Bought", <span key="b" data-bought>{boughtWords(item)}</span>]] as [string, React.ReactNode][]) : []),
                 ["Lead time", `${item.leadTimeDays} days`],
                 ["Lots", item.trackLots ? "tracked" : "not tracked"],
                 ["Shelf life", item.shelfLifeDays ? `${item.shelfLifeDays} days` : "—"],
@@ -527,7 +546,10 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                         {s.vi.preferred ? <span className="ml-1 text-xs text-ink-3">preferred</span> : null}
                       </td>
                       <td>{s.vi.vendorPartNo}</td>
-                      <td className="num">{fmtMoney(s.vi.lastCost)}</td>
+                      <td className="num whitespace-nowrap">
+                        {fmtCost(s.vi.lastCost)}
+                        {bought.converts ? <span className="text-xs text-ink-3"> / {bought.uom}</span> : null}
+                      </td>
                       <td className="num">{s.vi.leadTimeDays ?? s.vendorLead}</td>
                     </tr>
                   ))}

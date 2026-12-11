@@ -8,6 +8,7 @@ import { addDays, today } from "@/lib/money";
 import { seedDemo } from "./seed";
 import { JOB_SHOP } from "./seed-jobshop";
 import { daysBetween, rollForward } from "./demo-clock";
+import { loadSchedule, nextUp, shipDates } from "@/modules/schedule/service";
 
 /**
  * The sample companies, built exactly the way the demo builds them. Slow
@@ -135,6 +136,64 @@ describe("sample companies", () => {
     const [bom] = rows<{ qty: number; notes: string }>(await db.execute(sql`select l.qty::float qty, l.notes from bom_lines l join bom_revisions r on r.id = l.bom_revision_id where r.item_id = ${jaw.id}`));
     expect(bom).toEqual({ qty: 0.0625, notes: "16 parts from one" });
   });
+});
+
+describe("the floor in the sample companies", () => {
+  /** The working week as it would look this many days on: the stored dates move with the day, the weekdays do not. */
+  const week = (shift: number) => [1, 2, 3, 4, 5].map((d) => (((d - shift) % 7) + 7) % 7);
+
+  it("gives the job shop a schedule that tells the same story on any day of the week", async () => {
+    for (let shift = 0; shift < 7; shift++) {
+      const s = await loadSchedule(db, org.shop, { calendar: { days: week(shift) } });
+      const on = `seen ${shift} days on`;
+      expect(s.jobs.length, on).toBe(13);
+      // One job will miss its date: the pump shafts, still at the passivator the day after they are due.
+      const late = s.jobs.filter((j) => j.daysLate > 0);
+      expect(late.map((j) => j.sku), on).toEqual(["BW-7702"]);
+      expect(late[0].daysLate, on).toBeGreaterThanOrEqual(3);
+      expect(late[0].steps[0], on).toMatchObject({ out: true, vendor: "Great Lakes Anodizing" });
+      // Every other job with a date has days to spare.
+      for (const j of s.jobs.filter((x) => x.due && !x.daysLate)) expect(daysBetween(j.finishOn, j.due!), `${j.number} ${on}`).toBeGreaterThanOrEqual(3);
+      // Two jobs for stock wait for plate nobody has ordered.
+      expect(s.jobs.filter((j) => j.waitsFor === "PLATE-6061-500 not ordered yet").map((j) => j.sku).sort(), on).toEqual(["FP-1218", "SJ-6-AL"]);
+      // Four jobs are out at vendors, with a PO each.
+      const out = s.outside.filter((r) => r.step.out);
+      expect(out, on).toHaveLength(4);
+      expect(out.every((r) => r.step.po), on).toBe(true);
+      // The mills have a job running and two more there waiting: an order to put them in.
+      const mill = s.centers.find((c) => c.code === "MILL")!;
+      expect(mill.next[0].step.status, on).toBe("in_progress");
+      expect(mill.next.filter((r) => r.here).length, on).toBe(3);
+      // The floor sees each busy work center's next three.
+      const up = nextUp(s, 3);
+      for (const code of ["MILL", "INSP", "DEBURR"]) expect(up.find((c) => c.code === code)?.rows.length, `${code} ${on}`).toBe(3);
+    }
+  }, 60_000);
+
+  it("keeps the kitting shop's dates, bar the two oldest jobs", async () => {
+    for (let shift = 0; shift < 7; shift++) {
+      const s = await loadSchedule(db, org.make, { calendar: { days: week(shift) } });
+      expect(s.jobs.filter((j) => j.daysLate > 0), `seen ${shift} days on`).toHaveLength(2);
+    }
+  }, 60_000);
+
+  it("closes both shops for the usual holidays, and promises a new job behind the ones that cannot wait", async () => {
+    for (const id of [org.make, org.shop]) {
+      const [o] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, id));
+      expect(o.settings.calendar?.days).toEqual([1, 2, 3, 4, 5]);
+      expect(o.settings.calendar?.closed?.some((d) => d.endsWith("-12-25") || d.endsWith("-12-24"))).toBe(true);
+    }
+    // 25 finger jaws asked for today: a date that is kept once the order is in, and no job that was on time made late by it.
+    const [jaw] = await db.select().from(items).where(and(eq(items.orgId, org.shop), eq(items.sku, "CR-4415")));
+    const before = await loadSchedule(db, org.shop);
+    const d = await shipDates(db, org.shop, [{ key: "x", label: "CR-4415", qty: 25, itemId: jaw.id }]);
+    expect(d.lines[0].fromShelf).toBe(false);
+    expect(d.lines[0].steps.map((x) => x.name)).toEqual(["Saw blanks", "Mill", "Deburr", "Anodize clear", "Inspect"]);
+    expect(d.lines[0].days).toBeGreaterThanOrEqual(7);
+    expect(d.lines[0].days).toBeLessThanOrEqual(21);
+    const after = await loadSchedule(db, org.shop);
+    expect(after.jobs.map((j) => [j.number, j.finishOn])).toEqual(before.jobs.map((j) => [j.number, j.finishOn]));
+  }, 60_000);
 });
 
 describe("demo clock", () => {

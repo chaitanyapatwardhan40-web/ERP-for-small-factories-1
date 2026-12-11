@@ -6,7 +6,8 @@ import { pickVendors } from "@/lib/pick";
 import { Card, EmptyState, PageHeader } from "@/components/ui/page";
 import { Button } from "@/components/ui/button";
 import { createPosFromShortagesAction } from "@/modules/purchasing/actions";
-import { fmtMoney, fmtQty } from "@/lib/money";
+import { fmtQty, fmtCost } from "@/lib/money";
+import { qtyWords } from "@/lib/units";
 
 export const metadata = { title: "What to buy" };
 
@@ -31,7 +32,7 @@ export default async function ShortagesPage() {
                   <th className="num">On order</th>
                   <th className="num">Reorder pt</th>
                   <th className="num">Safety</th>
-                  <th className="num">Suggested</th>
+                  <th className="num">Buy</th>
                   <th className="num">Last cost</th>
                   <th>Vendor</th>
                   <th className="num">Lead</th>
@@ -54,8 +55,14 @@ export default async function ShortagesPage() {
                     <td className="num">{fmtQty(r.onOrder)}</td>
                     <td className="num">{fmtQty(r.reorderPoint)}</td>
                     <td className="num">{fmtQty(r.safetyStock)}</td>
-                    <td className="num font-semibold">{fmtQty(r.suggestedQty)}</td>
-                    <td className="num">{fmtMoney(r.lastCost)}</td>
+                    <td className="num font-semibold" data-buy={r.sku}>
+                      {r.buyFactor !== 1 ? qtyWords(r.buyQty, r.buyUom) : fmtQty(r.buyQty)}
+                      {r.buyFactor !== 1 ? <div className="text-xs font-normal text-ink-3">{qtyWords(r.buyQty * r.buyFactor, r.uom)}</div> : null}
+                    </td>
+                    <td className="num">
+                      {fmtCost(r.lastCost)}
+                      {r.buyFactor !== 1 ? <span className="text-xs text-ink-3"> / {r.buyUom}</span> : null}
+                    </td>
                     <td>{vendorName(r.preferredVendorId) ?? <span className="text-warn">no preferred vendor</span>}</td>
                     <td className="num">{r.leadTimeDays} d</td>
                   </tr>

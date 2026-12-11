@@ -7,19 +7,22 @@ import { Card, PageHeader, StatusBadge } from "@/components/ui/page";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select } from "@/components/ui/fields";
 import { clockInAction, clockOutAction } from "@/modules/production/actions";
-import { fmtDate, fmtDateTime, fmtQty } from "@/lib/money";
+import { fmtDate, fmtDateTime, fmtDay, fmtQty } from "@/lib/money";
+import { dayWords, loadSchedule, nextUp } from "@/modules/schedule/service";
 
 export const metadata = { title: "Shop floor" };
 
 /**
  * The tablet screen: big buttons, one job at a time. Clock in on an
- * operation, clock out with quantities; labour cost lands on the job.
+ * operation, clock out with quantities; labour cost lands on the job. Jobs
+ * are in the order the schedule runs them, and each work center's next three
+ * are at the top.
  */
 export default async function ShopFloorPage({ searchParams }: { searchParams: Promise<{ wc?: string }> }) {
   const { wc } = await searchParams;
   const ctx = await requireOrg();
   const db = await getDb();
-  const [emps, centers, open, ops] = await Promise.all([
+  const [emps, centers, open, ops, plan] = await Promise.all([
     db.select().from(employees).where(and(eq(employees.orgId, ctx.orgId), eq(employees.active, true))).orderBy(asc(employees.name)),
     db.select().from(workCenters).where(and(eq(workCenters.orgId, ctx.orgId), eq(workCenters.active, true))).orderBy(asc(workCenters.code)),
     db
@@ -36,8 +39,16 @@ export default async function ShopFloorPage({ searchParams }: { searchParams: Pr
       .innerJoin(items, eq(items.id, workOrders.itemId))
       .where(and(eq(workOrderOperations.orgId, ctx.orgId), inArray(workOrders.status, ["released", "in_progress"]), inArray(workOrderOperations.status, ["pending", "in_progress"])))
       .orderBy(asc(workOrders.priority), asc(workOrders.dueDate), asc(workOrderOperations.seq)),
+    loadSchedule(db, ctx.orgId),
   ]);
-  const shown = wc ? ops.filter((o) => o.op.workCenterId === wc) : ops;
+  // The order the schedule runs them in: by the day each step starts, then its place at its work center.
+  const when = new Map<string, { startOn: string; endOn: string; at: number; here: boolean; note: string | null; daysLate: number }>();
+  for (const c of plan.centers) c.next.forEach((r, i) => when.set(r.step.opId, { startOn: r.step.startOn, endOn: r.step.endOn, at: i, here: r.here, note: r.note, daysLate: r.job.daysLate }));
+  for (const r of plan.outside) when.set(r.step.opId, { startOn: r.step.startOn, endOn: r.step.endOn, at: 0, here: r.step.out, note: r.note, daysLate: r.job.daysLate });
+  // Steps a vendor does go last: there is nothing to clock in on.
+  const order = (o: (typeof ops)[number]) => `${o.op.outsideVendorId ? 1 : 0}:${when.get(o.op.id)?.startOn ?? "9999"}:${String(when.get(o.op.id)?.at ?? 999).padStart(4, "0")}`;
+  const shown = (wc ? ops.filter((o) => o.op.workCenterId === wc) : ops).sort((a, b) => order(a).localeCompare(order(b)));
+  const next = nextUp(plan, 3).filter((c) => !wc || c.id === wc);
   return (
     <>
       <PageHeader title="Shop floor" />
@@ -51,6 +62,38 @@ export default async function ShopFloorPage({ searchParams }: { searchParams: Pr
           </Link>
         ))}
       </div>
+      {next.length ? (
+        <Card title="Next at each work center" className="mb-4" padded={false}>
+          <div className="grid overflow-hidden rounded-b-md md:grid-cols-2 xl:grid-cols-3" data-next-up>
+            {next.map((c) => (
+              <div key={c.id} className="-ml-px -mt-px border-l border-t border-line px-4 py-3" data-center={c.code}>
+                <div className="mb-1 flex items-baseline justify-between text-sm font-semibold">
+                  {c.name}
+                  {c.total > c.rows.length ? <span className="text-xs font-normal text-ink-3">{c.total - c.rows.length} more after</span> : null}
+                </div>
+                <ol className="space-y-1 text-sm">
+                  {c.rows.map((r, i) => (
+                    <li key={r.step.opId} className="flex gap-2">
+                      <span className="w-4 shrink-0 text-right tabular-nums text-ink-3">{i + 1}</span>
+                      <span className="min-w-0">
+                        <Link href={`/work-orders/${r.job.woId}`} className="font-medium text-brand hover:underline">
+                          {r.job.number}
+                        </Link>{" "}
+                        {r.job.sku} · {r.step.name}
+                        <span className={`block text-xs ${r.job.daysLate > 0 ? "text-bad" : "text-ink-3"}`}>
+                          {r.step.status === "in_progress" ? "running" : r.step.startOn === r.step.endOn ? dayWords(r.step.endOn, plan.today) : `${dayWords(r.step.startOn, plan.today)} to ${fmtDay(r.step.endOn)}`}
+                          {r.note && r.step.status !== "in_progress" ? ` · ${r.note}` : ""}
+                          {r.job.daysLate > 0 ? ` · ${r.job.daysLate} ${r.job.daysLate === 1 ? "day" : "days"} late` : ""}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
       {open.length ? (
         <Card title="Clocked in now" className="mb-4">
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">

@@ -125,13 +125,53 @@ Shortage report = demand (open WO materials + confirmed order lines for buy item
 POs, topped up to reorder quantity; one PO per preferred vendor from the selection. Its lead time
 is the item's own, else the vendor's for that item, else the vendor's.
 
+Units (`src/lib/units.ts`): an item is stocked in `uom` and may be bought in `purchase_uom`, one of
+which holds `purchase_factor` stock units. `resolveLines` writes a PO line in the unit bought and
+keeps the unit and the factor on the line (`uom`, `stock_factor`), so a later change to the item
+does not rewrite an open PO. `receivePurchaseOrder` moves `qty × stock_factor` into stock at
+`unit cost ÷ stock_factor` (four places) and posts the receipt at that stock value; when it is not
+the PO's value to the cent, the difference posts as `purchase.unit_rounding` (accrued purchases
+against cost of goods sold, either way). The vendor's price list and bills stay per unit bought.
+`shortageReport` gives `buyQty` in whole purchase units (`toBuy`; whole pieces too for a part kept
+and bought each) and counts open PO lines in stock units.
+
+Lots and certs: a receiving line may carry a heat or lot number and a cert already in storage
+(`ReceiveLine.cert`). The cert is attached to the lot record (`entity_type` "lot", kind "cert"), or
+to the receipt when there is no lot or the PO is outside work. `linesWithoutLot` names lot-tracked
+parts about to come in with no number; the receive actions raise `NoLotGiven` (a
+`NeedsConfirmation`) unless told to go ahead.
+
+Outside work: a PO with `work_order_id` is outside processing. Each of its item lines is tied to
+one of the job's vendor steps (`work_order_operation_id`): the step named, else the first open
+step at that vendor that no other PO covers (`linkOutsideSteps`, on create and edit).
+`sendOutside` raises that PO from a step and marks it sent. Marking sent puts the step and the job
+in progress; receiving posts the value to WIP, adds it to the job's outside cost, adds the
+quantity to the step and completes it when the line is all back.
+
 ## Inventory (`src/modules/inventory`)
 Append-only transactions; signed quantities; moving weighted average per item (org-wide); transfers
 are cost-neutral movements; on-hand per location/lot is a sum; negative stock is refused except
 for explicit adjustments and where the person was asked and said go ahead (`allowNegative`). A
 movement out with no lot named is split across what the place holds: stock kept without a lot
 first, then lots oldest first (`exactLot` turns this off for a count line, which is one lot or none);
-a transfer moves each lot as itself.
+a transfer moves each lot as itself. A movement in that names a lot makes or adds to its lot
+record (`lots`: part, number, first day in, quantity in; the vendor and receipt are set by
+receiving). The record holds no stock: on-hand by lot is still the sum of the movements.
+
+## The paper trail (`src/modules/trace`)
+Read from what is already recorded, nothing kept twice. `jobTrace`: a job's issues by part and
+lot (less anything put back) with each lot's record, vendor, receipt and certs; a lot the shop
+made is followed into the job that made it (three levels); its outside POs line by line (out,
+partly back, back; the receipts and the vendors' certs on them); its inspections (`ref_type`
+"wo"). `shipmentPaperwork`: per shipment line the lots that left (the ship movements), the jobs
+whose completion made them (else the job raised for the order line, so a draft shipment shows
+the same), then every mill cert, vendor cert and inspection under those jobs once each, and what
+is missing (a heat with no cert, parts back with no cert, a job with no final inspection).
+`lotStory`: where a lot came from, what is on the shelf, the jobs it was issued to and the
+shipments it left on, itself or inside what those jobs made. `paperworkToken` signs a link for
+one shipment; `/d/[token]` renders the certificate with its records, and the file and inspection
+routes under it serve only what `shipmentPaperwork` finds, read under the fence
+(`people: false`, since a user's name is not a company's row).
 
 ## Production (`src/modules/production`)
 WO: planned → released → in_progress → complete → closed, or cancelled (only with no cost on it).
@@ -147,13 +187,36 @@ taken. `issueAllMaterials` leaves those parts out. Issuing, backflushing, clocki
 completing refuse to go below zero with `ShortStockError` (a `NeedsConfirmation`), which a form
 turns into a question and a "Post anyway" button that resubmits with `force=1`.
 
+## The schedule (`src/lib/schedule.ts`, `src/modules/schedule`, `src/modules/production/materials.ts`)
+`plan({ today, calendar, centers, jobs })` is pure. Time is counted in working days from today; a
+work center is one server at its hours a day (two machines run as one have twice the hours). A
+center never idles while a step that has arrived waits: of those, it takes the highest in its
+queue (`queueOrder`: running, then hand-ranked by `queue_rank`, with unranked steps by priority,
+due date and number slotted in ahead of the first ranked step due later). A vendor's step waits in
+no queue: the vendor's lead time in calendar days from the day it goes out, or back on its PO's
+expected date once sent; the next step starts the working day after. `notBefore` on a job or a
+step holds it. `materialsPlan` hands the shelf to open jobs in due order, then open PO lines by
+expected date, then a job making the part, then a lead time (the vendor's for the part, the
+part's, the vendor's; 7 days when unknown, 10 for a made part); a short part holds up the step
+the BOM names, else the job's next step not begun. `loadSchedule` reads once and builds
+`{ centers (rows in queue order, next in run order), jobs, outside, extra }`; the screens list
+`next`. `reorderQueue` writes ranks 10, 20, … for one work center, `clearQueueOrder` removes
+them, `moveInQueue` moves one step in run order. `shipDates` plans asked lines as extra jobs:
+first behind everything (priority 99), then at the usual priority with due = the date offered,
+moving the offer after any job it would make late, then scanning earlier a working day at a time
+from the day it would ship if it went first, keeping the first date that holds and harms nobody.
+`quoteShipDates`, `orderShipDates`, `promiseOrder` (sales) and the `job_late` flag sit on top.
+The calendar is `orgs.settings.calendar { days, closed }`; Monday to Friday when not set.
+
 ## Shipping and billing (`src/modules/shipping`)
 Shipment: draft → shipped (stock out at average cost, COGS). Where work orders are switched off a
 `make` item is a recipe: shipping it moves its ingredients out instead of the item itself.
 Invoice from a shipment at order prices (+ tax unless customer is exempt), worked out in cents:
 each line amount, the freight and the tax are rounded to the cent and the total is their sum:
 issued → paid | void. Payments post cash/AR. Vendor payments post
-AP/cash. AR/AP aging in 30-day buckets.
+AP/cash. AR/AP aging in 30-day buckets. The certificate of conformance
+(`src/components/documents/coc.tsx`) is built from the shipment's paperwork: the lines, then the
+heats, the outside processes and the inspections behind them.
 
 ## Books (`src/modules/books`)
 `postEvent` (two-line entries through rules), `postJournal` (manual, must balance), `reverseEntry`.
@@ -162,7 +225,9 @@ balance sheet (as of, with current earnings), account activity with running bala
 
 ## Quality, CRM, maintenance, people
 Inspection plans (checklists) and records (pass/fail from measurements and rejected qty; failure can
-open an NCR). NCR dispositions; vendor rating = 100 − 5 × open NCRs. CAPA open → verified → closed.
+open an NCR). An inspection recorded from a job, or with a job number typed as its reference, is
+kept against the job (`ref_type` "wo", `ref_id`) and its NCR carries the job; each has a printed
+report (`src/components/documents/inspection.tsx`). NCR dispositions; vendor rating = 100 − 5 × open NCRs. CAPA open → verified → closed.
 Gauges with calibration due dates. Leads pipeline with stages; converting creates a customer and
 starts a quote. Reactivation radar from order history; campaigns record audience and a drafted
 email (delivery when Resend is wired). Assets, PM tasks by interval, downtime log that marks the
@@ -242,8 +307,8 @@ portal's answer (`later`), under the fence. `addPartyFromRead` adds the sender a
 default claude-sonnet-5-5), with a fallback to JSON in words when structured output is refused.
 
 ## Flags (`src/modules/flags`)
-`flagsFor(db, orgId, { asOf, all })`: four rules over what is recorded (`poLate`, `jobCost` with
-`projectBurn`, `slowPayers`, `goingShort`), each flag `{ key, kind, title, evidence, href, at }`,
+`flagsFor(db, orgId, { asOf, all })`: five rules over what is recorded (`poLate`, `jobCost` with
+`projectBurn`, `jobLate` from the schedule, `slowPayers`, `goingShort`), each flag `{ key, kind, title, evidence, href, at }`,
 the biggest of each kind first. `dismissFlag` writes `flag_dismissals` (company, key, until).
 Read-only; used by Today, the digest and the assistant.
 

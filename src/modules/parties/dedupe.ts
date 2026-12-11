@@ -89,6 +89,10 @@ export async function mergeRecords(db: DbOrTx, actor: { orgId: string; userId: s
     await db.execute(sql`delete from vendor_items d where d.item_id = ${dropId} and exists (select 1 from vendor_items k where k.item_id = ${keepId} and k.vendor_id = d.vendor_id)`);
     await db.execute(sql`delete from bom_revisions d where d.item_id = ${dropId} and exists (select 1 from bom_revisions k where k.item_id = ${keepId} and k.rev = d.rev)`);
     await db.execute(sql`delete from routings d where d.item_id = ${dropId} and exists (select 1 from routings k where k.item_id = ${keepId} and k.rev = d.rev)`);
+    // A lot number both items have: the kept item's lot record stands, and takes the other's certs and quantity.
+    await db.execute(sql`update attachments a set entity_id = k.id from lots d join lots k on k.item_id = ${keepId} and k.lot_number = d.lot_number where d.item_id = ${dropId} and a.entity_type = 'lot' and a.entity_id = d.id`);
+    await db.execute(sql`update lots k set qty_received = k.qty_received + d.qty_received from lots d where d.item_id = ${dropId} and k.item_id = ${keepId} and k.lot_number = d.lot_number`);
+    await db.execute(sql`delete from lots d where d.item_id = ${dropId} and exists (select 1 from lots k where k.item_id = ${keepId} and k.lot_number = d.lot_number)`);
   }
 
   const moved: Record<string, number> = {};

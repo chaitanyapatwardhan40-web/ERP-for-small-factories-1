@@ -79,6 +79,8 @@ export type OrgSettings = {
   edition?: "make" | "trade" | "services" | "everything";
   /** Sign-in rules the owner sets for everyone in the company. */
   security?: { requireTwoFactor?: boolean };
+  /** The days the shop works: weekdays (0 Sunday to 6 Saturday; Monday to Friday when not set) and days off. The schedule counts in these (src/lib/schedule.ts). */
+  calendar?: { days?: number[]; closed?: string[] };
 };
 
 export const users = pgTable("users", {

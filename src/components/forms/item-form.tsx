@@ -40,7 +40,7 @@ export function ItemForm({ item, vendorList, units, modes = DEFAULT_MODES }: { i
             </Select>
           </Field>
         )}
-        <Field label="Unit of measure">
+        <Field label="Unit of measure" hint={stocked ? "The unit it is kept, used and costed in." : undefined}>
           <Select name="uom" defaultValue={item?.uom ?? "ea"}>
             {unitList.map((u) => (
               <option key={u} value={u}>
@@ -49,6 +49,21 @@ export function ItemForm({ item, vendorList, units, modes = DEFAULT_MODES }: { i
             ))}
           </Select>
         </Field>
+        {stocked ? (
+          <>
+            <Field label="Bought by (if another unit)" hint="Bar stock bought by the bar and used by the inch: unit in, bought by bar.">
+              <Input name="purchaseUom" list="purchase-units" placeholder="bar, sheet, spool, box" defaultValue={item?.purchaseUom ?? ""} />
+              <datalist id="purchase-units">
+                {["bar", "sheet", "spool", "roll", "coil", "box", "case", "bag", "pack", "pallet"].map((u) => (
+                  <option key={u} value={u} />
+                ))}
+              </datalist>
+            </Field>
+            <Field label="One of those holds" hint="In the unit of measure: 144 for a 12 ft bar kept by the inch. POs are written in the unit it is bought by; receiving turns it into this one.">
+              <Input name="purchaseFactor" type="number" step="0.0001" min="0" defaultValue={item?.purchaseUom ? item.purchaseFactor : ""} />
+            </Field>
+          </>
+        ) : null}
         <Field label="Status">
           <Select name="status" defaultValue={item?.status ?? "active"}>
             <option value="active">Active</option>

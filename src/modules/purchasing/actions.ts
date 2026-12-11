@@ -14,8 +14,11 @@ import {
   createPurchaseOrder,
   deletePurchaseOrder,
   deleteVendorItem,
+  linesWithoutLot,
+  NoLotGiven,
   payBill,
   receivePurchaseOrder,
+  sendOutside,
   setPoStatus,
   shortageReport,
   updatePurchaseOrder,
@@ -24,6 +27,7 @@ import {
   type PoLineInput,
 } from "./service";
 import { today } from "@/lib/money";
+import { storeUpload, type StoredUpload } from "@/modules/documents/attach";
 
 const poLine = z.object({
   itemId: optStr,
@@ -139,7 +143,7 @@ export async function createPosFromShortagesAction(formData: FormData) {
       const po = await createPurchaseOrder(tx, ctx, {
         vendorId,
         orderDate: today(),
-        lines: rows.map((r) => ({ itemId: r.itemId, qty: r.suggestedQty, unitCost: r.lastCost })),
+        lines: rows.map((r) => ({ itemId: r.itemId, qty: r.buyQty, unitCost: r.lastCost })),
       });
       created.push(po.id);
     }
@@ -166,21 +170,47 @@ export async function receivePoAction(_prev: ActionState, formData: FormData): P
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "inventory.edit");
-    const head = z.object({ poId: reqStr, locationId: reqStr, packingSlip: optStr, notes: optStr, bill: optStr, receivedAt: optDate }).parse(formObject(formData));
-    const lines = z.array(z.object({ poLineId: reqStr, qty: z.coerce.number().min(0), lotNumber: optStr, locationId: optStr })).parse(formLines(formData));
+    const head = z.object({ poId: reqStr, locationId: reqStr, packingSlip: optStr, notes: optStr, bill: optStr, receivedAt: optDate, force: optStr }).parse(formObject(formData));
+    const lines = z.array(z.object({ poLineId: reqStr, row: optStr, qty: z.coerce.number().min(0), lotNumber: optStr, locationId: optStr })).parse(formLines(formData));
     const db = await getDb();
-    await db.transaction(async (tx) => {
-      await receivePurchaseOrder(tx, ctx, {
+    // Material kept by lot with no number: ask before it goes on the shelf untraceable.
+    if (!head.force) {
+      const missing = await linesWithoutLot(db, ctx.orgId, head.poId, lines);
+      if (missing.length) throw new NoLotGiven(missing);
+    }
+    // The certs go to storage first, then everything else is one transaction.
+    const certs = new Map<string, StoredUpload>();
+    for (const l of lines) {
+      const file = l.row === undefined ? null : formData.get(`lines[${l.row}][cert]`);
+      if (l.qty > 0 && file instanceof File && file.size > 0) certs.set(l.poLineId, await storeUpload(ctx.orgId, file));
+    }
+    const outside = await db.transaction(async (tx) => {
+      const r = await receivePurchaseOrder(tx, ctx, {
         poId: head.poId,
         receivedAt: head.receivedAt ? new Date(`${head.receivedAt}T12:00:00`) : undefined,
         packingSlip: head.packingSlip ?? null,
         notes: head.notes ?? null,
-        lines: lines.map((l) => ({ poLineId: l.poLineId, qty: l.qty, lotNumber: l.lotNumber ?? null, locationId: l.locationId || head.locationId })),
+        lines: lines.map((l) => ({ poLineId: l.poLineId, qty: l.qty, lotNumber: l.lotNumber ?? null, locationId: l.locationId || head.locationId, cert: certs.get(l.poLineId) ?? null })),
       });
       if (head.bill) await createBillFromPo(tx, ctx, { poId: head.poId, billDate: today() });
+      return r.outside;
     });
     revalidatePath(`/purchasing/${head.poId}`);
-    return { ok: "Received into stock." };
+    return { ok: outside ? "Received back. The cost is on the job and its step is reported done." : "Received into stock." };
+  }, formData);
+}
+
+/** Send a job's vendor step out from the job: the PO is raised to the step's vendor and marked sent. */
+export async function sendOutAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return withFormErrors(async () => {
+    const ctx = await requireOrg();
+    assertCan(ctx, "purchasing.edit");
+    const input = z.object({ operationId: reqStr, qty: optNum, expectedDate: optDate, unitCost: optNum, returnTo: optStr }).parse(formObject(formData));
+    const db = await getDb();
+    const po = await db.transaction((tx) => sendOutside(tx, ctx, input));
+    revalidatePath(input.returnTo ?? `/purchasing/${po.id}`);
+    revalidatePath("/schedule");
+    return { ok: `${po.number} raised and marked sent. Print its packing slip to go with the parts.` };
   });
 }
 

@@ -126,6 +126,8 @@ export const workOrderOperations = pgTable(
     instructions: text("instructions"),
     /** Materials for this step are issued when it reports finished quantities (copied from the routing). */
     backflush: boolean("backflush").notNull().default(false),
+    /** Its place in its work center's queue when someone has set the order by hand; none means by due date. */
+    queueRank: qty("queue_rank"),
   },
   (t) => [index("wo_ops_wo").on(t.workOrderId)],
 );

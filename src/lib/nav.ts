@@ -77,6 +77,7 @@ export const NAV: NavGroup[] = [
     label: "Quality",
     items: [
       { href: "/quality", label: "Inspections", modes: ["make"] },
+      { href: "/lots", label: "Lots & certs", modes: ["make"] },
       { href: "/quality/ncrs", label: "NCRs & CAPAs", modes: ["make"] },
       { href: "/quality/gauges", label: "Gauges", modes: ["make"] },
     ],

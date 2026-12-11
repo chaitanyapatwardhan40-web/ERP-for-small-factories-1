@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { costAt, type CostModel } from "@/lib/costing";
 import { round2, round4, fmtUnitPrice, priceText } from "@/lib/money";
+import { buyUnit, costPerBuy, qtyWords, unitWord } from "@/lib/units";
 import { estimateModel, hasEstimate, priceAtMargin } from "@/lib/estimate";
 import type { PartHistory } from "@/modules/sales/history";
 import { EstimatePanel, nextKey } from "./estimate-panel";
 import { estimateFrom, type BreakDraft, type EstimateDraft, type StockPick, type VendorPick, type WorkCenterPick } from "./estimate-draft";
 
-export type PickItem = { id: string; sku: string; name: string; type: string; uom?: string; revision?: string; salesPrice: number; standardCost: number; lastCost: number; avgCost: number };
+export type PickItem = { id: string; sku: string; name: string; type: string; uom?: string; purchaseUom?: string | null; purchaseFactor?: number; revision?: string; salesPrice: number; standardCost: number; lastCost: number; avgCost: number };
 
 type Mode = "quote" | "order" | "po";
 
@@ -179,14 +180,16 @@ export function LineEditor({
   }, []);
   const hints: Record<string, PriceHint> = hintsByCustomer ? (hintsByCustomer[customerId] ?? hintsByCustomer[""] ?? {}) : (priceHints ?? {});
   const rates = Object.fromEntries(workCenters.map((w) => [w.id, w.rate]));
-  const stock: StockPick[] = items.filter((i) => i.type === "buy").map((i) => ({ id: i.id, sku: i.sku, name: i.name, uom: i.uom, cost: Number(i.standardCost || i.lastCost || i.avgCost || 0) }));
+  const bought = (it: PickItem) => buyUnit({ uom: it.uom ?? "ea", purchaseUom: it.purchaseUom, purchaseFactor: it.purchaseFactor });
+  const stock: StockPick[] = items.filter((i) => i.type === "buy").map((i) => ({ id: i.id, sku: i.sku, name: i.name, uom: i.uom, cost: Number(i.standardCost || i.lastCost || i.avgCost || 0), holds: bought(i).factor, buy: bought(i).converts ? bought(i).uom : null }));
   const update = (key: number, patch: Partial<LineRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const listPrice = (itemId: string, qty: string, from = hints) => {
     const it = items.find((i) => i.id === itemId);
     const fromList = hintPrice(from[itemId], Number(qty || 1));
     if (fromList != null) return String(fromList);
     if (!it) return "";
-    if (mode === "po") return String(it.lastCost || it.standardCost || "");
+    // A PO line is written in the unit the part is bought in, so its cost is for one of those.
+    if (mode === "po") return String(costPerBuy(it.lastCost || it.standardCost || 0, bought(it).factor) || "");
     return it.salesPrice ? String(it.salesPrice) : "";
   };
   // A new customer, a new price list: prices that came from the list follow it.
@@ -264,7 +267,7 @@ export function LineEditor({
             <th className="w-52">Item</th>
             <th>Description</th>
             {mode === "po" ? <th className="w-28">Vendor p/n</th> : null}
-            <th className="num w-20">Qty</th>
+            <th className={`num ${mode === "po" ? "w-28" : "w-20"}`}>Qty</th>
             {mode === "quote" ? (
               <>
                 <th className="num w-20">Material</th>
@@ -342,6 +345,12 @@ export function LineEditor({
                 ) : null}
                 <td>
                   <input name={`lines[${i}][qty]`} type="number" step="0.0001" min="0" value={r.qty} onChange={(e) => setQty(r, e.target.value)} className={numCell} required aria-label={`Quantity, line ${i + 1}`} />
+                  {mode === "po" && it ? (
+                    <div className="mt-0.5 whitespace-nowrap text-right text-[11px] leading-tight text-ink-3" data-line-unit>
+                      {unitWord(Number(r.qty || 0), bought(it).uom)}
+                      {bought(it).converts ? ` = ${qtyWords(Number(r.qty || 0) * bought(it).factor, it.uom)}` : ""}
+                    </div>
+                  ) : null}
                 </td>
                 {mode === "quote" ? (
                   <>

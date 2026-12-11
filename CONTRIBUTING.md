@@ -33,12 +33,16 @@ src/lib/modes.ts      the parts a company switches on (make, stock, serve, sellO
 src/lib/shops.ts      what each kind of shop starts with: work centers and rates, OUT, inspection plans
 src/lib/costing.ts    a made part's cost at any quantity from its cost model (the quote form and the server agree)
 src/lib/estimate.ts   a part never made, estimated on its quote line: the cost model it will have once won
+src/lib/schedule.ts   the planner: every open step's days from work center hours, working days, queues and waits (pure)
+src/lib/units.ts      a part bought in one unit and kept in another: the purchase unit, its factor, whole units to buy
 src/lib/nav.ts        the menu, filtered by those parts
 src/content           text as data: help entries, the walkthrough paths, the guides for each kind of shop
 src/modules/<m>       service.ts (domain logic, takes db/tx + actor), actions.ts ("use server"), tests
 src/modules/assistant command parser (service.ts) and the confirm-then-execute actions behind Ctrl/Cmd+K
 src/modules/reading   vendors' bills and customers' POs read into proposals (PDF text, or the model)
 src/modules/flags     the rules behind Worth a look on Today
+src/modules/schedule  the schedule read for the screens, queue order set by hand, ship dates and promises
+src/modules/trace     the paper trail read from stock movements: a job's heats, outside work and inspections, a shipment's paperwork, where a lot went
 docs/                 glossary, module specs, posting rules, the screen-by-screen audit
 drizzle/              SQL migrations
 scripts/              demo snapshot builder
@@ -142,6 +146,37 @@ scripts/              demo snapshot builder
     is the quote's cost at that quantity; the order is confirmed and its work orders made in the
     same transaction. `src/modules/quote-parts.test.ts` follows a new part from the estimate to the
     job against a hand calculation and must keep passing.
+
+25. **The schedule is worked out, never stored.** Dates come from the planner
+    (`src/lib/schedule.ts`, pure: no clock, no database) each time they are shown; what is kept is
+    only what a person set: a work center's order by hand (`work_order_operations.queue_rank`),
+    the days the shop works (`orgs.settings.calendar`), a job's due date and its hold. A ship date
+    offered (`shipDates`) plans the new job where it will stand once entered (usual priority, due
+    on the date offered) and never makes a job that is on time late. `src/lib/schedule.test.ts`
+    checks the planner against a step-by-step run of the shop; `src/modules/schedule.test.ts`
+    follows jobs against hand-worked days; `samples.test.ts` checks the sample shops on all seven
+    days of the week. They must keep passing, and tests pass `today` in: never the clock.
+
+26. **A part has one unit; only a PO line has another.** `items.uom` is the unit a part is
+    stocked, issued, counted, planned and costed in. A PO line is written in the unit the part
+    is bought in and keeps how many stock units one held on the day
+    (`purchase_order_lines.uom`, `stock_factor`); receipt lines, the vendor's price list and
+    bills are in that unit too. Receiving converts once (`src/lib/units.ts`). Anything that sets
+    an open PO line against stock multiplies by `stock_factor` (What to buy, the schedule's
+    material dates, backorders, the running-short flag). The stock value of a receipt is
+    quantity times a cost kept to four places, which may not be what the PO says to the cent:
+    the difference is posted (`purchase.unit_rounding`), so the stock ledger still equals the
+    inventory account and accrued purchases still clears at the bill.
+    `src/modules/material.test.ts` works one bar through by hand.
+
+27. **Paper trails are read, never copied.** A heat or lot number lives on stock movements; a
+    lot record (`lots`, one per part and number, made by `moveStock` the first time the lot
+    comes in) is only where its cert is attached. `src/modules/trace` follows the movements: a
+    shipment's lots, the job whose completion made each, that job's issues, its outside POs
+    (`purchase_orders.work_order_id`, a line's `work_order_operation_id`) and their receipts,
+    and the inspections recorded against it (`ref_type` "wo"). Nothing writes a heat number or
+    a cert onto a job or a shipment. The link a customer opens (`paperworkToken`) serves only
+    the certs and inspections that trace finds for that shipment, checked under the fence.
 
 ## Conventions
 
