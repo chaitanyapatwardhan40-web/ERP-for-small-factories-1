@@ -1,13 +1,14 @@
 /**
  * For checkpoint 8 in the sample companies: a delivery received yesterday
- * and not billed yet, at the factory and at the wholesaler, so a vendor's
- * bill for it can be read and matched ("Try a sample bill").
+ * and not billed yet, in both shops, so a vendor's bill for it can be read
+ * and matched ("Try a sample bill").
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { DbOrTx } from "./index";
 import { items, locations, memberships, orgs, purchaseOrderLines, vendorItems, vendors } from "./schema";
 import { createPurchaseOrder, receivePurchaseOrder, setPoStatus } from "@/modules/purchasing/service";
 import { addDays, today } from "@/lib/money";
+import { JOB_SHOP } from "./seed-jobshop";
 
 async function receivedNotBilled(db: DbOrTx, orgName: string) {
   const [org] = await db.select().from(orgs).where(eq(orgs.name, orgName));
@@ -45,5 +46,5 @@ async function receivedNotBilled(db: DbOrTx, orgName: string) {
 
 export async function seedReading(db: DbOrTx) {
   await receivedNotBilled(db, "Northline Kitting & Assembly");
-  await receivedNotBilled(db, "Tidewater Restaurant Supply");
+  await receivedNotBilled(db, JOB_SHOP);
 }

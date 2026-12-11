@@ -10,7 +10,7 @@ import { Badge, Card, DL, PageHeader } from "@/components/ui/page";
 import { LinkButton, Button } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select, Textarea } from "@/components/ui/fields";
-import { fmtMoney, fmtQty } from "@/lib/money";
+import { fmtMoney, fmtQty, round2 } from "@/lib/money";
 import { activeBom, activeRouting, rollUpCost, whereUsed } from "@/modules/items/service";
 import { onHand, stockByLocation } from "@/modules/inventory/service";
 import { addBomLineAction, addOperationAction, newBomRevisionAction, recostItemAction, removeBomLineAction, removeOperationAction, setBackflushAction, setBomLineStepAction } from "@/modules/items/actions";
@@ -299,7 +299,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                       </td>
                       <td>{o.vendorName ? `Outside: ${o.vendorName}` : o.wc ?? "—"}</td>
                       <td className="num">{fmtQty(o.op.setupHours)}</td>
-                      <td className="num">{fmtQty(Number(o.op.runHoursPerUnit) * 60)}</td>
+                      <td className="num">{fmtQty(round2(Number(o.op.runHoursPerUnit) * 60))}</td>
                       <td className="num">{fmtMoney(o.op.outsideCostPerUnit)}</td>
                       <td>
                         <form action={setBackflushAction}>

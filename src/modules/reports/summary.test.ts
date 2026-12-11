@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { createTestDb, type Db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { seedDemo } from "@/lib/db/seed";
+import { demoUsers, seedServices } from "@/lib/db/fixtures/older-trades";
 import { today } from "@/lib/money";
 import { askNumbers, interpret } from "@/modules/assistant/service";
 import { renderView } from "@/modules/views/service";
@@ -24,21 +25,23 @@ beforeAll(async () => {
   db = await createTestDb();
   await seedDemo(db);
   for (const o of rows<{ id: string; t: string }>(await db.execute(sql`select id, settings->>'businessType' t from orgs`))) org[o.t] = o.id;
+  // A contractor beside the two shops, for hours by project.
+  org.services = (await seedServices(db, await demoUsers(db))).id;
   const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, "owner@kitwise.demo"));
   userId = u.id;
 }, 600_000);
 
 describe("number questions", () => {
   it("sums sales by customer the way the books do, biggest first, with the query shown", async () => {
-    const s = await summarize(db, org.wholesaler, { measure: "sales", by: "customer", period: "last_12_months" });
+    const s = await summarize(db, org.machining, { measure: "sales", by: "customer", period: "last_12_months" });
     const { from, to } = periodRange("last_12_months", today());
-    const expected = await one(sql`select coalesce(sum(case when kind = 'credit_memo' then -subtotal else subtotal end), 0) from invoices where org_id = ${org.wholesaler} and status in ('issued','paid') and issue_date between ${from} and ${to}`);
+    const expected = await one(sql`select coalesce(sum(case when kind = 'credit_memo' then -subtotal else subtotal end), 0) from invoices where org_id = ${org.machining} and status in ('issued','paid') and issue_date between ${from} and ${to}`);
     expect(s.total).toBeCloseTo(expected, 2);
     expect(s.rows.length).toBeGreaterThan(3);
     expect(s.rows.length).toBeLessThanOrEqual(12);
     for (let i = 1; i < s.rows.length; i++) expect(s.rows[i - 1].value).toBeGreaterThanOrEqual(s.rows[i].value);
     expect(s.rows[0].href).toMatch(/^\/customers\//);
-    expect(s.count).toBe(await one(sql`select count(*) from invoices where org_id = ${org.wholesaler} and status in ('issued','paid') and issue_date between ${from} and ${to}`));
+    expect(s.count).toBe(await one(sql`select count(*) from invoices where org_id = ${org.machining} and status in ('issued','paid') and issue_date between ${from} and ${to}`));
     expect(s.how).toMatch(/^The line totals of invoices dated .+ before tax and freight\. Credit memos count against them/);
     expect(s.sql).toMatch(/from "invoices"/);
     expect(s.sql).toContain(`'${from}'`);
@@ -46,7 +49,7 @@ describe("number questions", () => {
   }, 60_000);
 
   it("puts every month and week in, empty ones too, and links sales by item to the items", async () => {
-    const s = await summarize(db, org.wholesaler, { measure: "sales", by: "month", period: "last_12_months" });
+    const s = await summarize(db, org.machining, { measure: "sales", by: "month", period: "last_12_months" });
     expect(s.rows).toHaveLength(12);
     expect(s.rows.map((r) => r.key)).toEqual([...s.rows.map((r) => r.key)].sort());
     const weeks = await summarize(db, org.manufacturer, { measure: "sales", by: "week", period: "last_30_days" });
@@ -60,8 +63,8 @@ describe("number questions", () => {
     const p = await summarize(db, org.manufacturer, { measure: "purchases", by: "vendor", period: "last_12_months" });
     expect(p.rows[0].href).toMatch(/^\/vendors\//);
     expect(p.total).toBeCloseTo(await one(sql`select coalesce(sum(subtotal), 0) from vendor_bills where org_id = ${org.manufacturer} and status <> 'void' and bill_date between ${p.from} and ${p.to}`), 2);
-    const pay = await summarize(db, org.wholesaler, { measure: "payments", by: "month", period: "this_year" });
-    expect(pay.total).toBeCloseTo(await one(sql`select coalesce(sum(amount), 0) from customer_payments where org_id = ${org.wholesaler} and paid_at between ${pay.from} and ${pay.to}`), 2);
+    const pay = await summarize(db, org.machining, { measure: "payments", by: "month", period: "this_year" });
+    expect(pay.total).toBeCloseTo(await one(sql`select coalesce(sum(amount), 0) from customer_payments where org_id = ${org.machining} and paid_at between ${pay.from} and ${pay.to}`), 2);
     const o = await summarize(db, org.manufacturer, { measure: "orders", by: "item", period: "last_12_months" });
     expect(o.rows.length).toBeGreaterThan(0);
     const h = await summarize(db, org.services, { measure: "hours", by: "project", period: "last_90_days" });
@@ -72,16 +75,16 @@ describe("number questions", () => {
   }, 60_000);
 
   it("is a saved view like any list: rows, a total, and the summary for its chart", async () => {
-    const data = await exportRows(db, org.wholesaler, "summary", { measure: "purchases", by: "vendor", period: "this_year" });
+    const data = await exportRows(db, org.machining, "summary", { measure: "purchases", by: "vendor", period: "this_year" });
     expect(data?.columns).toEqual(["Vendor", "Purchases"]);
-    const r = await renderView(db, org.wholesaler, { kind: "summary", params: { measure: "purchases", by: "vendor", period: "this_year" } }, 8);
+    const r = await renderView(db, org.machining, { kind: "summary", params: { measure: "purchases", by: "vendor", period: "this_year" } }, 8);
     expect(r?.summary?.spec).toEqual({ measure: "purchases", by: "vendor", period: "this_year" });
     expect(r?.totals).toEqual([null, r?.summary?.total]);
-    expect(await exportRows(db, org.wholesaler, "summary", { measure: "payments", by: "item" })).toBeNull();
+    expect(await exportRows(db, org.machining, "summary", { measure: "payments", by: "item" })).toBeNull();
   }, 60_000);
 
   it("is asked in the assistant, in words", async () => {
-    const ctx = { orgId: org.wholesaler, userId, role: "owner", locked: false } as never;
+    const ctx = { orgId: org.machining, userId, role: "owner", locked: false } as never;
     const r = await interpret(db, ctx, "sales by customer this quarter", { pathname: "/" });
     expect(r).toMatchObject({ type: "figure", name: "Sales by customer, this quarter", summary: { spec: { measure: "sales", by: "customer", period: "this_quarter" } } });
     const bad = await interpret(db, ctx, "payments by product", { pathname: "/" });

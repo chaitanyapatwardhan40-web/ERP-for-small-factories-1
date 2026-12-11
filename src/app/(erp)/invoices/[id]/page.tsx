@@ -12,7 +12,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select } from "@/components/ui/fields";
 import { applyCreditAction, creditMemoAction, customerPaymentAction, voidInvoiceAction } from "@/modules/shipping/actions";
 import { unappliedPayments } from "@/modules/shipping/service";
-import { fmtDate, fmtMoney, fmtQty, today } from "@/lib/money";
+import { fmtDate, fmtMoney, fmtQty, today, fmtUnitPrice } from "@/lib/money";
 import { SendDocumentCard } from "@/components/forms/send-document";
 import { createPayLinkAction } from "@/modules/messages/actions";
 import { payLinksOn } from "@/modules/payments/stripe";
@@ -109,7 +109,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                     <td className="text-ink-3">{l.lineNo}</td>
                     <td>{l.description}</td>
                     <td className="num">{fmtQty(l.qty)}</td>
-                    <td className="num">{fmtMoney(l.unitPrice)}</td>
+                    <td className="num">{fmtUnitPrice(l.unitPrice)}</td>
                     <td className="num">{fmtMoney(l.amount)}</td>
                   </tr>
                 ))}

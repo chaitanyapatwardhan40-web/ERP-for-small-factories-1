@@ -32,6 +32,7 @@ src/lib               db (schema, factory, seeds, demo clock), auth, tenancy, nu
 src/lib/modes.ts      the parts a company switches on (make, stock, serve, sellOnline), the kinds of shop, and the words that follow
 src/lib/shops.ts      what each kind of shop starts with: work centers and rates, OUT, inspection plans
 src/lib/costing.ts    a made part's cost at any quantity from its cost model (the quote form and the server agree)
+src/lib/estimate.ts   a part never made, estimated on its quote line: the cost model it will have once won
 src/lib/nav.ts        the menu, filtered by those parts
 src/content           text as data: help entries, the walkthrough paths, the guides for each kind of shop
 src/modules/<m>       service.ts (domain logic, takes db/tx + actor), actions.ts ("use server"), tests
@@ -73,7 +74,7 @@ scripts/              demo snapshot builder
 10. **Sample data carries no dates in text.** Demo mode moves every date column forward to today
     when it loads the image (`src/lib/db/demo-clock.ts`); a date or month name written into a
     memo, description or note would stay behind. Sample companies must also stay in the black, in
-    cash and at or above zero on every shelf; `src/lib/db/seed-more.test.ts` checks it.
+    cash and at or above zero on every shelf; `src/lib/db/samples.test.ts` checks it.
 11. **Ask before going below zero.** A service that would take stock below zero throws
     `ShortStockError` (or another `NeedsConfirmation` from `src/lib/errors.ts`) unless called with
     `allowNegative`. Pass `formData` to `withFormErrors` so the form shows the question with a
@@ -133,6 +134,14 @@ scripts/              demo snapshot builder
     the quantity quoted or made, else the part's batch size; costs are rounded once, on the result.
     The quote form (`costAt`) and the server (`estimateLine`) must give the same figures.
     `src/modules/shops.test.ts` follows a job against a hand calculation and must keep passing.
+24. **A won quote is never typed again.** A quote line for a part never made carries its estimate
+    (`quote_lines.estimate`: material, steps, quantities), costed by `estimateModel`
+    (`src/lib/estimate.ts`) on the form and again on the server (`settleEstimate`) when the quote
+    is saved. Winning it (`winQuote`, one transaction) makes the part with its BOM and routing from
+    that estimate (`makePartFromLine`) and its batch size at the quantity won, so its standard cost
+    is the quote's cost at that quantity; the order is confirmed and its work orders made in the
+    same transaction. `src/modules/quote-parts.test.ts` follows a new part from the estimate to the
+    job against a hand calculation and must keep passing.
 
 ## Conventions
 
@@ -144,7 +153,9 @@ scripts/              demo snapshot builder
 - Pages are async server components: `requireOrg()` → queries → JSX. No database calls from
   client components. Import `Link` from `@/components/ui/link` (no prefetching), not `next/link`.
 - Money and quantity columns are `numeric` with `mode: "number"` (see `schema/_shared.ts`); round
-  with `round4`/`round2`; format with `fmtMoney`/`fmtQty`/`fmtDate`.
+  with `round4`/`round2`, and a price worked out from a margin with `roundPrice` (to the cent, to a
+  hundredth of a cent under a dollar); format with `fmtMoney`/`fmtQty`/`fmtDate`, and a unit price
+  with `fmtUnitPrice` (four places only where it has them).
 - Ids are UUIDs; detail pages call `uuidOr404(id)` before querying.
 - Dates in `date` columns are `YYYY-MM-DD` strings (`today()`, `addDays()`). Never call
   `Date.now()` or `Math.random()` during render.
@@ -156,8 +167,8 @@ scripts/              demo snapshot builder
 
 ```
 npm run dev            # http://localhost:3000, embedded database in ./.data
-npm run db:seed        # the sample companies (owner@kitwise.demo / kitwise-demo); db:reset wipes ./.data first
-npm run test           # vitest: cost roll-up, quote-to-cash with books, a job shop's costs by hand, importer, projects, the sample companies
+npm run db:seed        # the two sample shops (owner@kitwise.demo / kitwise-demo); db:reset wipes ./.data first
+npm run test           # vitest: cost roll-up, quote-to-cash with books, a job shop's costs by hand, a new part quoted and won by hand, importer, the sample shops
 npm run typecheck && npm run lint && npm run build
 npm run db:generate    # after editing src/lib/db/schema/*
 npm run demo:snapshot  # rebuild data/demo.tar.gz, the database image used by demo mode
@@ -168,8 +179,8 @@ npm run check          # everything CI runs
 
 Typecheck, lint, tests and build pass; a schema change ships with a migration; a new business
 event has a posting rule, a service function, a test in `flow.test.ts` or a module test, and an
-audit entry; any new detail page validates its id; the sample companies (`src/lib/db/seed.ts`,
-`seed-more.ts`) still seed; a walkthrough step or guide names only buttons and screens that exist
+audit entry; any new detail page validates its id; the sample shops (`src/lib/db/seed.ts`,
+`seed-jobshop.ts`) still seed; a walkthrough step or guide names only buttons and screens that exist
 for that kind of business. Never edit a shipped migration; add a new one.
 
 ## Assistant
@@ -187,6 +198,6 @@ through `interpret` again. Number questions go through `parseSummary` and come b
 
 Row-level security on the screens people use (the fence covers what outsiders reach), email
 in (reading is built; the inbox is not), bank feeds, a live accounting sync (the export covers the month), EDI, a vendor portal,
-finite scheduling, multi-currency, sales-tax services, payroll, unit conversions, estimating a part
-never made from its drawing. See
+finite scheduling, multi-currency, sales-tax services, payroll, unit conversions, blanket orders,
+a new revision of a part quoted from an estimate. See
 `docs/specs/roadmap.md`.

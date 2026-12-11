@@ -5,7 +5,7 @@ import { customerAddresses, customers } from "@/lib/db/schema";
 import { pickCustomers, pickItems } from "@/lib/pick";
 import { PageHeader } from "@/components/ui/page";
 import { OrderForm } from "@/components/forms/order-form";
-import { priceHintsFor } from "@/modules/sales/service";
+import { priceHintsByCustomer } from "@/modules/sales/service";
 import { orgModes } from "@/modules/platform/service";
 import { today } from "@/lib/money";
 
@@ -18,7 +18,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
   const [customerList, itemList, hints, cust, addrs] = await Promise.all([
     pickCustomers(db, ctx.orgId),
     pickItems(db, ctx.orgId),
-    priceHintsFor(db, ctx.orgId, customerId ?? null, today()),
+    priceHintsByCustomer(db, ctx.orgId, today()),
     customerId ? db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.orgId, ctx.orgId))).then((r) => r[0]) : Promise.resolve(undefined),
     customerId ? db.select().from(customerAddresses).where(eq(customerAddresses.customerId, customerId)) : Promise.resolve([]),
   ]);

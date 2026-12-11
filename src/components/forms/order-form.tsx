@@ -28,7 +28,8 @@ export function OrderForm({
   order?: typeof salesOrders.$inferSelect;
   lines?: (typeof salesOrderLines.$inferSelect)[];
   defaults?: { customerId?: string };
-  priceHints?: Record<string, PriceHint>;
+  /** Every customer's price list ("" for none), so the lines follow the customer picked. */
+  priceHints?: Record<string, Record<string, PriceHint>>;
   shipTo?: Address | null;
   addresses?: { label: string; address: Address }[];
 }) {
@@ -87,7 +88,7 @@ export function OrderForm({
         </FormGrid>
       </Card>
       <Card title="Lines">
-        <LineEditor items={items} mode="order" initial={initial} priceHints={priceHints} />
+        <LineEditor items={items} mode="order" initial={initial} hintsByCustomer={priceHints} />
         <p className="mt-2 text-xs text-ink-3">Leave the unit price blank to use the customer&apos;s price list, then the item&apos;s list price. Blank discount uses the customer&apos;s standard discount.</p>
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">

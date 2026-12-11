@@ -16,8 +16,8 @@ export default async function WalkthroughPage({ searchParams }: { searchParams: 
   const db = await getDb();
   const org = await orgProfile(db, ctx.orgId);
   const mine = pathFor(org.businessType);
-  // Every shop follows the one shop path; a company set up before as a trader or a service firm also has its own.
-  const shown = PATHS.filter((p) => p.id === "make" || p.id === mine.id);
+  // A job shop and a contract manufacturer each have a path of their own, and can read the other's.
+  const shown = PATHS;
   const path = shown.find((p) => p.id === sp.path) ?? mine;
   const other = path.id !== mine.id;
   // The steps name real records only in that path's own sample company.

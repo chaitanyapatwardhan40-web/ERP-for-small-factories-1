@@ -24,8 +24,8 @@ export default async function ForBusinessPage({ params }: { params: Promise<{ sl
   const g = GUIDES.find((x) => x.slug === slug);
   if (!g) notFound();
   const demo = showsDemoLogin();
-  // Every kind of shop follows the manufacturing walkthrough, on the sample shop.
-  const path = pathFor("manufacturer");
+  // Each kind of shop has its walkthrough on its own sample shop.
+  const path = pathFor(g.sample?.type ?? g.types[0]);
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
       <div>

@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db";
 import { customers, items, orgs, salesOrderLines, salesOrders } from "@/lib/db/schema";
 import { PrintDoc } from "@/components/print";
 import { formatAddress, usableAddress } from "@/lib/forms";
-import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
+import { fmtDate, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
 
 /** The printable document, rendered for the signed-in company or for a public link. */
 export async function OrderDocument({ orgId, id }: { orgId: string; id: string }) {
@@ -52,7 +52,7 @@ export async function OrderDocument({ orgId, id }: { orgId: string; id: string }
               <td>{l.description}</td>
               <td className="num">{fmtQty(l.qty)}</td>
               <td>{fmtDate(l.promisedDate)}</td>
-              <td className="num">{fmtMoney(l.unitPrice)}</td>
+              <td className="num">{fmtUnitPrice(l.unitPrice)}</td>
               <td className="num">{fmtMoney((Number(l.qty) - Number(l.qtyCancelled)) * Number(l.unitPrice) * (1 - Number(l.discountPct) / 100))}</td>
             </tr>
           ))}

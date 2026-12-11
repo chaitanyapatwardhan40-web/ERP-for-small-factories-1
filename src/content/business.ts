@@ -1,4 +1,5 @@
 import type { BusinessType, ShopType } from "@/lib/modes";
+import { SAMPLE_FACTORY, SAMPLE_JOB_SHOP } from "./samples";
 
 /**
  * How each kind of shop uses Kitwise: the loop it runs, the screens it lives
@@ -39,17 +40,17 @@ export const GUIDES: Guide[] = [
     title: "Kitwise for job shops",
     who: "Machine shops, fabricators, sheet metal and molding shops of 5 to 50 people that make parts to their customers' drawings.",
     examples: ["CNC machine shops", "Sheet metal and fabrication", "Welding and structural steel", "Injection and rubber molding", "Turning and grinding"],
-    pitch: "A quote knows what a part will cost because its routing knows the steps, the setup and the run time on each machine. The order becomes a job with a traveler, the hours clocked on the floor become its real cost, and each job shows what it made.",
+    pitch: "A part you have never made is quoted from its drawing in minutes: the stock it is cut from, each step's setup and run time, prices at each quantity. A part you have made before is quoted from what it sold for and how its last job really ran. Win it, and the part, its routing, the order and the job are made in one click.",
     loop: [
-      { step: "Quote", detail: "Cost from material, setup and run time on each work center, with the margin in view." },
-      { step: "Order", detail: "Accept the quote against the customer's PO; the credit check runs on Confirm." },
+      { step: "Quote", detail: "A new part from its drawing, step by step; a repeat part from its last price and its last job's hours." },
+      { step: "Win", detail: "One click makes the part, its routing and material, the order and the job, after the credit check." },
       { step: "Job", detail: "A work order with its traveler; material that is short becomes a purchase order." },
       { step: "Run", detail: "Clock on and off each step on a tablet; record the first article and the final inspection." },
       { step: "Ship", detail: "Packing list and certificate of conformance; partial shipments allowed." },
       { step: "Bill", detail: "Invoice from the shipment; the job's estimate against what it really cost." },
     ],
     screens: [
-      { href: "/quotes", label: "Quotes", what: "Price from the part's cost build-up, the setup spread over the quantity quoted." },
+      { href: "/quotes", label: "Quotes", what: "Estimate a new part from its drawing, price it at several quantities, and see a repeat part's history." },
       { href: "/items", label: "Items & BOMs", what: "Parts, material, routings with setup and run times, and the cost roll-up." },
       { href: "/work-orders", label: "Work orders", what: "Material, steps, hours and the actual cost of each job." },
       { href: "/shop-floor", label: "Shop floor", what: "The tablet screen: clock on and off a step, or scan the traveler." },
@@ -57,10 +58,17 @@ export const GUIDES: Guide[] = [
       { href: "/quality", label: "Quality", what: "Inspections, nonconformances, corrective actions and gauge calibration." },
     ],
     setUp: "Sign-up makes work centers for your kind of shop (saw, mills, lathes, deburr and inspection; or laser, shear, brake and welding; or presses and trim), each with a starting rate you change, plus first-article and final inspection plans.",
-    firstHour: ["Check the work centers and the rates sign-up made.", "Import your customers and parts from a spreadsheet, or add one part with its material and routing.", "Quote it, accept it, and follow the job to an invoice."],
+    firstHour: ["Check the work centers and the rates sign-up made.", "Import your customers and parts from a spreadsheet, or quote the next part you are asked for from its drawing.", "Win the quote and follow the job to an invoice."],
+    sample: {
+      type: "machining",
+      name: SAMPLE_JOB_SHOP,
+      kind: "a machine and fabrication shop",
+      line: "A machine and fabrication shop: six repeat customers, their parts made again and again, anodizing and powder coat sent out.",
+      look: ["A quote out for a part never made before, with its estimate and drawing.", "A repeat part's last price, and its last job's hours against the estimate.", "A job running over its hours, and an NCR open with the anodizer."],
+    },
     notYet: [
-      "A part you have never made is quoted line by line; an estimate built step by step from a drawing is not here yet.",
       "The schedule shows the hours waiting at each work center; it does not give each step a date or put jobs in order for you.",
+      "A new revision of a part you already make is quoted on the part as it stands; revise its BOM and routing by hand when it is won.",
       "One unit per part: bar stock bought by the foot and used by the inch is kept in one unit for now.",
       "Material certs are not carried from the receipt to the certificate of conformance yet.",
       "No EDI with large customers.",
@@ -94,7 +102,7 @@ export const GUIDES: Guide[] = [
     firstHour: ["Check the work centers and the rates sign-up made.", "Import your customers, parts and a bill of materials from a spreadsheet.", "Quote one build, accept it, and follow the work order to an invoice."],
     sample: {
       type: "manufacturer",
-      name: "Northline Kitting & Assembly",
+      name: SAMPLE_FACTORY,
       kind: "a kitting and assembly shop",
       line: "A kitting shop with three programs and about 120 orders in every state.",
       look: ["A work order with material issued and labour clocked.", "The schedule by work center.", "Job margins on Reports."],
@@ -104,90 +112,6 @@ export const GUIDES: Guide[] = [
       "Lots, not serial numbers.",
       "No list of which builds have every part on the shelf; each work order shows what it is short.",
       "No EDI with large customers.",
-    ],
-  },
-];
-
-/** Guides for the older trades, kept for their sample companies until they leave the demo. Not listed anywhere. */
-const OLDER: Guide[] = [
-  {
-    types: ["wholesaler"],
-    slug: "trading",
-    short: "Trading",
-    title: "Kitwise for businesses that buy and resell",
-    who: "Trading companies, wholesalers, distributors, importers and parts suppliers.",
-    examples: ["Restaurant and catering supply", "Industrial and electrical parts", "Building materials", "Packaging distributors", "Importers with a warehouse"],
-    pitch: "Everything turns on one question: can we fill this order, and if not, when. Orders, the shelf and purchase orders are one set of numbers, so the answer is on the screen instead of in someone's head.",
-    loop: [
-      { step: "Price", detail: "Price lists and quantity breaks per customer fill the quote for you." },
-      { step: "Order", detail: "Credit limit and credit hold are checked when you confirm." },
-      { step: "Fill", detail: "Backorders shows what the shelf cannot cover and what is already coming." },
-      { step: "Buy", detail: "What to buy raises one purchase order per supplier for everything short." },
-      { step: "Receive", detail: "By line, with lot and location; the supplier's bill follows from it." },
-      { step: "Ship and bill", detail: "Ship what you have, invoice it, keep the rest open; then collect." },
-    ],
-    screens: [
-      { href: "/orders/backorders", label: "Backorders", what: "Confirmed lines short of stock, in promise order, with the purchase order that will fill each." },
-      { href: "/purchasing/shortages", label: "What to buy", what: "Below the reorder point or short for open orders, with the preferred supplier and cost." },
-      { href: "/items", label: "Products", what: "Price, cost, margin, what is on hand and where it reorders." },
-      { href: "/inventory", label: "Inventory", what: "On hand by location and lot; counts and adjustments." },
-      { href: "/customers", label: "Customers", what: "Terms, credit limit, price list, ship-to addresses, statements." },
-      { href: "/books/reports", label: "Reports", what: "Margin by customer, receivables and payables aging, cash flow." },
-    ],
-    setUp: "Bills of materials, routings, work orders, the shop floor, quality and machines are switched off.",
-    firstHour: ["Import products with cost, price and reorder point.", "Import customers and suppliers.", "Enter opening stock with a count, then take the first order."],
-    sample: {
-      type: "wholesaler",
-      name: "Tidewater Restaurant Supply",
-      kind: "a restaurant supply wholesaler",
-      line: "A restaurant supply house: 30 products, 12 customers, about 110 orders.",
-      look: ["A hotel order shipped in part, waiting on glassware.", "A late purchase order holding up a caterer.", "A customer on credit hold with an order waiting."],
-    },
-    notYet: [
-      "One unit per product: buying by the case and selling by the each needs two products for now.",
-      "No drop-ship purchase order straight from an order line.",
-      "Freight is a line on the purchase order; it is not spread over the goods as landed cost.",
-      "No barcode scanning yet.",
-    ],
-  },
-  {
-    types: ["services"],
-    slug: "services",
-    short: "Services",
-    title: "Kitwise for businesses that sell their time",
-    who: "Contractors, installers, repair, agencies, studios and consultancies.",
-    examples: ["Electricians, plumbers, HVAC", "Installers and fit-out", "Repair and maintenance", "Design and marketing agencies", "Engineering and IT consultancies"],
-    pitch: "A job is a project: the quote sets its budget, people log hours and materials against it, and the invoice is built from what was logged or from the stages you agreed. You see the margin while the job is still running.",
-    loop: [
-      { step: "Quote", detail: "Service lines or a lump sum, with your terms on the printed quote." },
-      { step: "Start", detail: "Accept the quote and it becomes a project with a budget and tasks." },
-      { step: "Log", detail: "Hours by person and day, a running timer, materials and other costs." },
-      { step: "Watch", detail: "Hours against budget, cost so far, margin, and what is not billed yet." },
-      { step: "Bill", detail: "Time and materials in one click, or a deposit and stage payments on a fixed price." },
-      { step: "Collect", detail: "Payments, statements and receivables aging, like any other invoice." },
-    ],
-    screens: [
-      { href: "/projects", label: "Projects", what: "Every job with its hours, cost, billed, unbilled and margin." },
-      { href: "/time", label: "Time & expenses", what: "The week's timesheet, a timer, and everything ready to invoice." },
-      { href: "/quotes", label: "Quotes", what: "Quote, print, send, and turn the winner into a project." },
-      { href: "/invoices", label: "Invoices", what: "Project invoices alongside any others, with payments and credit memos." },
-      { href: "/people", label: "People", what: "Cost rate and bill rate per person; licences and training with expiry dates." },
-      { href: "/books/reports", label: "Reports", what: "Profit and loss, receivables aging, cash flow, sales tax." },
-    ],
-    setUp: "Stock, shipments, work orders, the shop floor and quality are switched off. Switch stock on if you carry parts.",
-    firstHour: ["Add your people with a cost rate and a bill rate.", "Add the services you quote, each with a price.", "Create a project, log a day against it, and invoice it."],
-    sample: {
-      type: "services",
-      name: "Brightline Electric",
-      kind: "an electrical contractor",
-      line: "An electrical contractor: seven people, 15 projects, eleven weeks of timesheets.",
-      look: ["A fixed-price job about 20 hours over its 44-hour budget.", "A fit-out with two weeks of work not yet invoiced.", "A final invoice overdue while the customer waits on a rebate."],
-    },
-    notYet: [
-      "No recurring invoices or retainers yet; a standing project billed monthly covers it by hand.",
-      "No dispatch board or calendar of who is where.",
-      "Time and materials do not post to the ledger until they are invoiced, so work in progress is not on the balance sheet.",
-      "Payroll is not included; post it as a journal or import it.",
     ],
   },
 ];
@@ -202,7 +126,7 @@ export const FIND_YOURS: { business: string; guide: string; pick: ShopType; note
 ];
 
 export function guideFor(type: BusinessType | string | undefined): Guide {
-  return [...GUIDES, ...OLDER].find((g) => g.types.includes(type as BusinessType) || g.slug === type) ?? GUIDES[1];
+  return GUIDES.find((g) => g.types.includes(type as BusinessType) || g.slug === type) ?? GUIDES[1];
 }
 
 /** Whether a guide is one of the public ones (/for/<slug>). */

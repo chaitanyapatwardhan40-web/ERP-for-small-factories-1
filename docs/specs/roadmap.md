@@ -53,15 +53,22 @@ Phase gates are passed by pilot shops, not demos. See the plan doc for the gates
 
 ## Found while focusing on job shops (smaller, in order)
 
-1. **Estimating a part never made.** An estimate built step by step from the drawing (material,
-   each operation's setup and run time, outside work) that becomes the item, BOM and routing when
-   the job is won. Today such a part is quoted line by line.
-2. **Quantity breaks on one quote line.** The same part costed and priced at 25, 50 and 100 for
-   the customer to choose; today each quantity is its own line.
-3. **A date for each step.** The schedule shows the hours waiting at each work center; it does
+1. **A date for each step.** The schedule shows the hours waiting at each work center; it does
    not give each step a start date or put the jobs in order.
-4. **Material certs** carried from the receipt (the heat number) to the certificate of
+2. **Material certs** carried from the receipt (the heat number) to the certificate of
    conformance.
+
+## Found while quoting any part (smaller, in order)
+
+1. **A new revision of a part already made.** An estimate needs a part number that is not in
+   Items, so rev B of a part made at rev A is quoted on the part as it is, and its BOM and routing
+   are revised by hand when it is won.
+2. **An estimate started from a similar part.** Each estimate starts empty; copying the material
+   and steps of a part already made is not built.
+3. **More than one quantity won on a line.** Won it takes one quantity per line; a blanket order
+   released in parts is not built.
+4. **The drawing read in.** The part number, revision and material are typed from the drawing;
+   the drawing is kept on the line and the part, not read.
 
 ## Found while building the seams (smaller)
 

@@ -4,6 +4,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { createTestDb, type Db } from "@/lib/db";
 import { customerPayments, invoices, messages, orgs, projects, quotes, salesOrders, users, workOrders } from "@/lib/db/schema";
 import { seedDemo } from "@/lib/db/seed";
+import { demoUsers, seedServices } from "@/lib/db/fixtures/older-trades";
 import { modesOf } from "@/lib/modes";
 import { orderMargin, orderMargins, projectMargin, workOrderMargin } from "@/modules/reports/margin";
 import { trends } from "@/modules/reports/trends";
@@ -35,7 +36,8 @@ beforeAll(async () => {
   await seedDemo(db);
   const byType = rows<{ id: string; t: string }>(await db.execute(sql`select id, settings->>'businessType' t from orgs`));
   make = byType.find((o) => o.t === "manufacturer")!.id;
-  serve = byType.find((o) => o.t === "services")!.id;
+  // A contractor beside the two shops, for project margins and the services trends.
+  serve = (await seedServices(db, await demoUsers(db))).id;
   const [u] = await db.select({ id: users.id }).from(users).limit(1);
   userId = u.id;
 }, 600_000);

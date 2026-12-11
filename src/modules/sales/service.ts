@@ -21,15 +21,22 @@ import {
 } from "@/lib/db/schema";
 import { nextNumber } from "@/lib/numbering";
 import { audit } from "@/lib/audit";
-import { round4 } from "@/lib/money";
+import { round4, roundPrice } from "@/lib/money";
+import { costAt, type CostBreakdown, type CostModel } from "@/lib/costing";
+import { breakAt, estimateModel, type Estimate, type QuoteBreak } from "@/lib/estimate";
 import { rollUpCost } from "@/modules/items/service";
 import { usableAddress } from "@/lib/forms";
+import { SalesError } from "./errors";
+import { settleEstimate, workCenterRates } from "./estimate";
+import { chargeItemFor, copyLineDrawings, itemWithSku, makePartFromLine } from "./parts";
 
-export class SalesError extends Error {}
+export { SalesError };
 
 type Actor = { orgId: string; userId: string };
 
 export type QuoteLineInput = {
+  /** The line's id when it was saved before, so the files attached to it stay with it. */
+  id?: string | null;
   itemId?: string | null;
   description: string;
   qty: number;
@@ -42,9 +49,15 @@ export type QuoteLineInput = {
   leadTimeDays?: number;
   discountPct?: number | null;
   notes?: string | null;
+  /** A part not in Items yet: the customer's part number and revision, and what it is built from. */
+  partNo?: string | null;
+  revision?: string | null;
+  estimate?: Estimate | null;
+  /** The line priced at other quantities: a typed price, or blank for the margin's. */
+  breaks?: { qty: number; unitPrice?: number | null }[];
 };
 
-/** Price = cost / (1 - margin). A 30% margin on $70 cost is $100. */
+/** Price = cost / (1 - margin), to the cent (`roundPrice`). A 30% margin on $70 cost is $100. */
 export function priceFromCost(line: QuoteLineInput): number {
   const cost =
     Number(line.materialCost ?? 0) +
@@ -53,7 +66,7 @@ export function priceFromCost(line: QuoteLineInput): number {
     Number(line.overheadCost ?? 0);
   const margin = Math.min(99, Math.max(0, Number(line.marginPct ?? 0)));
   if (cost === 0) return round4(Number(line.unitPrice ?? 0));
-  return round4(cost / (1 - margin / 100));
+  return roundPrice(cost / (1 - margin / 100));
 }
 
 /** Extended amount of a line after its discount. */
@@ -109,6 +122,22 @@ export async function priceHintsFor(db: DbOrTx, orgId: string, customerId: strin
     .select()
     .from(customerPrices)
     .where(and(eq(customerPrices.orgId, orgId), customerId ? or(eq(customerPrices.customerId, customerId), isNull(customerPrices.customerId))! : isNull(customerPrices.customerId)));
+  return hintsFrom(rows, customerId, date);
+}
+
+/**
+ * The price hints for every customer at once ("" for a customer with no list of its own),
+ * so a form can follow whichever customer is picked without loading again.
+ */
+export async function priceHintsByCustomer(db: DbOrTx, orgId: string, date: string): Promise<Record<string, Record<string, PriceHint>>> {
+  const rows = await db.select().from(customerPrices).where(eq(customerPrices.orgId, orgId));
+  const out: Record<string, Record<string, PriceHint>> = { "": hintsFrom(rows, null, date) };
+  for (const c of new Set(rows.map((r) => r.customerId).filter((x): x is string => !!x))) out[c] = hintsFrom(rows, c, date);
+  return out;
+}
+
+function hintsFrom(all: (typeof customerPrices.$inferSelect)[], customerId: string | null, date: string): Record<string, PriceHint> {
+  const rows = all.filter((r) => !r.customerId || r.customerId === customerId);
   const byItem: Record<string, { own: Map<number, number>; general: Map<number, number> }> = {};
   for (const r of rows) {
     if (r.validFrom && r.validFrom > date) continue;
@@ -170,10 +199,10 @@ export async function createQuote(
       notes: input.notes ?? null,
     })
     .returning();
-  await replaceQuoteLines(db, actor, quote.id, input.lines);
+  const lines = await replaceQuoteLines(db, actor, quote.id, input.lines);
   await audit(db, { ...actor, action: "quote.create", entityType: "quote", entityId: quote.id });
   if (input.leadId) await moveLead(db, actor.orgId, input.leadId, "quoting", input.customerId);
-  return quote;
+  return { ...quote, lines };
 }
 
 /** Edit a quote; a sent quote becomes the next revision. */
@@ -204,49 +233,102 @@ export async function updateQuote(
       updatedAt: new Date(),
     })
     .where(eq(quotes.id, quoteId));
-  await replaceQuoteLines(db, actor, quoteId, input.lines);
+  const lines = await replaceQuoteLines(db, actor, quoteId, input.lines);
   await audit(db, { ...actor, action: "quote.update", entityType: "quote", entityId: quoteId, data: { revision } });
+  return lines;
 }
 
+/**
+ * Save a quote's lines. A line for a part not in Items yet is costed from its
+ * estimate here, on the server, the way its routing and BOM will cost it once
+ * won; a line naming an item with no cost at all (an import, the assistant,
+ * another program) takes the item's own cost build-up, so the margin is never
+ * a made-up 100%. Other quantities are priced the same way at their quantity.
+ * Lines keep their ids, so drawings attached to them stay; files on lines
+ * that were removed go with them. Returns the saved lines in order.
+ */
 export async function replaceQuoteLines(db: DbOrTx, actor: Actor, quoteId: string, input: QuoteLineInput[]) {
+  const before = await db.select({ id: quoteLines.id }).from(quoteLines).where(and(eq(quoteLines.quoteId, quoteId), eq(quoteLines.orgId, actor.orgId)));
+  const had = new Set(before.map((r) => r.id));
   await db.delete(quoteLines).where(and(eq(quoteLines.quoteId, quoteId), eq(quoteLines.orgId, actor.orgId)));
-  // A line that names an item but arrives with no cost at all (an import, the assistant, another program) takes the
-  // item's own cost build-up, so the margin on the quote is never a made-up 100%. The quote form sends its own figures.
+  const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, actor.orgId));
+  const overheadPct = Number(org?.settings.overheadPct ?? 0);
+  const rates = input.some((l) => !l.itemId && l.estimate) ? await workCenterRates(db, actor.orgId) : {};
   const uncosted = (l: QuoteLineInput) => !!l.itemId && l.materialCost == null && l.laborCost == null && l.outsideCost == null && l.overheadCost == null;
-  const lines: QuoteLineInput[] = [];
-  if (input.some(uncosted)) {
-    const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, actor.orgId));
-    const overheadPct = Number(org?.settings.overheadPct ?? 0);
-    for (const l of input) {
-      if (!uncosted(l)) lines.push(l);
-      else lines.push({ ...l, ...(await estimateLine(db, actor.orgId, l.itemId as string, Number(l.qty), overheadPct).catch(() => ({}))) });
-    }
-  } else lines.push(...input);
+  const made = new Set(
+    input.some((l) => l.itemId && l.breaks?.length)
+      ? (await db.select({ id: items.id }).from(items).where(and(eq(items.orgId, actor.orgId), inArray(items.id, input.map((l) => l.itemId).filter((x): x is string => !!x)), inArray(items.type, ["make", "phantom"])))).map((r) => r.id)
+      : [],
+  );
+  const used = new Set<string>();
   let subtotal = 0;
-  const rows = lines.map((l, i) => {
-    const unitPrice = l.unitPrice && l.unitPrice > 0 ? round4(l.unitPrice) : priceFromCost(l);
+  const rows = [];
+  for (const [i, l] of input.entries()) {
+    const qty = Number(l.qty);
+    let costs = { materialCost: Number(l.materialCost ?? 0), laborCost: Number(l.laborCost ?? 0), outsideCost: Number(l.outsideCost ?? 0), overheadCost: Number(l.overheadCost ?? 0) };
+    let estimate: Estimate | null = null;
+    let model: CostModel | null = null;
+    const partNo = l.itemId ? null : (l.partNo ?? "").trim() || null;
+    if (!l.itemId) {
+      estimate = await settleEstimate(db, actor.orgId, l.estimate ?? null, overheadPct);
+      if (estimate && !partNo) throw new SalesError(`Line ${i + 1} (${l.description}) has an estimate: give the part its number, which it keeps when the quote is won.`);
+      if (partNo) {
+        const taken = await itemWithSku(db, actor.orgId, partNo);
+        if (taken) throw new SalesError(`${taken.sku} is already in Items (${taken.name}). Pick it on line ${i + 1} instead of typing its number.`);
+      }
+      if (estimate) {
+        model = estimateModel(estimate, rates);
+        const c = costAt(model, qty, overheadPct);
+        costs = { materialCost: c.material, laborCost: c.labor, outsideCost: c.outside, overheadCost: c.overhead };
+      }
+    } else if (uncosted(l)) {
+      costs = await estimateLine(db, actor.orgId, l.itemId, qty, overheadPct).catch(() => costs);
+    }
+    const marginPct = Number(l.marginPct ?? 0);
+    const unitPrice = l.unitPrice && l.unitPrice > 0 ? round4(l.unitPrice) : priceFromCost({ ...l, ...costs, marginPct });
+    const main: CostBreakdown = { material: round4(costs.materialCost), labor: round4(costs.laborCost), outside: round4(costs.outsideCost), overhead: round4(costs.overheadCost), total: round4(costs.materialCost + costs.laborCost + costs.outsideCost + costs.overheadCost) };
+    // Other quantities: the setup shared by each run where the line has a cost build-up; else the line's price.
+    const wanted = [...new Map((l.breaks ?? []).filter((b) => Number(b.qty) > 0 && Number(b.qty) !== qty).map((b) => [Number(b.qty), b])).values()].sort((a, b) => Number(a.qty) - Number(b.qty)).slice(0, 4);
+    const breaks: QuoteBreak[] = [];
+    for (const b of wanted) {
+      const q = Number(b.qty);
+      const typed = Number(b.unitPrice) > 0 ? Number(b.unitPrice) : null;
+      if (model) breaks.push(breakAt(costAt(model, q, overheadPct), q, marginPct, typed));
+      else if (l.itemId && made.has(l.itemId)) breaks.push(breakAt(await rollUpCost(db, actor.orgId, l.itemId, { overheadPct }, q).catch(() => main), q, marginPct, typed));
+      else breaks.push(breakAt(main, q, marginPct, typed ?? unitPrice));
+    }
     const discountPct = Number(l.discountPct ?? 0);
-    subtotal += lineAmount(Number(l.qty), unitPrice, discountPct);
-    return {
+    subtotal += lineAmount(qty, unitPrice, discountPct);
+    const id = l.id && had.has(l.id) && !used.has(l.id) ? l.id : null;
+    if (id) used.add(id);
+    rows.push({
+      ...(id ? { id } : {}),
       orgId: actor.orgId,
       quoteId,
       lineNo: i + 1,
       itemId: l.itemId ?? null,
       description: l.description,
-      qty: Number(l.qty),
-      materialCost: round4(Number(l.materialCost ?? 0)),
-      laborCost: round4(Number(l.laborCost ?? 0)),
-      outsideCost: round4(Number(l.outsideCost ?? 0)),
-      overheadCost: round4(Number(l.overheadCost ?? 0)),
-      marginPct: Number(l.marginPct ?? 0),
+      qty,
+      materialCost: main.material,
+      laborCost: main.labor,
+      outsideCost: main.outside,
+      overheadCost: main.overhead,
+      marginPct,
       unitPrice,
       leadTimeDays: Number(l.leadTimeDays ?? 14),
       discountPct,
       notes: l.notes ?? null,
-    };
-  });
-  if (rows.length) await db.insert(quoteLines).values(rows);
+      partNo,
+      revision: l.itemId ? null : (l.revision ?? "").trim() || null,
+      estimate,
+      breaks,
+    });
+  }
+  const saved = rows.length ? await db.insert(quoteLines).values(rows).returning() : [];
+  const gone = [...had].filter((id) => !used.has(id));
+  if (gone.length) await db.delete(attachments).where(and(eq(attachments.orgId, actor.orgId), eq(attachments.entityType, "quote-line"), inArray(attachments.entityId, gone)));
   await db.update(quotes).set({ subtotal: round4(subtotal), updatedAt: new Date() }).where(eq(quotes.id, quoteId));
+  return saved.sort((a, b) => a.lineNo - b.lineNo);
 }
 
 export async function setQuoteStatus(
@@ -314,21 +396,50 @@ export async function expireQuotes(db: DbOrTx, orgId: string, asOf: string) {
   return rows.length;
 }
 
-/** Accepting a quote creates the sales order with the same lines and prices. */
-export async function acceptQuote(db: DbOrTx, actor: Actor, quoteId: string, customerPo?: string | null) {
+/**
+ * Accepting a quote creates the sales order with the same lines and prices.
+ * Where a line was priced at more than one quantity, `qtys` names the one the
+ * customer ordered (line id → quantity); it becomes the line's own and the
+ * others stay beside it. A part not in Items yet becomes the part, with its
+ * routing and material from the estimate; a charge with no part number becomes
+ * a service item; drawings on the lines go to the parts.
+ */
+export async function acceptQuote(db: DbOrTx, actor: Actor, quoteId: string, customerPo?: string | null, opts: { qtys?: Record<string, number> } = {}) {
   const [quote] = await db
     .select()
     .from(quotes)
     .where(and(eq(quotes.id, quoteId), eq(quotes.orgId, actor.orgId)));
   if (!quote) throw new SalesError("Quote not found");
   if (quote.convertedOrderId) throw new SalesError("Quote already converted");
-  const lines = await db.select().from(quoteLines).where(eq(quoteLines.quoteId, quoteId)).orderBy(asc(quoteLines.lineNo));
-  const missing = lines.filter((l) => !l.itemId);
-  if (missing.length) {
-    throw new SalesError(
-      `Line ${missing[0].lineNo} (${missing[0].description}) has no item. Create the item and set it on the quote line before converting.`,
-    );
+  let lines = await db.select().from(quoteLines).where(eq(quoteLines.quoteId, quoteId)).orderBy(asc(quoteLines.lineNo));
+  let swapped = false;
+  for (const l of lines) {
+    const want = Number(opts.qtys?.[l.id] ?? l.qty);
+    if (want === Number(l.qty)) continue;
+    const b = l.breaks.find((x) => Number(x.qty) === want);
+    if (!b) throw new SalesError(`Line ${l.lineNo} (${l.description}) was not quoted at ${want}.`);
+    const own: QuoteBreak = { qty: Number(l.qty), unitPrice: Number(l.unitPrice), materialCost: Number(l.materialCost), laborCost: Number(l.laborCost), outsideCost: Number(l.outsideCost), overheadCost: Number(l.overheadCost) };
+    const rest = [...l.breaks.filter((x) => x !== b), own].sort((x, y) => x.qty - y.qty);
+    await db
+      .update(quoteLines)
+      .set({ qty: b.qty, unitPrice: b.unitPrice, materialCost: b.materialCost, laborCost: b.laborCost, outsideCost: b.outsideCost, overheadCost: b.overheadCost, breaks: rest, updatedAt: new Date() })
+      .where(eq(quoteLines.id, l.id));
+    swapped = true;
   }
+  if (swapped) {
+    lines = await db.select().from(quoteLines).where(eq(quoteLines.quoteId, quoteId)).orderBy(asc(quoteLines.lineNo));
+    const subtotal = lines.reduce((s, l) => s + lineAmount(Number(l.qty), Number(l.unitPrice), Number(l.discountPct)), 0);
+    await db.update(quotes).set({ subtotal: round4(subtotal), updatedAt: new Date() }).where(eq(quotes.id, quoteId));
+  }
+  const toItem = new Map<string, string>();
+  for (const l of lines) {
+    if (!l.itemId) {
+      l.itemId = l.partNo?.trim() ? await makePartFromLine(db, actor, l) : await chargeItemFor(db, actor, l);
+      await db.update(quoteLines).set({ itemId: l.itemId, updatedAt: new Date() }).where(eq(quoteLines.id, l.id));
+    }
+    toItem.set(l.id, l.itemId);
+  }
+  await copyLineDrawings(db, actor.orgId, toItem);
   const maxLead = Math.max(0, ...lines.map((l) => l.leadTimeDays));
   const orderDate = new Date().toISOString().slice(0, 10);
   const promised = new Date(Date.now() + maxLead * 86_400_000).toISOString().slice(0, 10);

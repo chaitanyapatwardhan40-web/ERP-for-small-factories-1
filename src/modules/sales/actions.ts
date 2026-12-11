@@ -8,7 +8,6 @@ import { requireOrg, assertCan } from "@/lib/tenancy";
 import { bool, formLines, formObject, optDate, optNum, optStr, pickAddress, reqStr, withFormErrors, dateStr } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
 import {
-  acceptQuote,
   addOrderLine,
   cancelOrder,
   cancelOrderLine,
@@ -23,9 +22,16 @@ import {
   updateOrderHeader,
   updateQuote,
   type OrderLineInput,
+  type QuoteLineInput,
 } from "./service";
+import { winQuote } from "./win";
+import type { Estimate } from "@/lib/estimate";
+import { attachSampleDrawing, attachStored, quoteLineOf, storeUpload, type StoredUpload } from "@/modules/documents/attach";
 
 const quoteLine = z.object({
+  id: optStr,
+  /** The row's place in the form, to find the drawing chosen on it. */
+  row: optStr,
   itemId: optStr,
   description: reqStr,
   qty: z.coerce.number().positive(),
@@ -38,37 +44,103 @@ const quoteLine = z.object({
   leadTimeDays: optNum,
   discountPct: optNum,
   notes: optStr,
+  partNo: optStr,
+  revision: optStr,
+  /** JSON from the form's estimate panel and its other quantities. */
+  estimate: optStr,
+  breaks: optStr,
 });
 
 const quoteHead = z.object({ id: optStr, leadId: optStr, customerId: reqStr, quoteDate: dateStr, validUntil: optDate, customerRfq: optStr, contactName: optStr, terms: optStr, discountPct: optNum, notes: optStr });
 
+function json<T>(s: string | undefined): T | null {
+  if (!s) return null;
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return null;
+  }
+}
+
+type FormLine = z.infer<typeof quoteLine>;
+
+function toQuoteLines(lines: FormLine[]): QuoteLineInput[] {
+  return lines.map((l) => {
+    const breaks = json<{ qty: unknown; unitPrice?: unknown }[]>(l.breaks);
+    return {
+      ...l,
+      itemId: l.itemId || null,
+      estimate: json<Estimate>(l.estimate),
+      breaks: Array.isArray(breaks) ? breaks.map((b) => ({ qty: Number(b?.qty), unitPrice: b?.unitPrice == null || b.unitPrice === "" ? null : Number(b.unitPrice) })).filter((b) => b.qty > 0) : [],
+    };
+  });
+}
+
+/** Drawings chosen on the form's lines, stored before the quote is saved: the row they were chosen on → the stored file. */
+async function storeLineDrawings(orgId: string, formData: FormData, lines: FormLine[]) {
+  const out = new Map<number, StoredUpload>();
+  for (const [k, l] of lines.entries()) {
+    const file = formData.get(`lines[${l.row ?? k}][drawing]`);
+    if (file instanceof File && file.size > 0) out.set(k, await storeUpload(orgId, file));
+  }
+  return out;
+}
+
+async function saveQuote(formData: FormData, quoteId: string | null) {
+  const ctx = await requireOrg();
+  assertCan(ctx, "sales.edit");
+  const head = quoteHead.parse(formObject(formData));
+  const lines = z.array(quoteLine).min(1, "Add at least one line").parse(formLines(formData));
+  const files = await storeLineDrawings(ctx.orgId, formData, lines);
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    let id = quoteId;
+    let saved;
+    if (id) saved = await updateQuote(tx, ctx, id, { ...head, lines: toQuoteLines(lines) });
+    else {
+      const q = await createQuote(tx, ctx, { ...head, lines: toQuoteLines(lines) });
+      id = q.id;
+      saved = q.lines;
+    }
+    for (const [k, f] of files) if (saved[k]) await attachStored(tx, ctx, "quote-line", saved[k].id, f, { kind: "drawing", revision: saved[k].revision ?? "A" });
+    return id;
+  });
+}
+
 export async function createQuoteAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
-    const ctx = await requireOrg();
-    assertCan(ctx, "sales.edit");
-    const head = quoteHead.parse(formObject(formData));
-    const lines = z.array(quoteLine).min(1, "Add at least one line").parse(formLines(formData));
-    const db = await getDb();
-    const quote = await db.transaction((tx) =>
-      createQuote(tx, ctx, {
-        ...head,
-        lines: lines.map((l) => ({ ...l, itemId: l.itemId || null })),
-      }),
-    );
-    redirect(`/quotes/${quote.id}`);
+    const id = await saveQuote(formData, null);
+    redirect(`/quotes/${id}`);
   });
 }
 
 export async function updateQuoteAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
+    const id = String(formData.get("id") ?? "");
+    if (!id) throw new Error("Missing quote id");
+    await saveQuote(formData, id);
+    redirect(`/quotes/${id}`);
+  });
+}
+
+/** A drawing for one line of a quote, from the quote's page. */
+export async function lineDrawingAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "sales.edit");
-    const head = quoteHead.parse(formObject(formData));
-    if (!head.id) throw new Error("Missing quote id");
-    const lines = z.array(quoteLine).min(1, "Add at least one line").parse(formLines(formData));
+    const input = z.object({ lineId: reqStr, revision: optStr, sample: optStr }).parse(formObject(formData));
     const db = await getDb();
-    await db.transaction((tx) => updateQuote(tx, ctx, head.id!, { ...head, lines: lines.map((l) => ({ ...l, itemId: l.itemId || null })) }));
-    redirect(`/quotes/${head.id}`);
+    const line = await quoteLineOf(db, ctx.orgId, input.lineId);
+    if (input.sample) {
+      await attachSampleDrawing(db, ctx, line);
+    } else {
+      const file = formData.get("file");
+      if (!(file instanceof File) || file.size === 0) return { error: "Choose the drawing first." };
+      const stored = await storeUpload(ctx.orgId, file);
+      await attachStored(db, ctx, "quote-line", line.id, stored, { kind: "drawing", revision: input.revision || line.revision || "A" });
+    }
+    revalidatePath(`/quotes/${line.quoteId}`);
+    return { ok: "Drawing attached." };
   });
 }
 
@@ -83,14 +155,22 @@ export async function quoteStatusAction(formData: FormData) {
   revalidatePath(`/quotes/${id}`);
 }
 
+/**
+ * Won it: the order, any new part with its routing and material, the credit
+ * check and the jobs, in one step. The quantity ordered is chosen per line
+ * where the line was priced at more than one (qty_<lineId>).
+ */
 export async function acceptQuoteAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "sales.edit");
-    const input = z.object({ id: reqStr, customerPo: optStr }).parse(formObject(formData));
+    const raw = formObject(formData);
+    const input = z.object({ id: reqStr, customerPo: optStr }).parse(raw);
+    const qtys: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw)) if (k.startsWith("qty_") && Number(v) > 0) qtys[k.slice(4)] = Number(v);
     const db = await getDb();
-    const order = await db.transaction((tx) => acceptQuote(tx, ctx, input.id, input.customerPo ?? null));
-    redirect(`/orders/${order.id}`);
+    const won = await db.transaction((tx) => winQuote(tx, ctx, input.id, { customerPo: input.customerPo ?? null, qtys }));
+    redirect(`/orders/${won.order.id}`);
   });
 }
 

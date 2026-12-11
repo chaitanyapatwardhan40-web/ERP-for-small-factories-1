@@ -29,9 +29,9 @@ the assistant not to offer the screen. `labelsFor`, `typeLabel` and `keepsStock`
 and the tests pages use. A mode hides; it never deletes or blocks a service function. Pages read
 the modes with `orgModes` / `orgProfile` and branch in JSX; services stay mode-free, with two
 exceptions that follow from "no work orders": shipping a `make` item uses up its recipe, and such
-an item is never a backorder. Guides (`business.ts`: job shops and contract manufacturing in public, the
-older trading and services ones kept for those companies), walkthrough paths
-(`walkthrough.ts`) and help entries (`help.ts`, tagged with `modes` and `path`) are data; a test
+an item is never a backorder. Guides (`business.ts`: job shops and contract manufacturing), walkthrough paths
+(`walkthrough.ts`: one per sample shop; `pathFor` gives the job-shop path to machining,
+fabrication, molding and other, the contract manufacturing one to the rest) and help entries (`help.ts`, tagged with `modes` and `path`) are data; a test
 checks that every screen a guide or a walkthrough step points at is in that trade's menu.
 
 ## Projects (`src/modules/projects`)
@@ -69,8 +69,8 @@ once a day after `PUT_BACK_HOUR` (07:00 server time), or straight away if a day 
 samples are put back as built, under the seed's advisory lock; otherwise, when the date has
 changed, their rows move forward in place. Putting back replaces every company a demo account
 belongs to: the samples by the image (their rows emptied children first, the company row kept so
-sessions stay valid), practice copies and extra companies removed, shared companies only lose the
-demo accounts. Demo people are matched by email, so a rebuilt image with new ids keeps them.
+sessions stay valid), practice copies and extra companies removed (a sample the image no longer
+has among them), shared companies only lose the demo accounts. Demo people are matched by email, so a rebuilt image with new ids keeps them.
 `settings.demoResetOn` records the last put-back and `settings.demoImage` which build of the image
 (a short hash of the file) it came from: a server carrying a different build puts the samples back
 at once, so a deploy with new sample data does not wait for the night. Devices set up for the
@@ -91,9 +91,29 @@ query. A BOM line may name the routing step it is used at (`op_seq`, blank = the
 routing step may be marked `backflush`; both are copied to the work order.
 
 ## Sales (`src/modules/sales`)
-Quote: draft → sent → accepted | lost | expired. Accepting creates the order (every line needs an
-item), or a project where projects are switched on. A line that names an item and arrives with no
-cost figures takes the item's cost build-up at the line's quantity (`estimateLine`). Order: draft → confirmed → in_production → partially_shipped → shipped → invoiced → closed,
+Quote: draft → sent → accepted | lost | expired. A line names an item, or is a new part (a part
+number and revision not in Items, with an `estimate` of material, steps and quantities), or a
+charge (no part number). `replaceQuoteLines` keeps the ids of lines it is given back (so their
+drawings stay) and deletes the attachments of lines removed. It costs a new part's line on the
+server from its estimate (`settleEstimate`: stock at its Items cost, a made item at its rolled-up
+cost, stock typed by name matched to a buy item of that name; this company's work centers and
+vendors only; at most 20 material rows and 30 steps) and each other quantity in `breaks` from the
+same model (`estimateModel`, `src/lib/estimate.ts`), a made item's from `rollUpCost`, anything else
+at the line's price. A price from the margin is rounded with `roundPrice` (to the cent, to a
+hundredth of a cent under a dollar), on the form and the server alike. An estimate with no part
+number, or with a part number already in Items, is refused. A line that names an item and arrives with no cost figures takes the item's cost build-up
+at the line's quantity (`estimateLine`). Accepting creates the order, or a project where projects
+are switched on. `acceptQuote` takes the quantity won on each line (`qtys`; the line's own by
+default, else one of its breaks, which swaps places with it) and makes the items the lines lack:
+the new part (`makePartFromLine`: a make item with the revision, the part number as drawing
+number, the line's price, quantity as batch size and lead time, a BOM and a routing at revision A
+from the estimate, the standard cost refreshed), a stock item for material typed by name (or the
+buy item of that name), a service item for a charge (`chargeItemFor`); the lines' drawings are
+copied to the items. `winQuote` accepts, confirms (a credit hold leaves the order a draft and
+returns the reason) and makes the work orders, in the caller's transaction. `partHistories` gives
+each part's last sale, overall and per customer, and its last complete or closed work order's hours
+by step against the plan. `priceHintsByCustomer` gives the forms each customer's price breaks, their
+own list over the general one. Order: draft → confirmed → in_production → partially_shipped → shipped → invoiced → closed,
 or cancelled (not after shipping). Line changes after confirmation are logged in `order_changes`.
 Status is recomputed from line quantities.
 
@@ -130,7 +150,9 @@ turns into a question and a "Post anyway" button that resubmits with `force=1`.
 ## Shipping and billing (`src/modules/shipping`)
 Shipment: draft → shipped (stock out at average cost, COGS). Where work orders are switched off a
 `make` item is a recipe: shipping it moves its ingredients out instead of the item itself.
-Invoice from a shipment at order prices (+ tax unless customer is exempt): issued → paid | void. Payments post cash/AR. Vendor payments post
+Invoice from a shipment at order prices (+ tax unless customer is exempt), worked out in cents:
+each line amount, the freight and the tax are rounded to the cent and the total is their sum:
+issued → paid | void. Payments post cash/AR. Vendor payments post
 AP/cash. AR/AP aging in 30-day buckets.
 
 ## Books (`src/modules/books`)

@@ -1,12 +1,12 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
-import { customers, employees, items, locations, vendors } from "@/lib/db/schema";
+import { customers, employees, items, locations, vendors, workCenters } from "@/lib/db/schema";
 import type { PickItem } from "@/components/forms/line-editor";
 
 /** Lightweight lists for selects. Small shops have hundreds of items, not millions. */
 export async function pickItems(db: DbOrTx, orgId: string): Promise<PickItem[]> {
   const rows = await db
-    .select({ id: items.id, sku: items.sku, name: items.name, type: items.type, salesPrice: items.salesPrice, standardCost: items.standardCost, lastCost: items.lastCost, avgCost: items.avgCost })
+    .select({ id: items.id, sku: items.sku, name: items.name, type: items.type, uom: items.uom, revision: items.revision, salesPrice: items.salesPrice, standardCost: items.standardCost, lastCost: items.lastCost, avgCost: items.avgCost })
     .from(items)
     .where(and(eq(items.orgId, orgId), eq(items.status, "active")))
     .orderBy(asc(items.sku));
@@ -15,6 +15,12 @@ export async function pickItems(db: DbOrTx, orgId: string): Promise<PickItem[]> 
 
 export async function pickCustomers(db: DbOrTx, orgId: string) {
   return db.select({ id: customers.id, name: customers.name, code: customers.code }).from(customers).where(and(eq(customers.orgId, orgId), eq(customers.active, true))).orderBy(asc(customers.name));
+}
+
+/** Work centers with their rates, for pricing an estimate's steps. */
+export async function pickWorkCenters(db: DbOrTx, orgId: string) {
+  const rows = await db.select({ id: workCenters.id, code: workCenters.code, name: workCenters.name, rate: workCenters.hourlyRate }).from(workCenters).where(and(eq(workCenters.orgId, orgId), eq(workCenters.active, true))).orderBy(asc(workCenters.code));
+  return rows.map((r) => ({ ...r, rate: Number(r.rate) }));
 }
 
 export async function pickVendors(db: DbOrTx, orgId: string) {

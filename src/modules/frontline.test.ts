@@ -2,6 +2,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import { createTestDb, type Db } from "@/lib/db";
 import { putBackSamples, readImage } from "@/lib/db/sample-image";
+import { JOB_SHOP } from "@/lib/db/seed-jobshop";
+import { demoUsers, seedServices } from "@/lib/db/fixtures/older-trades";
 import { bomLines, bomRevisions, employees, inventoryTransactions, items, journalEntries, locations, orgs, routingOperations, routings, users, workOrderMaterials } from "@/lib/db/schema";
 import { onHand } from "@/modules/inventory/service";
 import { addDays, today } from "@/lib/money";
@@ -331,7 +333,7 @@ describe("the front line: PINs, devices, scanned codes", () => {
     expect((await resolveCode(db, orgId, "main"))?.go).toBe(`/go/location/${main}`);
     expect(await resolveCode(db, orgId, "NOT-A-THING")).toBeNull();
     // Another company's numbers open nothing here.
-    const [other] = await db.select().from(orgs).where(eq(orgs.name, "Tidewater Restaurant Supply"));
+    const [other] = await db.select().from(orgs).where(eq(orgs.name, JOB_SHOP));
     const [theirs] = await db.select().from(salesOrders).where(eq(salesOrders.orgId, other.id)).limit(1);
     const hit = await resolveCode(db, orgId, theirs.number);
     expect(hit === null || hit.id !== theirs.id).toBe(true);
@@ -382,7 +384,8 @@ describe("work in process and unbilled work", () => {
   it("lists unbilled hours and expenses by project, at cost and at what they bill", async () => {
     const { unbilledByProject, unbilledLedgerForProject } = await import("@/modules/reports/wip");
     const { listProjects } = await import("@/modules/projects/service");
-    const [svc] = await db.select().from(orgs).where(eq(orgs.name, "Brightline Electric"));
+    // A contractor's projects, beside the sample shops.
+    const svc = await seedServices(db, await demoUsers(db));
     const rows = await unbilledByProject(db, svc.id);
     expect(rows.length).toBeGreaterThan(0);
     const projects = await listProjects(db, svc.id);
@@ -392,7 +395,7 @@ describe("work in process and unbilled work", () => {
       const l = await unbilledLedgerForProject(db, svc.id, r.projectId);
       expect(l!.rows.reduce((s, x) => s + x.bill, 0)).toBeCloseTo(r.bill, 1);
     }
-  });
+  }, 120_000);
 });
 
 describe("issuing a job by hand", () => {

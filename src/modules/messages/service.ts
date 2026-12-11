@@ -3,7 +3,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { customers, invoiceLines, invoices, messages, orgs, purchaseOrderLines, purchaseOrders, quoteLines, quotes, salesOrderLines, salesOrders, vendors, type MessageStatus } from "@/lib/db/schema";
 import { audit } from "@/lib/audit";
-import { fmtDate, fmtMoney, fmtQty, round4 } from "@/lib/money";
+import { fmtDate, fmtMoney, fmtQty, round4, fmtUnitPrice } from "@/lib/money";
 import { customerStatement } from "@/modules/shipping/service";
 import { poTotal } from "@/modules/purchasing/service";
 import { emailConfigured, resendSender, type Sender } from "./provider";
@@ -256,7 +256,7 @@ export function composeDocumentEmail(doc: DocSummary, company: string, link: str
   const rows = doc.lines
     .map(
       (l) =>
-        `<tr><td style="padding:4px 8px;border-bottom:1px solid #e5e7eb">${esc(l.description)}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${fmtQty(l.qty)}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${fmtMoney(l.unitPrice)}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${fmtMoney(l.amount)}</td></tr>`,
+        `<tr><td style="padding:4px 8px;border-bottom:1px solid #e5e7eb">${esc(l.description)}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${fmtQty(l.qty)}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${fmtUnitPrice(l.unitPrice)}</td><td style="padding:4px 8px;border-bottom:1px solid #e5e7eb;text-align:right">${fmtMoney(l.amount)}</td></tr>`,
     )
     .join("");
   const pay = doc.payLinkUrl
@@ -270,7 +270,7 @@ export function composeDocumentEmail(doc: DocSummary, company: string, link: str
 ${pay}<p><a href="${esc(link)}">View or print ${esc(doc.kind === "statement" ? "the statement" : `${doc.title.toLowerCase()} ${doc.number}`)}</a></p>
 ${doc.notes ? `<p style="color:#555">${esc(doc.notes)}</p>` : ""}
 <p>${esc(company)}</p></div>`;
-  const text = `${opening}\n\n${doc.lines.map((l) => `${l.description}  ${fmtQty(l.qty)} x ${fmtMoney(l.unitPrice)} = ${fmtMoney(l.amount)}`).join("\n")}\nTotal ${fmtMoney(doc.total)}\n${doc.payLinkUrl ? `Pay by card: ${doc.payLinkUrl}\n` : ""}View or print: ${link}\n\n${company}`;
+  const text = `${opening}\n\n${doc.lines.map((l) => `${l.description}  ${fmtQty(l.qty)} x ${fmtUnitPrice(l.unitPrice)} = ${fmtMoney(l.amount)}`).join("\n")}\nTotal ${fmtMoney(doc.total)}\n${doc.payLinkUrl ? `Pay by card: ${doc.payLinkUrl}\n` : ""}View or print: ${link}\n\n${company}`;
   return { to: doc.partyEmail ?? "", subject, intro: opening, html, text };
 }
 

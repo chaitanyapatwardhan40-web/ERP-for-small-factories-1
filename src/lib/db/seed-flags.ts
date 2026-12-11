@@ -1,17 +1,16 @@
 /**
  * For checkpoint 8 in the sample companies: what the flags on Today look for.
- * A vendor whose last deliveries came late, with an order due next week, at
- * the factory and the wholesaler; a work order running over its hours; a
- * project using its hours faster than its tasks get done. (A customer paying more slowly, and
- * parts used faster than their reorder points allow for, are in the
- * wholesaler's data already.)
+ * A vendor whose last deliveries came late, with an order due next week, in
+ * both shops; a work order running over its hours, in both. (A customer paying more
+ * slowly, and parts used faster than their reorder points allow for, are in
+ * the job shop's data already.)
  */
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DbOrTx } from "./index";
-import { employees, items, locations, memberships, orgs, projectTasks, projects, purchaseOrderLines, purchaseOrders, receipts, vendorItems, workCenters, workOrderOperations, workOrders } from "./schema";
+import { employees, items, locations, memberships, orgs, purchaseOrderLines, purchaseOrders, receipts, vendorItems, workCenters, workOrderOperations, workOrders } from "./schema";
+import { JOB_SHOP } from "./seed-jobshop";
 import { createBillFromPo, createPurchaseOrder, payBill, receivePurchaseOrder, setPoStatus } from "@/modules/purchasing/service";
 import { recordLabor } from "@/modules/production/service";
-import { toggleTask } from "@/modules/projects/service";
 import { addDays, round2, today } from "@/lib/money";
 
 async function actorOf(db: DbOrTx, orgName: string) {
@@ -107,35 +106,9 @@ async function jobOver(db: DbOrTx, orgName: string) {
   await recordLabor(db, actor, { operationId: pick.op.id, employeeId: emp.id, hours: round2(more - first), qtyGood: Number(pick.wo.qty) - Number(pick.op.qtyComplete), operationComplete: true });
 }
 
-/**
- * An active project well into its hours with its first task ticked off, the
- * rest still open: hours going faster than the tasks. One the walkthrough does
- * not use, so its numbers stay as it tells them.
- */
-async function projectOver(db: DbOrTx, orgName: string) {
-  const actor = await actorOf(db, orgName);
-  if (!actor) return;
-  const active = await db
-    .select({
-      p: projects,
-      // Spelled out: a select from one table leaves its columns unqualified, and "id" would be the inner table's.
-      hours: sql<number>`coalesce((select sum(e.hours) from time_entries e where e.project_id = "projects"."id"), 0)`.mapWith(Number),
-    })
-    .from(projects)
-    .where(and(eq(projects.orgId, actor.orgId), eq(projects.status, "active"), sql`${projects.budgetHours} between 40 and 240`));
-  const fits = [];
-  for (const r of active) {
-    const tasks = await db.select().from(projectTasks).where(eq(projectTasks.projectId, r.p.id)).orderBy(asc(projectTasks.seq));
-    const burn = r.hours / Number(r.p.budgetHours);
-    if (tasks.length >= 3 && !tasks.some((t) => t.done || Number(t.estimatedHours) > 0) && burn >= 0.6 && burn <= 0.95) fits.push({ ...r, burn, first: tasks[0] });
-  }
-  const pick = fits.sort((a, b) => a.burn - b.burn)[0];
-  if (pick) await toggleTask(db, actor, pick.first.id);
-}
-
 export async function seedFlags(db: DbOrTx) {
   await lateVendor(db, "Northline Kitting & Assembly");
-  await lateVendor(db, "Tidewater Restaurant Supply");
+  await lateVendor(db, JOB_SHOP);
   await jobOver(db, "Northline Kitting & Assembly");
-  await projectOver(db, "Brightline Electric");
+  await jobOver(db, JOB_SHOP);
 }

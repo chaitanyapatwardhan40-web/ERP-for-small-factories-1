@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { createTestDb, type Db } from "@/lib/db";
 import { auditLog, customers, employees, users } from "@/lib/db/schema";
 import { seedDemo } from "@/lib/db/seed";
+import { demoUsers, seedServices } from "@/lib/db/fixtures/older-trades";
 import { addDays, today } from "@/lib/money";
 import { createProject, logTime, toggleTask } from "@/modules/projects/service";
 import { interpret } from "@/modules/assistant/service";
@@ -24,14 +25,16 @@ beforeAll(async () => {
   db = await createTestDb();
   await seedDemo(db);
   for (const o of rows<{ id: string; t: string }>(await db.execute(sql`select id, settings->>'businessType' t from orgs`))) org[o.t] = o.id;
+  // A contractor beside the two shops, for the project flags.
+  org.services = (await seedServices(db, await demoUsers(db))).id;
   const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, "owner@kitwise.demo"));
   userId = u.id;
 }, 600_000);
 
 describe("flags", () => {
   it("finds each kind in the sample companies, with the numbers it rests on", async () => {
-    const trade = await flagsFor(db, org.wholesaler);
-    expect(kinds(trade)).toEqual(new Set(["slow_payer", "po_late", "going_short"]));
+    const trade = await flagsFor(db, org.machining);
+    expect(kinds(trade)).toEqual(new Set(["slow_payer", "po_late", "going_short", "job_cost"]));
     const slow = trade.find((f) => f.kind === "slow_payer")!;
     expect(slow.title).toMatch(/is paying more slowly$/);
     expect(slow.evidence).toMatch(/usually pay in \d+ days|took \d+ days to pay on average, against \d+ before/);
@@ -43,37 +46,32 @@ describe("flags", () => {
     expect(short.length).toBeLessThanOrEqual(3);
     for (const f of short) expect(f.evidence).toMatch(/on hand, using about .+ a day \(.+ in the last 4 weeks\)\. .+ takes \d+ days?, and .+\. It is not on the buy list/);
     // One of each kind comes first, so one kind cannot fill the card.
-    expect(new Set(trade.slice(0, 3).map((f) => f.kind)).size).toBe(3);
+    expect(new Set(trade.slice(0, 4).map((f) => f.kind)).size).toBe(4);
+    expect(trade.find((f) => f.kind === "slow_payer")!.title).toBe("Halvorsen Ag Equipment is paying more slowly");
 
     const make = await flagsFor(db, org.manufacturer);
     const job = make.find((f) => f.kind === "job_cost")!;
     expect(job.title).toMatch(/^WO-\d+ \(.+\) is running over its hours$/);
     expect(job.evidence).toMatch(/1 step done in [\d.]+ h against [\d.]+ h planned\. That is about \$[\d,.]+ over so far: the job now comes to \$[\d,.]+ against \$[\d,.]+ estimated \(\+\d+%\), a margin of \d+% instead of \d+%/);
     expect(make.some((f) => f.kind === "po_late" && /all of its last 4 orders/.test(f.evidence))).toBe(true);
-
-    const serve = await flagsFor(db, org.services);
-    const project = serve.find((f) => f.kind === "job_cost")!;
-    expect(project.title).toMatch(/^PRJ-\d+ .+ is using its hours faster than its tasks get done$/);
-    expect(project.evidence).toMatch(/^[\d.]+ h of the [\d.]+ h budget used \(\d+%\), with 1 of \d+ tasks done\. It is billed by the hour/);
-    expect(project.href).toMatch(/^\/projects\//);
   }, 60_000);
 
   it("puts a flag aside for two weeks, and shows it again after if it still holds", async () => {
-    const before = await flagsFor(db, org.wholesaler);
+    const before = await flagsFor(db, org.machining);
     const one = before[0];
-    const until = await dismissFlag(db, { orgId: org.wholesaler, userId }, one.key);
+    const until = await dismissFlag(db, { orgId: org.machining, userId }, one.key);
     expect(until).toBe(addDays(today(), 14));
-    expect((await flagsFor(db, org.wholesaler)).some((f) => f.key === one.key)).toBe(false);
-    expect((await flagsFor(db, org.wholesaler, { all: true })).some((f) => f.key === one.key)).toBe(true);
+    expect((await flagsFor(db, org.machining)).some((f) => f.key === one.key)).toBe(false);
+    expect((await flagsFor(db, org.machining, { all: true })).some((f) => f.key === one.key)).toBe(true);
     // Put aside twice: the later date stands, and there is still one row.
-    await dismissFlag(db, { orgId: org.wholesaler, userId }, one.key, 20);
+    await dismissFlag(db, { orgId: org.machining, userId }, one.key, 20);
     expect(rows<{ n: number }>(await db.execute(sql`select count(*)::int n from flag_dismissals where key = ${one.key}`))[0].n).toBe(1);
     // Three weeks on it is back, if it still holds then.
-    const later = await flagsFor(db, org.wholesaler, { asOf: addDays(today(), 21) });
-    expect(later.some((f) => f.key === one.key) || !(await flagsFor(db, org.wholesaler, { asOf: addDays(today(), 21), all: true })).some((f) => f.key === one.key)).toBe(true);
-    const [log] = await db.select().from(auditLog).where(and(eq(auditLog.orgId, org.wholesaler), eq(auditLog.action, "flag.dismiss")));
+    const later = await flagsFor(db, org.machining, { asOf: addDays(today(), 21) });
+    expect(later.some((f) => f.key === one.key) || !(await flagsFor(db, org.machining, { asOf: addDays(today(), 21), all: true })).some((f) => f.key === one.key)).toBe(true);
+    const [log] = await db.select().from(auditLog).where(and(eq(auditLog.orgId, org.machining), eq(auditLog.action, "flag.dismiss")));
     expect(log.data).toMatchObject({ key: one.key });
-    await expect(dismissFlag(db, { orgId: org.wholesaler, userId }, "anything:else")).rejects.toThrow();
+    await expect(dismissFlag(db, { orgId: org.machining, userId }, "anything:else")).rejects.toThrow();
   }, 60_000);
 
   it("flags a project with no task estimates when its hours go faster than its tasks", async () => {

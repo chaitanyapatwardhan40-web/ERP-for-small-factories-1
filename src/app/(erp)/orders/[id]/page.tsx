@@ -20,7 +20,7 @@ import { lineAmount, openReceivables } from "@/modules/sales/service";
 import { createWorkOrdersForOrderAction } from "@/modules/production/actions";
 import { shipInFullAction } from "@/modules/shipping/actions";
 import { formatAddress, usableAddress } from "@/lib/forms";
-import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today } from "@/lib/money";
+import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today, fmtUnitPrice } from "@/lib/money";
 import { MarginCard } from "@/components/margin-card";
 import { SendDocumentCard } from "@/components/forms/send-document";
 import { orderMargin } from "@/modules/reports/margin";
@@ -210,7 +210,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     </td>
                     <td className="num">{fmtQty(l.qtyInvoiced)}</td>
                     <td>{fmtDate(l.promisedDate)}</td>
-                    <td className="num">{fmtMoney(l.unitPrice)}</td>
+                    <td className="num">{fmtUnitPrice(l.unitPrice)}</td>
                     <td className="num">{Number(l.discountPct) ? `${Number(l.discountPct)}%` : ""}</td>
                     <td className="num">{fmtMoney(lineAmount(Number(l.qty) - Number(l.qtyCancelled), Number(l.unitPrice), Number(l.discountPct)))}</td>
                   </tr>

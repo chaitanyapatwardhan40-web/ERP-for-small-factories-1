@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { createTestDb, type Db } from "@/lib/db";
 import { attachments, auditLog, customers, documentReads, items, purchaseOrderLines, salesOrderLines, salesOrders, users, vendorBillLines, vendors } from "@/lib/db/schema";
 import { seedDemo } from "@/lib/db/seed";
+import { demoUsers, seedWholesaler } from "@/lib/db/fixtures/older-trades";
 import { pdfLines } from "./pdf";
 import { readFromLines } from "./text";
 import { renderDocPdf } from "./render";
@@ -16,6 +17,7 @@ import { submitPortalPo } from "@/modules/portal/service";
  */
 let db: Db;
 let make = "";
+let shop = "";
 let trade = "";
 let userId = "";
 const rows = <T>(r: unknown) => (r as { rows: T[] }).rows;
@@ -27,7 +29,9 @@ beforeAll(async () => {
   await seedDemo(db);
   const byType = rows<{ id: string; t: string }>(await db.execute(sql`select id, settings->>'businessType' t from orgs`));
   make = byType.find((o) => o.t === "manufacturer")!.id;
-  trade = byType.find((o) => o.t === "wholesaler")!.id;
+  shop = byType.find((o) => o.t === "machining")!.id;
+  // A wholesaler beside the two shops: customers who reorder the same products, for reading their POs.
+  trade = (await seedWholesaler(db, await demoUsers(db))).id;
   const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, "owner@kitwise.demo"));
   userId = u.id;
 }, 600_000);
@@ -36,9 +40,9 @@ const file = (name: string, data: Uint8Array, type = "application/pdf") => ({ na
 
 describe("a vendor's bill", () => {
   it("is read from its PDF with no model, matched to the vendor, the PO and its lines, and the price difference is pointed out", async () => {
-    const sample = (await sampleBill(db, trade))!;
+    const sample = (await sampleBill(db, shop))!;
     expect(sample).not.toBeNull();
-    const { read, again } = await readDocument(db, { orgId: trade, userId }, { kind: "bill", file: file(sample.filename, sample.data) }, { store: memStore });
+    const { read, again } = await readDocument(db, { orgId: shop, userId }, { kind: "bill", file: file(sample.filename, sample.data) }, { store: memStore });
     expect(again).toBe(false);
     expect(read).toMatchObject({ reader: "text", status: "ready", pages: 1, error: null });
     const doc = extractedOf(read);
@@ -56,12 +60,12 @@ describe("a vendor's bill", () => {
     expect(Math.abs(p.sums.total - (doc.total ?? 0))).toBeLessThan(0.01);
 
     // The same file again is the same read.
-    const twice = await readDocument(db, { orgId: trade, userId }, { kind: "bill", file: file(sample.filename, sample.data) }, { store: memStore });
+    const twice = await readDocument(db, { orgId: shop, userId }, { kind: "bill", file: file(sample.filename, sample.data) }, { store: memStore });
     expect(twice).toMatchObject({ again: true, read: { id: read.id } });
 
     // Confirmed as proposed: one bill at the vendor's prices, the difference posted, the file attached.
-    const before = rows<{ n: number }>(await db.execute(sql`select count(*)::int n from vendor_bills where org_id = ${trade}`))[0].n;
-    const bill = await confirmBillRead(db, { orgId: trade, userId }, read.id, {
+    const before = rows<{ n: number }>(await db.execute(sql`select count(*)::int n from vendor_bills where org_id = ${shop}`))[0].n;
+    const bill = await confirmBillRead(db, { orgId: shop, userId }, read.id, {
       vendorId: p.vendorId!,
       poId: p.poId,
       vendorRef: doc.number,
@@ -71,17 +75,17 @@ describe("a vendor's bill", () => {
       freight: doc.freight ?? 0,
       lines: p.lines.map((l) => ({ poLineId: l.poLineId, description: doc.lines[l.i].description, qty: l.qty, unitCost: l.unitCost })),
     });
-    expect(rows<{ n: number }>(await db.execute(sql`select count(*)::int n from vendor_bills where org_id = ${trade}`))[0].n).toBe(before + 1);
+    expect(rows<{ n: number }>(await db.execute(sql`select count(*)::int n from vendor_bills where org_id = ${shop}`))[0].n).toBe(before + 1);
     expect(Number(bill.total)).toBeCloseTo(doc.total!, 2);
     expect(bill.vendorRef).toBe(doc.number);
     const variance = p.lines.reduce((s, l) => s + l.qty * (l.unitCost - (l.poPrice ?? l.unitCost)), 0);
-    const posted = rows<{ amt: number }>(await db.execute(sql`select coalesce(sum(jl.debit - jl.credit), 0)::float amt from journal_lines jl join journal_entries je on je.id = jl.entry_id join accounts a on a.id = jl.account_id where je.org_id = ${trade} and je.source_id = ${bill.id} and a.subtype = 'cogs'`))[0].amt;
+    const posted = rows<{ amt: number }>(await db.execute(sql`select coalesce(sum(jl.debit - jl.credit), 0)::float amt from journal_lines jl join journal_entries je on je.id = jl.entry_id join accounts a on a.id = jl.account_id where je.org_id = ${shop} and je.source_id = ${bill.id} and a.subtype = 'cogs'`))[0].amt;
     expect(posted).toBeCloseTo(variance + (doc.freight ?? 0), 2);
     const [att] = await db.select().from(attachments).where(and(eq(attachments.entityType, "bill"), eq(attachments.entityId, bill.id)));
     expect(att).toMatchObject({ kind: "vendor-bill", filename: sample.filename });
     const [after] = await db.select().from(documentReads).where(eq(documentReads.id, read.id));
     expect(after).toMatchObject({ status: "confirmed", resultType: "bill", resultId: bill.id });
-    await expect(confirmBillRead(db, { orgId: trade, userId }, read.id, { vendorId: p.vendorId!, poId: null, vendorRef: null, billDate: doc.date!, dueDate: null, tax: 0, freight: 0, lines: [] })).rejects.toThrow(/already been recorded/);
+    await expect(confirmBillRead(db, { orgId: shop, userId }, read.id, { vendorId: p.vendorId!, poId: null, vendorRef: null, billDate: doc.date!, dueDate: null, tax: 0, freight: 0, lines: [] })).rejects.toThrow(/already been recorded/);
     // Nothing is left to bill on those lines, so the next bill would say so.
     const left = await db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, p.poId!));
     expect(left.filter((l) => l.lineType === "item").every((l) => Number(l.qtyBilled) <= Number(l.qtyReceived))).toBe(true);

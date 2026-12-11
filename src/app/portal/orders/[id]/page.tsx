@@ -4,7 +4,7 @@ import Link from "@/components/ui/link";
 import { getDb } from "@/lib/db";
 import { isUuid } from "@/lib/ids";
 import { Badge, Card, StatusBadge } from "@/components/ui/page";
-import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
+import { fmtDate, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
 import { PORTAL_COOKIE } from "@/modules/portal/token";
 import { portalOrder, portalWho } from "@/modules/portal/service";
 import { TRACKING_WORDS } from "@/modules/labels/easypost";
@@ -58,7 +58,7 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ id
                   <td>{l.description}</td>
                   <td className="num">{fmtQty(l.qty)}</td>
                   <td className="num">{fmtQty(l.qtyShipped)}</td>
-                  <td className="num">{fmtMoney(l.unitPrice)}</td>
+                  <td className="num">{fmtUnitPrice(l.unitPrice)}</td>
                 </tr>
               ))}
             </tbody>

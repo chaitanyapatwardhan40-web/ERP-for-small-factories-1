@@ -1,7 +1,7 @@
 /**
  * The seams in the sample companies: labels on the factory's recent parcels
  * with tracking as far as each has got, the customer portal switched on, the
- * wholesaler's order page with a few products and the orders it took, one
+ * job shop's order page with its own products and the orders it took, one
  * order from Shopify, and an accountant's login in every company.
  */
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -13,7 +13,8 @@ import { createOrder } from "@/modules/sales/service";
 import { findOrCreateWebCustomer } from "@/modules/webshop/service";
 import { sampleRates } from "@/modules/labels/sample";
 import { addDays, round4, today } from "@/lib/money";
-import type { DemoUsers } from "./seed-more";
+import type { DemoUsers } from "./seed";
+import { JOB_SHOP } from "./seed-jobshop";
 
 let seed = 66;
 const rnd = () => {
@@ -32,7 +33,7 @@ export async function seedSeams(db: DbOrTx, u: DemoUsers) {
   // An accountant who looks at every sample company and works only in the books.
   const [had] = await db.select().from(users).where(eq(users.email, "accountant@kitwise.demo"));
   const accountant = had ?? (await registerUser(db, { email: "accountant@kitwise.demo", name: "Ruth Okafor", password: "kitwise-demo" }));
-  const samples = await db.select({ id: orgs.id }).from(orgs).where(inArray(orgs.name, ["Northline Kitting & Assembly", "Tidewater Restaurant Supply", "Brightline Electric"]));
+  const samples = await db.select({ id: orgs.id }).from(orgs).where(inArray(orgs.name, ["Northline Kitting & Assembly", JOB_SHOP]));
   for (const o of samples) await db.insert(memberships).values({ orgId: o.id, userId: accountant.id, role: "accountant" }).onConflictDoNothing();
 
   // The factory's last parcels went out on labels bought here: tracking as far as each has got.
@@ -81,8 +82,8 @@ export async function seedSeams(db: DbOrTx, u: DemoUsers) {
     await postEvent(db, { orgId: northline.id, event: "shipping.label", amount: rate.amount, date: day, memo: `${rate.carrier} ${rate.service} label for ${s.number}`, sourceType: "label", sourceId: label.id });
   }
 
-  // Customers of the factory, the wholesaler and the contractor can sign in to see their orders and invoices.
-  for (const name of ["Northline Kitting & Assembly", "Tidewater Restaurant Supply", "Brightline Electric"]) {
+  // Customers of both shops can sign in to see their orders and invoices.
+  for (const name of ["Northline Kitting & Assembly", JOB_SHOP]) {
     const o = await orgByName(db, name);
     await db
       .update(orgs)
@@ -90,33 +91,28 @@ export async function seedSeams(db: DbOrTx, u: DemoUsers) {
       .where(eq(orgs.id, o.id));
   }
 
-  // The wholesaler's order page: the everyday lines a restaurant reorders, and what it has taken.
-  const tidewater = await orgByName(db, "Tidewater Restaurant Supply");
+  // The job shop's order page: the things it makes for other machine shops, from stock, and what it has taken.
+  const shop = await orgByName(db, JOB_SHOP);
   const offered = await db
     .select({ id: items.id, sku: items.sku, price: items.salesPrice })
     .from(items)
-    .where(and(eq(items.orgId, tidewater.id), eq(items.type, "buy"), sql`${items.salesPrice} > 0`))
-    .orderBy(items.sku)
-    .limit(14);
-  await db
-    .update(items)
-    .set({ soldOnline: true })
-    .where(inArray(items.id, offered.map((i) => i.id)));
+    .where(and(eq(items.orgId, shop.id), eq(items.soldOnline, true), sql`${items.salesPrice} > 0`))
+    .orderBy(items.sku);
   await db
     .update(orgs)
     .set({
       settings: {
-        ...tidewater.settings,
+        ...shop.settings,
         portal: { enabled: true },
-        orderPage: { enabled: true, key: "tidewater-supply", showStock: true, intro: "Order by 2pm for next-day delivery on our own trucks in Savannah and the Lowcountry. We confirm every order by email." },
+        orderPage: { enabled: true, key: "millbrook-machine", showStock: true, intro: "Soft jaws, fixture plates and T-slot nuts, made here and shipped the next working day. For parts to your drawing, send the drawing to quotes@millbrookmachine.example.com." },
       },
     })
-    .where(eq(orgs.id, tidewater.id));
-  const actor = { orgId: tidewater.id, userId: u.owner.id };
+    .where(eq(orgs.id, shop.id));
+  const actor = { orgId: shop.id, userId: u.owner.id };
   const pickItem = () => offered[Math.floor(rnd() * offered.length)];
   const web = [
-    { company: "Marsh Hen Oyster Bar", name: "Dana Whitlock", email: "dana@marshhenoysters.example.com", phone: "(912) 555-0188", address: { line1: "12 River St", city: "Savannah", state: "GA", postalCode: "31401", country: "US" }, po: null, days: -1 },
-    { company: "Tybee Taco Shack", name: "Luis Ortega", email: "luis@tybeetaco.example.com", phone: "(912) 555-0133", address: { line1: "1610 Butler Ave", city: "Tybee Island", state: "GA", postalCode: "31328", country: "US" }, po: "TTS-218", days: 0 },
+    { company: "Precision Tool & Die", name: "Gary Voss", email: "gary@precisiontooldie.example.com", phone: "(616) 555-0188", address: { line1: "4410 Clay Ave SW", city: "Wyoming", state: "MI", postalCode: "49548", country: "US" }, po: null, days: -1 },
+    { company: "Harbor Prototype Works", name: "Nina Patel", email: "nina@harborprototype.example.com", phone: "(616) 555-0133", address: { line1: "16 Washington Ave", city: "Grand Haven", state: "MI", postalCode: "49417", country: "US" }, po: "HPW-218", days: 0 },
   ];
   for (const [i, w] of web.entries()) {
     const { customer } = await findOrCreateWebCustomer(db, actor, w);
@@ -132,16 +128,16 @@ export async function seedSeams(db: DbOrTx, u: DemoUsers) {
       externalRef: `web:sample-${i + 1}`,
     });
   }
-  const shop = await findOrCreateWebCustomer(db, actor, { company: "Starland Coffee Cart", name: "Mae Jordan", email: "mae@starlandcart.example.com", address: { line1: "2400 Bull St", city: "Savannah", state: "GA", postalCode: "31401", country: "US" } });
-  const cups = offered.find((i) => /CUP|LID/.test(i.sku)) ?? offered[0];
+  const garage = await findOrCreateWebCustomer(db, actor, { company: "Ridgeview Garage CNC", name: "Owen Marsh", email: "owen@ridgeviewcnc.example.com", address: { line1: "812 Lake Dr SE", city: "Grand Rapids", state: "MI", postalCode: "49506", country: "US" } });
+  const jaws = offered.find((i) => i.sku.startsWith("SJ-")) ?? offered[0];
   await createOrder(db, actor, {
-    customerId: shop.customer.id,
+    customerId: garage.customer.id,
     customerPo: "#1042",
     orderDate: today(),
-    shipTo: { line1: "2400 Bull St", city: "Savannah", state: "GA", postalCode: "31401", country: "US" },
+    shipTo: { line1: "812 Lake Dr SE", city: "Grand Rapids", state: "MI", postalCode: "49506", country: "US" },
     freight: 12.5,
     internalNotes: "From Shopify #1042, paid there.",
-    lines: [{ itemId: cups.id, qty: 2, unitPrice: Number(cups.price) }],
+    lines: [{ itemId: jaws.id, qty: 2, unitPrice: Number(jaws.price) }],
     source: "shopify",
     externalRef: "5550041042",
   });

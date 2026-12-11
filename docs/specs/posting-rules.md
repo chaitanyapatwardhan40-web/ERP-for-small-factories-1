@@ -44,8 +44,9 @@ Project invoices use `sales.invoice` and `sales.tax` like any other invoice. Hou
 logged on a project do not post: until they are invoiced they are figures on the project, not in
 the ledger. `src/modules/modes.test.ts` checks that the ledger balances
 after project invoices and voids; `src/modules/shops.test.ts` follows a machine shop's job from the
-quote to shipping against a hand calculation; `src/lib/db/seed-more.test.ts` checks the sample
-companies end to end.
+quote to shipping against a hand calculation; `src/modules/quote-parts.test.ts` follows a part
+never made from its estimate to the job; `src/lib/db/samples.test.ts` checks the sample shops end
+to end.
 
 ## Opening balances
 

@@ -2,10 +2,11 @@ import { eq } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
 import { orgs } from "@/lib/db/schema";
-import { pickCustomers, pickItems } from "@/lib/pick";
+import { pickCustomers, pickItems, pickVendors, pickWorkCenters } from "@/lib/pick";
 import { PageHeader } from "@/components/ui/page";
 import { QuoteForm } from "@/components/forms/quote-form";
-import { priceHintsFor } from "@/modules/sales/service";
+import { priceHintsByCustomer } from "@/modules/sales/service";
+import { partHistories } from "@/modules/sales/history";
 import { costModels } from "@/modules/items/service";
 import { today } from "@/lib/money";
 
@@ -15,7 +16,15 @@ export default async function NewQuotePage({ searchParams }: { searchParams: Pro
   const { customerId, leadId } = await searchParams;
   const ctx = await requireOrg();
   const db = await getDb();
-  const [customerList, itemList, [org], hints] = await Promise.all([pickCustomers(db, ctx.orgId), pickItems(db, ctx.orgId), db.select().from(orgs).where(eq(orgs.id, ctx.orgId)), priceHintsFor(db, ctx.orgId, customerId ?? null, today())]);
+  const [customerList, itemList, [org], hints, workCenters, vendorList, histories] = await Promise.all([
+    pickCustomers(db, ctx.orgId),
+    pickItems(db, ctx.orgId),
+    db.select().from(orgs).where(eq(orgs.id, ctx.orgId)),
+    priceHintsByCustomer(db, ctx.orgId, today()),
+    pickWorkCenters(db, ctx.orgId),
+    pickVendors(db, ctx.orgId),
+    partHistories(db, ctx.orgId),
+  ]);
   const costs = await costModels(db, ctx.orgId, org?.settings.overheadPct ?? 0);
   return (
     <>
@@ -26,9 +35,12 @@ export default async function NewQuotePage({ searchParams }: { searchParams: Pro
         defaults={{ customerId, leadId }}
         defaultMarginPct={org?.settings.defaultMarginPct ?? 30}
         overheadPct={org?.settings.overheadPct ?? 0}
-        priceHints={hints}
+        hintsByCustomer={hints}
         standardTerms={org?.settings.documents?.quoteTerms}
         costs={costs}
+        workCenters={workCenters}
+        vendors={vendorList.map((v) => ({ id: v.id, name: v.name }))}
+        histories={histories}
       />
     </>
   );

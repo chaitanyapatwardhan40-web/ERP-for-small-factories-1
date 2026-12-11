@@ -24,7 +24,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       ) : null}
       {demo ? (
         <section aria-label="Sample shops">
-          <h1 className="text-[15px] font-semibold">Open the sample shop</h1>
+          <h1 className="text-[15px] font-semibold">Open a sample shop</h1>
           <p className="mt-0.5 text-xs text-ink-2">A shop with its own customers, jobs, stock and books. You go in as the owner; nothing you change is kept for long.</p>
           <div className="mt-3 grid gap-2">
             {samples.map((g) => (
@@ -92,7 +92,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               <span>Accountant: looks everywhere, works in the books</span>
             </div>
             <div className="mt-1">
-              Password <span className="mono">kitwise-demo</span> for all four. The other sample companies are under the company name at the top.
+              Password <span className="mono">kitwise-demo</span> for all four. The other sample shop is under the company name at the top.
             </div>
           </div>
         ) : null}

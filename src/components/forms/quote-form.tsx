@@ -3,10 +3,12 @@ import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input, Select, Textarea } from "@/components/ui/fields";
 import { Card } from "@/components/ui/page";
 import { LinkButton } from "@/components/ui/button";
-import { LineEditor, type LineRow, type PickItem, type PriceHint } from "@/components/forms/line-editor";
+import { LineEditor, type PickItem, type PriceHint } from "@/components/forms/line-editor";
+import { rowFromQuoteLine, type VendorPick, type WorkCenterPick } from "@/components/forms/estimate-draft";
 import { createQuoteAction, updateQuoteAction } from "@/modules/sales/actions";
 import { addDays, today } from "@/lib/money";
 import type { CostModel } from "@/lib/costing";
+import type { PartHistory } from "@/modules/sales/history";
 
 export function QuoteForm({
   customers,
@@ -16,9 +18,12 @@ export function QuoteForm({
   defaults,
   defaultMarginPct,
   overheadPct,
-  priceHints,
+  hintsByCustomer,
   standardTerms,
   costs,
+  workCenters,
+  vendors,
+  histories,
 }: {
   customers: { id: string; name: string }[];
   items: PickItem[];
@@ -27,26 +32,16 @@ export function QuoteForm({
   defaults?: { customerId?: string; leadId?: string };
   defaultMarginPct: number;
   overheadPct: number;
-  priceHints?: Record<string, PriceHint>;
+  /** Every customer's price list, so the lines follow the customer picked. */
+  hintsByCustomer?: Record<string, Record<string, PriceHint>>;
   standardTerms?: string | null;
   /** What each made part's cost is built from (src/modules/items/service.ts costModels). */
   costs?: Record<string, CostModel>;
+  workCenters: WorkCenterPick[];
+  vendors: VendorPick[];
+  histories?: Record<string, PartHistory>;
 }) {
-  const initial: Partial<LineRow>[] | undefined = lines?.length
-    ? lines.map((l) => ({
-        itemId: l.itemId ?? "",
-        description: l.description,
-        qty: String(l.qty),
-        unitPrice: String(l.unitPrice),
-        materialCost: Number(l.materialCost) ? String(l.materialCost) : "",
-        laborCost: Number(l.laborCost) ? String(l.laborCost) : "",
-        outsideCost: Number(l.outsideCost) ? String(l.outsideCost) : "",
-        overheadCost: Number(l.overheadCost) ? String(l.overheadCost) : "",
-        marginPct: String(l.marginPct),
-        leadTimeDays: String(l.leadTimeDays),
-        discountPct: Number(l.discountPct) ? String(l.discountPct) : "",
-      }))
-    : undefined;
+  const initial = lines?.length ? lines.map(rowFromQuoteLine) : undefined;
   return (
     <ActionForm action={quote ? updateQuoteAction : createQuoteAction} className="space-y-4">
       {quote ? <input type="hidden" name="id" value={quote.id} /> : null}
@@ -81,7 +76,8 @@ export function QuoteForm({
         </FormGrid>
       </Card>
       <Card title="Lines">
-        <LineEditor items={items} mode="quote" initial={initial} defaultMarginPct={defaultMarginPct} overheadPct={overheadPct} priceHints={priceHints} costs={costs} />
+        <LineEditor items={items} mode="quote" initial={initial} defaultMarginPct={defaultMarginPct} overheadPct={overheadPct} hintsByCustomer={hintsByCustomer} costs={costs} workCenters={workCenters} vendors={vendors} histories={histories} />
+        <p className="mt-2 text-xs text-ink-3">A part you have not made before: leave the item as New part, give its number and revision, and build the estimate from its material and steps. A line with no part number is a charge, such as tooling or a first article.</p>
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

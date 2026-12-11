@@ -3,7 +3,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select } from "@/components/ui/fields";
 import { deleteVendorItemAction, saveVendorItemAction } from "@/modules/purchasing/actions";
 import { deleteCustomerPriceAction, saveCustomerPriceAction } from "@/modules/parties/actions";
-import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
+import { fmtDate, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
 import type { PickItem } from "@/components/forms/line-editor";
 
 type VendorPriceRow = { id: string; itemId: string; sku: string; name: string; vendorPartNo: string | null; lastCost: number; leadTimeDays: number | null; minQty: number; preferred: boolean; lastPurchasedAt: string | null };
@@ -117,7 +117,7 @@ export function CustomerPriceListCard({ customerId, rows, items, returnTo, title
                 {customerId && !r.customerId ? <span className="ml-1 text-xs text-ink-3">(general)</span> : null}
               </td>
               <td className="num">{fmtQty(r.minQty)}</td>
-              <td className="num">{fmtMoney(r.unitPrice)}</td>
+              <td className="num">{fmtUnitPrice(r.unitPrice)}</td>
               <td className="text-ink-3">{r.validFrom || r.validTo ? `${fmtDate(r.validFrom) || "…"} – ${fmtDate(r.validTo) || "…"}` : "always"}</td>
               <td>
                 {(!customerId || r.customerId) ? (

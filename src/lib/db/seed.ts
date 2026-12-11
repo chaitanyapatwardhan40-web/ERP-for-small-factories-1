@@ -1,9 +1,10 @@
 /**
- * The golden dataset: one kitting shop, three programs, about 120 sales
- * orders in every state, with the books posted from every event, followed by
- * a wholesaler and a service firm (seed-more.ts). Used by demos,
- * previews and tests. Run with `npm run db:seed`; `npm run demo:snapshot`
- * packs the result into data/demo.tar.gz for demo mode.
+ * The golden dataset: a kitting and assembly shop with three programs and
+ * about 120 sales orders in every state, with the books posted from every
+ * event, followed by a job shop that makes parts to its customers' drawings
+ * (seed-jobshop.ts). Used by demos, previews and tests. Run with
+ * `npm run db:seed`; `npm run demo:snapshot` packs the result into
+ * data/demo.tar.gz for demo mode.
  *
  * Everything goes through the same services the app uses, so the ledger,
  * inventory and job costs are consistent by construction.
@@ -43,11 +44,14 @@ import { completeWorkOrder, createWorkOrdersForOrder, issueAllMaterials, recordL
 import { createInvoiceFromShipment, recordCustomerPayment, shipOrderInFull } from "@/modules/shipping/service";
 import { refreshStandardCost } from "@/modules/items/service";
 import { addDays, today } from "@/lib/money";
-import { seedServices, seedWholesaler } from "./seed-more";
+import { seedJobShop } from "./seed-jobshop";
 import { seedFrontLine } from "./seed-frontline";
 import { seedSeams } from "./seed-seams";
 import { seedReading } from "./seed-reading";
 import { seedFlags } from "./seed-flags";
+
+/** The three people who sign in to the sample companies. */
+export type DemoUsers = { owner: { id: string }; office: { id: string }; floor: { id: string } };
 
 // Deterministic pseudo-random so the demo looks the same every time.
 let seed = 42;
@@ -448,10 +452,9 @@ export async function seedDemo(target?: DbOrTx) {
 
   console.log(`Seeded ${n} program orders:`, stats);
 
-  // Two more companies from before Kitwise was sold to shops only; they leave the demo with checkpoint 10.
+  // The job shop: parts to customers' drawings, quoted from the drawing and made again and again.
   const people = { owner, office, floor };
-  await seedWholesaler(db, people);
-  await seedServices(db, people);
+  await seedJobShop(db, people);
   // PINs for the front line and a few weeks of cycle counts, in every company.
   await seedFrontLine(db, people);
   // Labels, the portal, the order page and the accountant's login.

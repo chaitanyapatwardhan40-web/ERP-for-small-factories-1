@@ -34,6 +34,11 @@ export async function storeFile(orgId: string, filename: string, data: Buffer, m
 
 export async function readFile(key: string): Promise<{ redirect?: string; data?: Buffer }> {
   if (key.startsWith("blob:")) return { redirect: key.slice(5) };
+  // A sample drawing is drawn when it is opened, so the demo's drawings need nothing on disk.
+  if (key.startsWith("sample:drawing:")) {
+    const { renderSampleDrawing, sampleDrawingFromKey } = await import("./sample-drawing");
+    return { data: Buffer.from(await renderSampleDrawing(sampleDrawingFromKey(key))) };
+  }
   if (key.startsWith("local:")) {
     const rel = key.slice(6);
     if (rel.includes("..")) throw new Error("Bad key");

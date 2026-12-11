@@ -22,8 +22,16 @@ The words the code uses, in the sense a shop uses them.
   purchase price.
 - **Overhead**: a percentage of labour applied to work orders at completion (org setting).
 - **Quote**: a priced offer; lines carry a cost build-up (material, labour, outside, overhead) at
-  the line's quantity and a margin; price = cost / (1 − margin). Accepting a quote creates the
-  sales order.
+  the line's quantity and a margin; price = cost / (1 − margin), to the cent (under a dollar, to a
+  hundredth of a cent). Accepting a quote creates the sales order.
+- **Estimate**: on a quote line for a **new part** (a part number not in Items yet), the material,
+  the steps (a work center's setup hours and run minutes a part, or a vendor's cost a part) and the
+  quantities that cost it; the BOM and routing the part gets when the quote is won. **Parts from
+  one**: how many parts one unit of stock gives (a sheet, a bar). A **quantity break** is one more
+  quantity on the same line, costed and priced on its own; the total counts the first.
+- **Won it**: winning a quote in one step: the new parts with their BOM, routing and drawing, a
+  charge for a line with no part number, the order confirmed, and its work orders. **History**: what
+  a repeat part last sold for and how its last job's hours ran against the estimate.
 - **Sales order (SO)**: a customer's commitment; lines have promised dates. **Program** groups the
   orders of one kitting program (one order per kit). Changes after confirmation are logged.
 - **Work order (WO)**: the instruction to make a quantity of one item: materials (exploded BOM),
@@ -89,8 +97,8 @@ The words the code uses, in the sense a shop uses them.
   sold as it is. **Made here**: a product put together from its recipe when it ships.
 - **Backorder**: a confirmed order line the shelf cannot fill yet. Stock is promised to the
   earliest promise date first.
-- **Sample company**: one of the demo companies: the sample shop (Northline), and the older
-  wholesaler and service firm. **Demo clock**: the step that moves a
+- **Sample company**: one of the two demo shops: Millbrook Machine & Fab (a job shop) and
+  Northline Kitting & Assembly (a contract manufacturer). **Demo clock**: the step that moves a
   sample company's dates forward to today when demo mode loads it. **Put back**: on a shared demo
   database, the daily step that restores the sample companies as built.
 - **Front line**: the phone and tablet screens under `/go`. A **device** is a phone or tablet set

@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { customers, invoiceLines, invoices, orgs, salesOrders } from "@/lib/db/schema";
 import { PrintDoc } from "@/components/print";
-import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
+import { fmtDate, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
 
 /** The printable document, rendered for the signed-in company or for a public link. */
 export async function InvoiceDocument({ orgId, id }: { orgId: string; id: string }) {
@@ -62,7 +62,7 @@ export async function InvoiceDocument({ orgId, id }: { orgId: string; id: string
               <td>{l.lineNo}</td>
               <td>{l.description}</td>
               <td className="num">{fmtQty(l.qty)}</td>
-              <td className="num">{fmtMoney(l.unitPrice)}</td>
+              <td className="num">{fmtUnitPrice(l.unitPrice)}</td>
               <td className="num">{fmtMoney(l.amount)}</td>
             </tr>
           ))}

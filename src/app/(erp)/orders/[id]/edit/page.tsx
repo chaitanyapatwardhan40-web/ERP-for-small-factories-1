@@ -7,7 +7,7 @@ import { salesOrderLines, salesOrders } from "@/lib/db/schema";
 import { pickCustomers, pickItems } from "@/lib/pick";
 import { PageHeader } from "@/components/ui/page";
 import { OrderForm } from "@/components/forms/order-form";
-import { priceHintsFor } from "@/modules/sales/service";
+import { priceHintsByCustomer } from "@/modules/sales/service";
 import { orgModes } from "@/modules/platform/service";
 
 export const metadata = { title: "Edit sales order" };
@@ -24,7 +24,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ id: 
     db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id)).orderBy(asc(salesOrderLines.lineNo)),
     pickCustomers(db, ctx.orgId),
     pickItems(db, ctx.orgId),
-    priceHintsFor(db, ctx.orgId, o.customerId, o.orderDate),
+    priceHintsByCustomer(db, ctx.orgId, o.orderDate),
   ]);
   const modes = await orgModes(db, ctx.orgId);
   return (

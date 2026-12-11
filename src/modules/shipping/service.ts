@@ -20,7 +20,7 @@ import {
 } from "@/lib/db/schema";
 import { nextNumber } from "@/lib/numbering";
 import { audit } from "@/lib/audit";
-import { addDays, round4 } from "@/lib/money";
+import { addDays, round2, round4 } from "@/lib/money";
 import { moveStock } from "@/modules/inventory/service";
 import { postEvent, reverseSource } from "@/modules/books/service";
 import { recomputeOrderStatus } from "@/modules/sales/service";
@@ -204,14 +204,16 @@ export async function createInvoiceFromShipment(
   const issueDate = input.issueDate ?? today();
   const taxRate = customer?.taxExempt ? 0 : Number(input.taxRatePct ?? 0);
   const orderDisc = Number(order?.discountPct ?? 0);
+  // A unit price may carry four places (a price worked out from a quote's margin); what the customer is billed is in cents,
+  // so a payment of the amount printed settles it.
   const lineRows = lines.map((l) => {
     const unit = round4(Number(l.ol.unitPrice) * (1 - Number(l.ol.discountPct) / 100) * (1 - orderDisc / 100));
-    return { ...l, unit, amount: round4(Number(l.sl.qty) * unit) };
+    return { ...l, unit, amount: round2(Number(l.sl.qty) * unit) };
   });
-  const goods = round4(lineRows.reduce((s, l) => s + l.amount, 0));
-  const freight = round4(Number(sh.freightCharge));
-  const subtotal = round4(goods + freight);
-  const tax = round4((goods * taxRate) / 100);
+  const goods = round2(lineRows.reduce((s, l) => s + l.amount, 0));
+  const freight = round2(Number(sh.freightCharge));
+  const subtotal = round2(goods + freight);
+  const tax = round2((goods * taxRate) / 100);
   const number = await nextNumber(db, actor.orgId, "invoice");
   const termsDays = order?.termsDays ?? customer?.termsDays ?? 30;
   const [inv] = await db
@@ -229,7 +231,7 @@ export async function createInvoiceFromShipment(
       freight,
       taxRatePct: taxRate,
       tax,
-      total: round4(subtotal + tax),
+      total: round2(subtotal + tax),
       termsDays,
       memo: input.memo ?? null,
     })

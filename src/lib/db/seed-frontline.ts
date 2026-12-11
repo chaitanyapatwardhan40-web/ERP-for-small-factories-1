@@ -1,8 +1,7 @@
 /**
- * The front line in the sample companies: a PIN for everyone, a second place
- * to keep stock at the wholesaler, and eight weeks of cycle counts where
- * stock is kept, so the count screens and the accuracy trend on Today have
- * something to show. Runs after the companies are built. Deterministic, with
+ * The front line in the sample companies: a PIN for everyone, and eight
+ * weeks of cycle counts where stock is kept, so the count screens and the
+ * accuracy trend on Today have something to show. Runs after the companies are built. Deterministic, with
  * its own sequence, so it never changes the data made before it.
  */
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -11,9 +10,8 @@ import { countLines, countSessions, employees, inventoryTransactions, items, loc
 import { hashPin } from "@/modules/frontline/service";
 import { SAMPLE_PINS } from "@/modules/frontline/samples";
 import { abcClasses, createCountSession, enterCount, postCount } from "@/modules/counts/service";
-import { transferStock } from "@/modules/inventory/service";
 import { addDays, round4, today } from "@/lib/money";
-import type { DemoUsers } from "./seed-more";
+import type { DemoUsers } from "./seed";
 
 let seed = 23;
 const rnd = () => {
@@ -36,33 +34,10 @@ export async function seedFrontLine(db: DbOrTx, u: DemoUsers) {
           .where(eq(employees.id, e.id));
     }
     const type = org.settings.businessType;
-    if (type !== "manufacturer" && type !== "wholesaler") continue;
+    if (type === "services") continue;
     const actor = { orgId: org.id, userId: u.owner.id };
-    if (type === "wholesaler") await overflowShelf(db, actor);
-    const counters = people.filter((e) => (type === "manufacturer" ? ["Jess Taylor", "Grace Kim"] : ["Andre Wilkins", "Pat Nguyen"]).includes(e.name)).map((e) => e.id);
+    const counters = people.filter((e) => (type === "manufacturer" ? ["Jess Taylor", "Grace Kim"] : ["Sam Ortiz", "Ken Albers"]).includes(e.name)).map((e) => e.id);
     await countHistory(db, actor, counters);
-  }
-}
-
-/** The wholesaler keeps its bulky stock on a mezzanine as well as on the main floor. */
-async function overflowShelf(db: DbOrTx, actor: { orgId: string; userId: string }) {
-  const [main] = await db
-    .select()
-    .from(locations)
-    .where(and(eq(locations.orgId, actor.orgId), eq(locations.code, "MAIN")));
-  const [mezz] = await db.insert(locations).values({ orgId: actor.orgId, code: "MEZZ", name: "Mezzanine overflow", type: "stock" }).returning();
-  const stocked = await db
-    .select({ itemId: inventoryTransactions.itemId, sku: items.sku, qty: sql<number>`sum(${inventoryTransactions.qty})`.mapWith(Number) })
-    .from(inventoryTransactions)
-    .innerJoin(items, eq(items.id, inventoryTransactions.itemId))
-    .where(and(eq(inventoryTransactions.orgId, actor.orgId), eq(inventoryTransactions.locationId, main.id), sql`${inventoryTransactions.lotNumber} is null`))
-    .groupBy(inventoryTransactions.itemId, items.sku)
-    .having(sql`sum(${inventoryTransactions.qty}) >= 40`)
-    .orderBy(asc(items.sku));
-  // A third of the deepest stock goes up: what is picked every day stays on the floor.
-  for (const s of stocked.filter((_, i) => i % 3 === 0)) {
-    const qty = Math.floor(s.qty / 3);
-    if (qty > 0) await transferStock(db, { orgId: actor.orgId, userId: actor.userId, itemId: s.itemId, fromLocationId: main.id, toLocationId: mezz.id, qty, memo: "Overflow to the mezzanine" });
   }
 }
 

@@ -3,6 +3,7 @@
  * sample company. Shared by the Walkthrough screen, Help and the assistant.
  */
 import type { BusinessType } from "@/lib/modes";
+import { SAMPLE_FACTORY, SAMPLE_JOB_SHOP } from "./samples";
 
 export type Step = {
   title: string;
@@ -48,26 +49,22 @@ export const STEPS: Step[] = [
   {
     title: "Win it",
     where: { href: "/quotes", label: "Quotes" },
-    doing: [
-      "On the quote: Won it? Type the customer’s PO number and press Accept and create sales order.",
-      "On the new sales order press Confirm.",
-    ],
+    doing: ["On the quote: Won it? Type the customer’s PO number and press Won it: make the order and the jobs."],
     see: [
       "The quote is accepted and linked to the order; the lead is won.",
-      "Confirm runs the credit check against Helix’s $75,000 limit (owners can override a hold).",
-      "The order is confirmed and sits in the backlog on Today.",
+      "The order is confirmed after the credit check against Helix’s $75,000 limit (owners can override a hold), and sits in the backlog on Today.",
+      "The kit is a make item, so it has its work order for 30, due on the promised date.",
     ],
-    ask: "confirm this (on the order)",
+    ask: "Q-00003 won",
   },
   {
     title: "Plan the work",
     where: { href: "/orders", label: "Sales orders" },
     doing: [
-      "On the order press Create 1 work order. The kit is a make item, so it gets a work order for the open quantity, due on the promised date.",
-      "Open the work order: materials come from the BOM, operations from the routing (pick, kit and label, final check).",
+      "Open the order: its Work orders card has the job made when the quote was won. Open the work order: materials come from the BOM, operations from the routing (pick, kit and label, final check).",
       "Materials short of stock are amber, with a link to What to buy.",
     ],
-    see: ["The order is now in production, and its Work orders card tracks completion and operations as the job moves."],
+    see: ["The order is in production, and its Work orders card tracks completion and operations as the job moves."],
   },
   {
     title: "Buy what is short",
@@ -125,7 +122,7 @@ export const STEPS: Step[] = [
     title: "Invoice it",
     where: { href: "/invoices", label: "Invoices" },
     doing: [
-      "If you did not invoice with the shipment, open the shipment and press Invoice.",
+      "If you did not invoice with the shipment, open the shipment and press Create invoice under Invoice this shipment.",
       "Open the invoice and print it. Discounts, freight and the customer’s terms are on it.",
     ],
     see: [
@@ -181,251 +178,96 @@ export const STEPS: Step[] = [
   },
 ];
 
-/** Buy, stock, sell, deliver, collect: the sample wholesaler, Tidewater Restaurant Supply. */
-const TRADING: Step[] = [
+/** A part never made before, from the request to the job: the sample job shop. */
+const JOBSHOP: Step[] = [
   {
-    title: "A customer asks for a price",
+    title: "A request comes in",
+    where: { href: "/crm", label: "Leads" },
+    doing: [
+      "Open the Tern Marine lead: Erik wants 50 more TM-3301 cleat brackets, and a price on a new part, TM-3410 rev A, at 10 and 25. The drawing came with his email.",
+      "Press New quote on the lead. Tern is already a customer, so it goes straight to a quote with Tern picked.",
+    ],
+    see: ["The lead moves to quoting and keeps a link to the quote."],
+    ask: "follow up with Tern Marine tomorrow: send the TM-3410 quote",
+  },
+  {
+    title: "Price the repeat part from its history",
+    where: { href: "/quotes/new", label: "New quote" },
+    doing: ["Line 1: pick TM-3301, quantity 50, margin 32. Press Quantities and history under the line."],
+    see: [
+      "The price is the part's own, $47.74; the cost comes from its routing and material at 50, the setup shared by the 50.",
+      "Under the line: it last sold to Tern for $47.74 each, 50 off, and its last finished job, 25 off, took 5.9 h against 6.09 h estimated, step by step. Quote it again knowing both.",
+    ],
+    ask: "history TM-3301",
+  },
+  {
+    title: "Estimate the new part",
     where: { href: "/quotes/new", label: "New quote" },
     doing: [
-      "Customer Corner Table Cafe. Add CUP-HOT-12, quantity 12, and LID-HOT, quantity 12.",
-      "Leave the prices blank: 12 cases lands on the 10+ break, so the cups come in at $89 instead of $96 and the lids at $54 instead of $59.",
-      "Create quote, open Print / PDF to see what the customer gets, then Mark sent.",
+      "+ Add line and leave its item on New part or a charge. Description Rail mount, stainless; part no TM-3410; rev A; quantity 10; margin 35.",
+      "Press Build the estimate. + Material: pick SHEET-304-16 and type 30 in Parts from one.",
+      "+ Step for each: LASER, Laser cut, 0.3 h setup, 2 min a part; BRAKE, Form, 0.5 h, 3 min; WELD, Weld, 0.75 h, 12 min; Outside processing, Passivate, $1.75 a part at Great Lakes Anodizing; INSP, Inspect, 0.25 h, 2 min.",
+      "+ Quantity: 25. If you have the drawing, choose it on the Drawing line. Create quote.",
     ],
     see: [
-      "Estimated cost and gross margin on the right come from what the cases cost you.",
-      "The Gantry Hotel has contract prices of its own: quote it wine glasses and the price is $46, not $52.",
+      "The line's material, labour, outside and overhead come from the estimate at 10: $93.08 each at 35%. At 25 the setup is shared by 25, so each part is $75.08. Both show under the line.",
+      "Nothing is added to Items yet. The part waits on the quote until it is won.",
     ],
   },
   {
-    title: "Orders from the web",
-    where: { href: "/settings/connections", label: "Connections" },
-    doing: [
-      "Today shows New orders from outside: two came in on Tidewater's order page overnight and one from Shopify.",
-      "Open the order page from Connections and order a few cases as a new restaurant: it arrives as a draft, with the customer added from the email.",
-      "Open a draft, check it and press Confirm.",
-    ],
-    see: ["Each order says where it came from. The page shows what is available, so nobody orders what is promised to someone else."],
-    ask: "web orders",
-  },
-  {
-    title: "Take the order",
+    title: "Attach the drawing and send it",
     where: { href: "/quotes", label: "Quotes" },
     doing: [
-      "Open the quote for Mariner's Brewing Taproom (pint glasses, rocks glasses, bar towels).",
-      "Won it? Type their PO number and press Accept and create sales order, then Confirm on the order.",
-      "Now open the draft order for Old Mill Pizza and press Confirm.",
+      "On the quote's Drawings card, attach the drawing to TM-3410, or press Use a sample drawing.",
+      "Print / PDF shows each part number and revision and both prices for TM-3410. Mark sent, or Email the quote.",
     ],
+    see: ["A request for a part never made before is a sent quote in a few minutes, with its drawing kept on the line."],
+    ask: "mark this sent (on the quote)",
+  },
+  {
+    title: "Win it",
+    where: { href: "/quotes", label: "Quotes" },
+    doing: ["Erik sends PO TM-4630 for 50 TM-3301 and 25 TM-3410. On the quote: Won it? Type the PO number, pick 25 for line 2, and press Won it: make the order and the jobs."],
     see: [
-      "Confirm checks the credit limit and whether the customer is on hold.",
-      "Old Mill Pizza stops: that customer is on credit hold. An owner can override from the order.",
+      "TM-3410 is now in Items at rev A with its routing, its material and its drawing. Its standard cost, $48.80, is the quote's cost at 25.",
+      "The order is confirmed, and each part has its work order with the steps and material from the quote. Nothing was typed twice.",
     ],
-    ask: "confirm this (on the order)",
+    ask: "this won (on the quote)",
   },
   {
-    title: "See what you cannot fill",
-    where: { href: "/orders/backorders", label: "Backorders" },
+    title: "Run the job",
+    where: { href: "/work-orders", label: "Work orders" },
     doing: [
-      "Two customers are waiting: The Gantry Hotel for wine glasses, Lowcountry Catering for clamshell containers.",
-      "Each line shows what the shelf covers now, what is short, and the purchase order that will fill it.",
+      "Open the TM-3410 work order: its drawing is on it. Press Release to floor, then Issue all.",
+      "On Shop floor, clock Jen Park on Laser cut and Form and Mike Kowalski on Weld; clock out with the good quantity.",
+      "Passivate goes out: press Outside processing PO, pick Great Lakes Anodizing, 25 at $1.75. Receive it when the parts come back.",
     ],
-    see: [
-      "The glassware is on a confirmed purchase order, due in a few days.",
-      "The clamshells are late: the date is red, and Today carries a reminder to chase the supplier.",
-      "Stock goes to the earliest promise first, so nobody jumps the queue by accident.",
-    ],
-    ask: "what's late",
+    see: ["Each hour adds labour at the work center's rate; receiving the outside PO puts its cost on the job."],
+    ask: "clock in Jen Park on WO-00052",
+    phone: ["Print the traveler and scan a step on /go: sign in as Jen Park, PIN 5555, tap Start, then Done with the good quantity."],
   },
   {
-    title: "Buy what is short",
-    where: { href: "/purchasing/shortages", label: "What to buy" },
+    title: "Something is not right",
+    where: { href: "/quality/ncrs", label: "NCRs" },
     doing: [
-      "What to buy lists every product under its reorder point or short for an open order, with the usual supplier and the last cost.",
-      "Tick what you want and press Create POs: one purchase order per supplier.",
-      "Open a new PO, press Mark sent and copy the email draft to the supplier.",
+      "Two brackets show weld undercut at inspection. Open an NCR: in process, TM-3410, quantity 2, on the job. Set the disposition to rework.",
+      "The list also has the housings Pinecrest sent back with a bronze tint, open with the anodizer.",
     ],
-    see: ["Suggested quantities top up to the reorder quantity, less what is already on order."],
+    see: ["Open NCRs show on Quality and count against the vendor's rating."],
   },
   {
-    title: "Receive the delivery",
-    where: { href: "/purchasing", label: "Purchase orders" },
-    doing: [
-      "Open the ClearView Glass purchase order: wine glasses and pint glasses.",
-      "In the Receive card set the quantity per line, the location and the packing slip number, and press Receive.",
-      "Tick Record the vendor bill now to enter the supplier's invoice in the same step.",
-    ],
-    see: [
-      "Stock goes up and the wine glass line drops off Backorders.",
-      "Receiving posts Inventory and Accrued purchases; the bill moves it to Payables.",
-    ],
-    ask: "receive this (on the PO)",
-    phone: ["On /go sign in as Andre Wilkins, PIN 2222. Receive, then the ClearView Glass PO, or scan the QR code on its printout.", "Change a quantity with the big minus and plus if the delivery is short, and tap Received."],
-  },
-  {
-    title: "Ship what you have",
+    title: "Ship, bill and check the job",
     where: { href: "/orders", label: "Sales orders" },
     doing: [
-      "Open the hotel's order. It is partially shipped: the first delivery went out with what was on the shelf.",
-      "With the glass in, press Ship in full from MAIN with Invoice it too ticked.",
-      "For a part delivery use Pack a shipment and set the quantities; the rest stays open.",
-      "Print the packing list from the shipment.",
+      "Complete the work order with 25 good. On the order: Pack a shipment from MAIN (it starts at the 25 TM-3410 on the shelf) and Create shipment.",
+      "On the shipment: print the Pack list and the Cert of conformance, press Ship now, then Create invoice.",
+      "Open the work order again: Did we make money sets what it cost against the $1,220.05 the quote said 25 would cost.",
     ],
-    see: ["Stock drops, the order moves to shipped, and cost of goods posts at what the glasses cost you."],
-    ask: "ship this",
-    phone: ["Print the pick list from the order: it says where each line is (some stock is on the mezzanine). Scan its code on /go to open the order.", "Lines are set to what is left to ship, up to what is on the shelf. Tap Ship."],
-  },
-  {
-    title: "Get paid",
-    where: { href: "/invoices/receive", label: "Receive payment" },
-    doing: [
-      "Pick the customer, enter the amount and reference, and apply it across their open invoices.",
-      "Dockside Diner is behind: open the customer and print a statement to send with the call.",
-    ],
-    see: ["Cash is posted, the invoice is paid, and receivables aging on Reports goes down."],
-    ask: "who owes us",
-    phone: ["Customers see their own invoices, statement and tracking in the portal. On a customer's page press See the portal as this customer."],
-  },
-  {
-    title: "Read the supplier's bill, then pay it",
-    where: { href: "/bills", label: "Vendor bills" },
-    doing: [
-      "Summit Smallwares' bill for yesterday's delivery is not in yet: press Try a sample bill. It is made from that delivery and read like a real one, beside the PDF: each line matched to its PO line by their part number, and the cutting boards billed above the PO price, pointed out.",
-      "Press Record the bill. Open it and press Pay with the amount and date.",
-    ],
-    see: [
-      "The difference on the cutting boards goes to cost of goods sold; the bill keeps their PDF and a link to its purchase order and receipt.",
-      "Payables aging goes down when it is paid, and so does cash.",
-    ],
-  },
-  {
-    title: "Count the shelf",
-    where: { href: "/inventory/counts", label: "Cycle counts" },
-    doing: [
-      "Cycle counts: weekly sheets for two months, one counted yesterday waiting for review, and today's sheet of what is due.",
-      "Open the one in review, send the ticked lines back or press Post. Print shelf labels from Stock locations.",
-    ],
-    see: ["The ledger posts the value of each difference. Accuracy shows by place, main floor and mezzanine, and trends on Today."],
-    ask: "count accuracy",
-    phone: ["On /go tap Count and open today's sheet, or scan a shelf label and press Count this place.", "Type what is there, line by line. The sheet is blind: the book never shows."],
-  },
-  {
-    title: "See what is worth a look",
-    where: { href: "/", label: "Today" },
-    doing: [
-      "Worth a look on Today lists what is likely to go wrong, each with the numbers behind it: Lowcountry Catering paying more slowly than it used to, a Summit Smallwares order likely to be late going by its last deliveries, cups selling faster than their reorder points allow for.",
-      "Not now puts one aside for two weeks. Ask the assistant: sales by customer this quarter. The answer is a chart with how it was worked out; Pin to Today keeps it here.",
-    ],
-    see: ["Nothing here changes a record: each flag links to the customer, order or product it is about."],
-    ask: "anything I should know",
-  },
-  {
-    title: "Look at the books",
-    where: { href: "/books/reports", label: "Reports" },
-    doing: ["Profit and loss, margin by customer, receivables and payables aging, cash flow.", "Open the Ledger: every entry links to the receipt, shipment, invoice or payment that caused it."],
-    see: ["Nobody did bookkeeping; buying and selling did it."],
-    ask: "how are we doing",
+    see: ["The next time Tern asks for TM-3410, its line shows this job's hours against the estimate, and the price it sold for."],
   },
 ];
 
-/** Quote, do the work, bill it, collect: the sample contractor, Brightline Electric. */
-const SERVICES: Step[] = [
-  {
-    title: "Quote the job",
-    where: { href: "/quotes/new", label: "New quote" },
-    doing: [
-      "Customer Hawthorne Dental. Add EV-L2, quantity 2: two Level 2 chargers at $1,600 each.",
-      "Add INSPECT, quantity 1, for the safety inspection.",
-      "Create quote, open Print / PDF, then Mark sent.",
-    ],
-    see: ["Your standard terms print at the bottom: 30% deposit to schedule, balance on completion.", "Services have a price and no stock, so nothing is reserved or shipped."],
-  },
-  {
-    title: "Win it and start a project",
-    where: { href: "/quotes", label: "Quotes" },
-    doing: [
-      "Open the quote for Riverbend HOA: parking lot lighting, $18,600.",
-      "Under Won it? leave Fixed price, type their PO number and a due date, and press Accept and start a project.",
-    ],
-    see: ["The quote total becomes the project's budget and each quote line becomes a task.", "The quote is accepted and linked to the project."],
-  },
-  {
-    title: "Plan the work",
-    where: { href: "/projects", label: "Projects" },
-    doing: [
-      "Open the new project. Under Details set the budget hours; add or reorder tasks in the Tasks card.",
-      "Press Start when the crew is on site. Put on hold parks it without losing anything.",
-    ],
-    see: ["Fixed price and time and materials are the same project; only the way it bills differs."],
-  },
-  {
-    title: "Log the day",
-    where: { href: "/time", label: "Time & expenses" },
-    doing: [
-      "Log time: the person, the project, the date, the hours and what was done. Press Log.",
-      "Or start a timer when the work starts and stop it when it ends; it rounds to six minutes.",
-      "The week's timesheet below shows every person by day.",
-    ],
-    see: ["Each entry keeps the bill rate and the cost rate of the day it was logged, so a later pay rise does not rewrite old jobs."],
-    ask: "log 6 hours on PRJ-00012",
-    phone: [
-      "On /go sign in as Marcus Bell, PIN 2222. Projects lists the jobs he worked on lately first.",
-      "Open one: Start the timer on arrival, Stop when leaving. Add an expense with a photo of the receipt; the photo is kept with it.",
-    ],
-  },
-  {
-    title: "Add materials and costs",
-    where: { href: "/projects", label: "Projects" },
-    doing: [
-      "On the project, Expenses: what it was, the amount, and whether the customer pays for it.",
-      "On a time and materials job a billable expense is invoiced at cost plus the project's markup, 15% here.",
-    ],
-    see: ["Cost so far at the top is labor at cost plus expenses."],
-  },
-  {
-    title: "Watch the job while it runs",
-    where: { href: "/projects", label: "Projects" },
-    doing: [
-      "The Projects list shows hours, cost, billed, unbilled and margin for every job, with a count of those over budget.",
-      "Open EV chargers, guest parking: about 65 hours against 44 budgeted, in red, because the trench hit rock.",
-    ],
-    see: ["You find out while there is still time to send a change order, not when the job closes.", "Today lists open projects by due date and anything over its budget."],
-    ask: "over budget",
-  },
-  {
-    title: "Bill it",
-    where: { href: "/projects", label: "Projects" },
-    doing: [
-      "Time and materials: open Tenant fit-out, second floor. Invoice what is unbilled shows the hours and expenses waiting; press Invoice.",
-      "Fixed price: open Classroom wing lighting controls. Under Bill progress enter an amount and a description such as 30% at rooms 7 to 12, then Create invoice.",
-    ],
-    see: [
-      "A time and materials invoice has one line per person and rate, plus materials at cost and markup.",
-      "The hours and expenses are marked billed. Void the invoice and they go back on the unbilled list.",
-    ],
-    ask: "invoice PRJ-00006",
-  },
-  {
-    title: "Get paid",
-    where: { href: "/invoices/receive", label: "Receive payment" },
-    doing: ["Pick the customer, enter the amount and reference, and apply it to their open invoices.", "Blue Ridge Brewing's final retrofit invoice is overdue: print a statement from the customer's page."],
-    see: ["Cash is posted and receivables aging on Reports goes down."],
-    ask: "who owes us",
-  },
-  {
-    title: "Close the job",
-    where: { href: "/projects", label: "Projects" },
-    doing: ["On a finished project press Mark complete. No more time can be logged against it; Reopen undoes that.", "Filter the Projects list to complete to compare margins job by job."],
-    see: ["The canning line and the corridor lighting made good money; the LED retrofit made the least. That is next year's pricing."],
-  },
-  {
-    title: "Look at the books",
-    where: { href: "/books/reports", label: "Reports" },
-    doing: ["Profit and loss, receivables aging and cash flow.", "Supplier statements, rent and vans are in Vendor bills; payroll is a journal entry every two weeks."],
-    see: ["Revenue is what you invoiced. Hours logged but not invoiced are on the Projects screen, not yet in the books."],
-    ask: "how are we doing",
-  },
-];
-
-export type PathId = "make" | "trade" | "serve";
+export type PathId = "make" | "jobshop";
 
 export type Path = {
   id: PathId;
@@ -445,39 +287,33 @@ export const PATHS: Path[] = [
   {
     id: "make",
     type: "manufacturer",
-    tab: "Manufacturing",
+    tab: "Contract manufacturing",
     title: "Quote to cash, start to finish",
     description: "One job through the whole system. Read a step, click through to the screen, come back for the next.",
-    sample: "Northline Kitting & Assembly",
+    sample: SAMPLE_FACTORY,
     minutes: 25,
     steps: STEPS,
     done: "Drafts you no longer want can be deleted from their own page (quotes, orders, work orders and purchase orders with nothing received, shipped or billed). Anything further along is cancelled or closed so the paper trail stays.",
   },
   {
-    id: "trade",
-    type: "wholesaler",
-    tab: "Trading",
-    title: "Buy, stock, sell, collect",
-    description: "One order from price to payment, with the purchase that fills it. Read a step, click through, come back.",
-    sample: "Tidewater Restaurant Supply",
+    id: "jobshop",
+    type: "machining",
+    tab: "Job shop",
+    title: "Quote a new part, win it, make it",
+    description: "A request for a part never made before, through the quote, the job and the invoice. Read a step, click through, come back.",
+    sample: SAMPLE_JOB_SHOP,
     minutes: 20,
-    steps: TRADING,
-    done: "Quotes, orders and purchase orders with nothing received, shipped or billed can be deleted from their own page. Anything further along is cancelled or closed so the paper trail stays.",
-  },
-  {
-    id: "serve",
-    type: "services",
-    tab: "Services",
-    title: "Quote the job, do it, bill it",
-    description: "One job from quote to payment, with the hours and materials in between. Read a step, click through, come back.",
-    sample: "Brightline Electric",
-    minutes: 20,
-    steps: SERVICES,
-    done: "A project with no time, expenses or invoices can be deleted from its own page. A time entry or expense can be removed until it has been invoiced.",
+    steps: JOBSHOP,
+    done: "Drafts you no longer want can be deleted from their own page. A part made from a won quote stays in Items like any other: mark it obsolete if it will not be made again.",
   },
 ];
 
-/** The walkthrough that fits a kind of business; every kind of shop follows the manufacturing path. */
+/** Shops that make parts to their customers' drawings follow the job-shop path; everyone else, the manufacturing one. */
+const JOB_SHOP_TYPES = ["machining", "fabrication", "molding", "other"];
+
+/** The walkthrough that fits a kind of business. */
 export function pathFor(type: BusinessType | string | undefined): Path {
-  return PATHS.find((p) => p.type === type || p.id === type) ?? PATHS[0];
+  const byId = PATHS.find((p) => p.id === type);
+  if (byId) return byId;
+  return JOB_SHOP_TYPES.includes(String(type)) ? PATHS[1] : PATHS[0];
 }

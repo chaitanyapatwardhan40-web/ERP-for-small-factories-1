@@ -1,20 +1,22 @@
 import Link from "@/components/ui/link";
 import { uuidOr404 } from "@/lib/ids";
 import { notFound } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { customers, items, leads, projects, quoteLines, quotes } from "@/lib/db/schema";
-import { orgModes } from "@/modules/platform/service";
+import { attachments, customers, items, leads, projects, quoteLines, quotes, vendors, workCenters } from "@/lib/db/schema";
+import { orgModes, orgProfile } from "@/modules/platform/service";
 import { projectFromQuoteAction } from "@/modules/projects/actions";
 import { Card, DL, PageHeader, StatusBadge } from "@/components/ui/page";
 import { Button, LinkButton } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Input, Select } from "@/components/ui/fields";
-import { acceptQuoteAction, deleteQuoteAction, quoteStatusAction } from "@/modules/sales/actions";
+import { acceptQuoteAction, deleteQuoteAction, lineDrawingAction, quoteStatusAction } from "@/modules/sales/actions";
+import { lineAmount } from "@/modules/sales/service";
+import { partHistories, hoursVariance, type PartHistory } from "@/modules/sales/history";
 import { DeleteCard } from "@/components/forms/delete-card";
 import { SendDocumentCard } from "@/components/forms/send-document";
-import { fmtDate, fmtMoney, fmtQty } from "@/lib/money";
+import { fmtDate, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
 
 export default async function QuotePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -29,11 +31,21 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   if (!row) notFound();
   const { q, customer } = row;
   const lines = await db
-    .select({ l: quoteLines, sku: items.sku })
+    .select({ l: quoteLines, sku: items.sku, rev: items.revision, type: items.type })
     .from(quoteLines)
     .leftJoin(items, eq(items.id, quoteLines.itemId))
     .where(eq(quoteLines.quoteId, q.id))
     .orderBy(asc(quoteLines.lineNo));
+  const lineIds = lines.map(({ l }) => l.id);
+  const itemIds = lines.map(({ l }) => l.itemId).filter((x): x is string => !!x);
+  const [files, partFiles, histories, profile, wcs, vs] = await Promise.all([
+    lineIds.length ? db.select().from(attachments).where(and(eq(attachments.orgId, ctx.orgId), eq(attachments.entityType, "quote-line"), inArray(attachments.entityId, lineIds))) : Promise.resolve([]),
+    itemIds.length ? db.select().from(attachments).where(and(eq(attachments.orgId, ctx.orgId), eq(attachments.entityType, "item"), inArray(attachments.entityId, itemIds), eq(attachments.current, true), eq(attachments.kind, "drawing"))) : Promise.resolve([]),
+    q.status === "accepted" ? Promise.resolve({} as Record<string, PartHistory>) : partHistories(db, ctx.orgId, itemIds),
+    orgProfile(db, ctx.orgId),
+    db.select({ id: workCenters.id, code: workCenters.code }).from(workCenters).where(eq(workCenters.orgId, ctx.orgId)),
+    db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.orgId, ctx.orgId)),
+  ]);
   const lead = q.leadId ? (await db.select({ id: leads.id, company: leads.company, stage: leads.stage }).from(leads).where(eq(leads.id, q.leadId)))[0] : undefined;
   const cost = lines.reduce((s, { l }) => s + Number(l.qty) * (Number(l.materialCost) + Number(l.laborCost) + Number(l.outsideCost) + Number(l.overheadCost)), 0);
   const margin = Number(q.subtotal) - cost;
@@ -41,6 +53,13 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const modes = await orgModes(db, ctx.orgId);
   const goods = modes.make || modes.stock || modes.sellOnline;
   const [project] = await db.select({ id: projects.id, number: projects.number }).from(projects).where(and(eq(projects.orgId, ctx.orgId), eq(projects.quoteId, q.id))).limit(1);
+  // The lines that are parts: new ones (with a part number) and made ones.
+  const parts = lines.filter(({ l, type }) => l.partNo || type === "make");
+  const newParts = lines.filter(({ l }) => !l.itemId && l.partNo).length;
+  const charges = lines.filter(({ l }) => !l.itemId && !l.partNo).length;
+  const choices = lines.filter(({ l }) => l.breaks.length);
+  const wcCode = (wid: string | null) => wcs.find((w) => w.id === wid)?.code ?? "";
+  const vendorName = (vid: string | null) => vs.find((v) => v.id === vid)?.name ?? "a vendor";
   return (
     <>
       <PageHeader
@@ -74,9 +93,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                 </Button>
               </form>
             ) : null}
-            {q.convertedOrderId ? (
-              <LinkButton href={`/orders/${q.convertedOrderId}`}>Open order</LinkButton>
-            ) : null}
+            {q.convertedOrderId ? <LinkButton href={`/orders/${q.convertedOrderId}`}>Open order</LinkButton> : null}
           </>
         }
       />
@@ -87,7 +104,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Item</th>
+                  <th>Part</th>
                   <th>Description</th>
                   <th className="num">Qty</th>
                   <th className="num">Unit cost</th>
@@ -98,20 +115,74 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                 </tr>
               </thead>
               <tbody>
-                {lines.map(({ l, sku }) => {
+                {lines.map(({ l, sku, rev }) => {
                   const unitCost = Number(l.materialCost) + Number(l.laborCost) + Number(l.outsideCost) + Number(l.overheadCost);
+                  const h = l.itemId ? histories[l.itemId] : undefined;
+                  const sale = h ? (h.byCustomer[customer.id] ?? h.lastSale) : null;
+                  const job = h?.lastJob;
                   return (
-                    <tr key={l.id}>
+                    <tr key={l.id} className="align-top">
                       <td className="text-ink-3">{l.lineNo}</td>
-                      <td>{l.itemId ? <Link href={`/items/${l.itemId}`} className="text-brand hover:underline">{sku}</Link> : <span className="text-ink-3">custom</span>}</td>
-                      <td>{l.description}</td>
+                      <td className="whitespace-nowrap">
+                        {l.itemId ? (
+                          <Link href={`/items/${l.itemId}`} className="text-brand hover:underline">
+                            {sku}
+                          </Link>
+                        ) : l.partNo ? (
+                          <span className="font-medium">{l.partNo}</span>
+                        ) : (
+                          <span className="text-ink-3">charge</span>
+                        )}
+                        {l.revision || rev ? <span className="ml-1 text-xs text-ink-3">rev {l.revision || rev}</span> : null}
+                        {!l.itemId && l.partNo ? <div className="text-xs text-ink-3">new part</div> : null}
+                      </td>
+                      <td>
+                        {l.description}
+                        {l.estimate ? (
+                          <div className="mt-0.5 text-xs text-ink-3">
+                            {l.estimate.material.map((m) => `${m.description}${m.fromOne ? `, ${m.fromOne} from one` : ""}`).join("; ")}
+                            {l.estimate.material.length && l.estimate.steps.length ? " · " : ""}
+                            {l.estimate.steps.map((s) => (s.workCenterId ? `${wcCode(s.workCenterId)} ${s.setupHours ? `${fmtQty(s.setupHours)} h + ` : ""}${fmtQty(s.runMinutes)} min` : `${s.name} at ${vendorName(s.vendorId)} ${fmtMoney(s.outsideCost)}`)).join(" → ")}
+                          </div>
+                        ) : null}
+                        {l.breaks.length ? (
+                          <div className="mt-0.5 text-xs">
+                            Also quoted: {l.breaks.map((b) => `${fmtQty(b.qty)} at ${fmtUnitPrice(b.unitPrice)}`).join(" · ")}
+                          </div>
+                        ) : null}
+                        {sale || job ? (
+                          <div className="mt-0.5 text-xs text-ink-3">
+                            {sale ? (
+                              <>
+                                Last sold {fmtUnitPrice(sale.unitPrice)} for {fmtQty(sale.qty)} on{" "}
+                                <Link href={`/orders/${sale.orderId}`} className="hover:underline">
+                                  {sale.number}
+                                </Link>
+                              </>
+                            ) : null}
+                            {sale && job ? " · " : null}
+                            {job ? (
+                              <>
+                                last job{" "}
+                                <Link href={`/work-orders/${job.workOrderId}`} className="hover:underline">
+                                  {job.number}
+                                </Link>{" "}
+                                estimated {fmtQty(job.estHours)} h, took {fmtQty(job.actualHours)} h{hoursVariance(job) ? ` (${hoursVariance(job)})` : ""}
+                              </>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </td>
                       <td className="num">{fmtQty(l.qty)}</td>
                       <td className="num" title={unitCost ? `M ${fmtMoney(l.materialCost)} · L ${fmtMoney(l.laborCost)} · O ${fmtMoney(l.outsideCost)} · OH ${fmtMoney(l.overheadCost)}` : "No cost entered on this line"}>
                         {unitCost ? fmtMoney(unitCost) : <span className="text-ink-3">—</span>}
                       </td>
                       <td className="num">{unitCost && Number(l.unitPrice) ? `${(((Number(l.unitPrice) - unitCost) / Number(l.unitPrice)) * 100).toFixed(0)}%` : <span className="text-ink-3">—</span>}</td>
-                      <td className="num">{fmtMoney(l.unitPrice)}</td>
-                      <td className="num">{fmtMoney(Number(l.qty) * Number(l.unitPrice) * (1 - Number(l.discountPct) / 100))}{Number(l.discountPct) ? <span className="ml-1 text-xs text-ink-3">−{Number(l.discountPct)}%</span> : null}</td>
+                      <td className="num">{fmtUnitPrice(l.unitPrice)}</td>
+                      <td className="num">
+                        {fmtMoney(lineAmount(Number(l.qty), Number(l.unitPrice), Number(l.discountPct)))}
+                        {Number(l.discountPct) ? <span className="ml-1 text-xs text-ink-3">−{Number(l.discountPct)}%</span> : null}
+                      </td>
                       {goods ? <td className="num">{l.leadTimeDays} d</td> : null}
                     </tr>
                   );
@@ -120,7 +191,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               <tfoot>
                 <tr>
                   <td colSpan={7} className="text-right font-medium">
-                    Total
+                    Total{choices.length ? <span className="font-normal text-ink-3"> at the first quantity of each line</span> : null}
                   </td>
                   <td className="num font-semibold">{fmtMoney(q.subtotal)}</td>
                   {goods ? <td></td> : null}
@@ -128,6 +199,65 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               </tfoot>
             </table>
           </Card>
+          {parts.length ? (
+            <Card title="Drawings">
+              <ul className="space-y-3 text-sm">
+                {parts.map(({ l, sku, rev }) => {
+                  const mine = files.filter((f) => f.entityId === l.id);
+                  const onPart = l.itemId ? partFiles.filter((f) => f.entityId === l.itemId && !mine.some((m) => m.storageKey === f.storageKey)) : [];
+                  return (
+                    <li key={l.id} className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3 last:border-0 last:pb-0">
+                      <div className="min-w-0">
+                        <div className="font-medium">
+                          {l.partNo || sku} <span className="font-normal text-ink-3">rev {l.revision || rev || "A"}</span>
+                        </div>
+                        {[...mine, ...onPart].length ? (
+                          <ul className="mt-1 space-y-0.5">
+                            {[...mine, ...onPart].map((f) => (
+                              <li key={f.id}>
+                                <a href={`/api/files/${f.id}`} target="_blank" rel="noreferrer" className={f.current ? "text-brand hover:underline" : "text-ink-3 line-through"}>
+                                  {f.filename}
+                                </a>{" "}
+                                <span className="text-xs text-ink-3">
+                                  rev {f.revision}
+                                  {f.entityType === "item" ? " · on the part" : ""}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="mt-1 text-ink-3">No drawing yet.</p>
+                        )}
+                      </div>
+                      {editable ? (
+                        <div className="space-y-1">
+                          <ActionForm action={lineDrawingAction} className="flex flex-wrap items-center gap-2">
+                            <input type="hidden" name="lineId" value={l.id} />
+                            <input name="file" type="file" className="w-56 text-sm" aria-label={`Drawing for ${l.partNo || sku}`} required />
+                            <input name="revision" placeholder="Rev" defaultValue={l.revision || rev || "A"} className="w-14 rounded border border-line bg-white px-2 py-1 text-sm" aria-label="Drawing revision" />
+                            <SubmitButton size="sm" variant="secondary">
+                              Attach
+                            </SubmitButton>
+                          </ActionForm>
+                          {profile.sample && !mine.length ? (
+                            <ActionForm action={lineDrawingAction} className="text-xs text-ink-3">
+                              <input type="hidden" name="lineId" value={l.id} />
+                              <input type="hidden" name="sample" value="1" />
+                              No drawing to hand?{" "}
+                              <button type="submit" className="text-brand hover:underline">
+                                Use a sample drawing
+                              </button>
+                            </ActionForm>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-3 text-xs text-ink-3">A drawing on a line goes to the part when the quote is won, and from the part to its jobs.</p>
+            </Card>
+          ) : null}
           {q.notes ? (
             <Card title="Notes">
               <p className="whitespace-pre-wrap text-sm">{q.notes}</p>
@@ -138,10 +268,29 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           <Card title="Summary">
             <DL
               rows={[
-                ["Customer", <Link key="c" href={`/customers/${customer.id}`} className="text-brand hover:underline">{customer.name}</Link>],
+                [
+                  "Customer",
+                  <Link key="c" href={`/customers/${customer.id}`} className="text-brand hover:underline">
+                    {customer.name}
+                  </Link>,
+                ],
                 ["RFQ", q.customerRfq],
-                ["Project", project ? <Link key="p" href={`/projects/${project.id}`} className="text-brand hover:underline">{project.number}</Link> : null],
-                ["Lead", lead ? <Link key="l" href={`/crm/${lead.id}`} className="text-brand hover:underline">{lead.company} · {lead.stage}</Link> : null],
+                [
+                  "Project",
+                  project ? (
+                    <Link key="p" href={`/projects/${project.id}`} className="text-brand hover:underline">
+                      {project.number}
+                    </Link>
+                  ) : null,
+                ],
+                [
+                  "Lead",
+                  lead ? (
+                    <Link key="l" href={`/crm/${lead.id}`} className="text-brand hover:underline">
+                      {lead.company} · {lead.stage}
+                    </Link>
+                  ) : null,
+                ],
                 ["Estimated cost", cost > 0 ? fmtMoney(cost) : "not costed"],
                 ["Gross margin", cost > 0 ? `${fmtMoney(margin)} (${q.subtotal ? ((margin / Number(q.subtotal)) * 100).toFixed(0) : 0}%)` : null],
                 ["Revision", q.revision],
@@ -169,14 +318,32 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           {editable ? (
             <>
               {goods ? (
-              <Card title="Won it?">
-                <ActionForm action={acceptQuoteAction} className="space-y-2">
-                  <input type="hidden" name="id" value={q.id} />
-                  <Input name="customerPo" placeholder="Customer PO number (optional)" />
-                  <SubmitButton className="w-full">Accept and create sales order</SubmitButton>
-                </ActionForm>
-                <p className="mt-2 text-xs text-ink-3">Each line needs an item before the quote can be converted.</p>
-              </Card>
+                <Card title="Won it?">
+                  <ActionForm action={acceptQuoteAction} className="space-y-2">
+                    <input type="hidden" name="id" value={q.id} />
+                    <Input name="customerPo" placeholder="Customer PO number (optional)" />
+                    {choices.map(({ l, sku }) => (
+                      <label key={l.id} className="block text-sm">
+                        <span className="text-ink-2">
+                          Line {l.lineNo} {l.partNo || sku}: quantity ordered
+                        </span>
+                        <Select name={`qty_${l.id}`} defaultValue={String(Number(l.qty))}>
+                          {[{ qty: Number(l.qty), unitPrice: Number(l.unitPrice) }, ...l.breaks].sort((a, b) => a.qty - b.qty).map((b) => (
+                            <option key={b.qty} value={String(b.qty)}>
+                              {fmtQty(b.qty)} at {fmtUnitPrice(b.unitPrice)} each
+                            </option>
+                          ))}
+                        </Select>
+                      </label>
+                    ))}
+                    <SubmitButton className="w-full">{modes.make ? "Won it: make the order and the jobs" : "Accept and create sales order"}</SubmitButton>
+                  </ActionForm>
+                  <p className="mt-2 text-xs text-ink-3">
+                    {newParts ? `${newParts === 1 ? "The new part becomes an item" : `The ${newParts} new parts become items`} with the routing and material from the estimate. ` : ""}
+                    {charges ? `${charges === 1 ? "The charge becomes a service item" : "Charges become service items"} the first time. ` : ""}
+                    The order is confirmed after the credit check{modes.make ? ", and each made part gets its work order" : ""}.
+                  </p>
+                </Card>
               ) : null}
               <Card title="Lost it?">
                 <form action={quoteStatusAction} className="flex gap-2">
@@ -197,3 +364,4 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     </>
   );
 }
+

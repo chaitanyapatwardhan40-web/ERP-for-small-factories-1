@@ -14,7 +14,7 @@ import { Input, Select, Textarea } from "@/components/ui/fields";
 import { cancelWorkOrderAction, completeWorkOrderAction, deleteWorkOrderAction, issueAllAction, issueMaterialAction, recordLaborAction, releaseWorkOrderAction, updateWorkOrderAction } from "@/modules/production/actions";
 import { AttachmentsCard } from "@/components/forms/attachments";
 import { DeleteCard } from "@/components/forms/delete-card";
-import { fmtDate, fmtDateTime, fmtMoney, fmtQty } from "@/lib/money";
+import { fmtDate, fmtDateTime, fmtMoney, fmtQty, fmtUnitPrice } from "@/lib/money";
 import { MarginCard } from "@/components/margin-card";
 import { workOrderMargin } from "@/modules/reports/margin";
 
@@ -26,7 +26,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const [row] = await db.select({ wo: workOrders, item: items }).from(workOrders).innerJoin(items, eq(items.id, workOrders.itemId)).where(and(eq(workOrders.id, id), eq(workOrders.orgId, ctx.orgId)));
   if (!row) notFound();
   const { wo, item } = row;
-  const [ops, mats, labor, emps, locs, pos, docs, soLine] = await Promise.all([
+  const [ops, mats, labor, emps, locs, pos, docs, soLine, drawings] = await Promise.all([
     db.select({ op: workOrderOperations, wc: workCenters.name }).from(workOrderOperations).leftJoin(workCenters, eq(workCenters.id, workOrderOperations.workCenterId)).where(eq(workOrderOperations.workOrderId, wo.id)).orderBy(asc(workOrderOperations.seq)),
     db.select({ m: workOrderMaterials, sku: items.sku, name: items.name, avgCost: items.avgCost }).from(workOrderMaterials).innerJoin(items, eq(items.id, workOrderMaterials.itemId)).where(eq(workOrderMaterials.workOrderId, wo.id)),
     db.select({ l: laborEntries, emp: employees.name, opName: workOrderOperations.name }).from(laborEntries).innerJoin(employees, eq(employees.id, laborEntries.employeeId)).innerJoin(workOrderOperations, eq(workOrderOperations.id, laborEntries.workOrderOperationId)).where(eq(workOrderOperations.workOrderId, wo.id)).orderBy(desc(laborEntries.startedAt)),
@@ -35,6 +35,8 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
     db.select().from(purchaseOrders).where(eq(purchaseOrders.workOrderId, wo.id)),
     db.select().from(attachments).where(and(eq(attachments.orgId, ctx.orgId), eq(attachments.entityType, "work-order"), eq(attachments.entityId, wo.id))),
     wo.salesOrderLineId ? db.select({ l: salesOrderLines, o: salesOrders }).from(salesOrderLines).innerJoin(salesOrders, eq(salesOrders.id, salesOrderLines.orderId)).where(eq(salesOrderLines.id, wo.salesOrderLineId)).then((r) => r[0]) : Promise.resolve(undefined),
+    // The part's current drawings: the job is made to them.
+    db.select().from(attachments).where(and(eq(attachments.orgId, ctx.orgId), eq(attachments.entityType, "item"), eq(attachments.entityId, item.id), eq(attachments.kind, "drawing"), eq(attachments.current, true))),
   ]);
   const stock = await Promise.all(mats.map((m) => onHand(db, ctx.orgId, m.m.itemId)));
   const onFloor = ["released", "in_progress"].includes(wo.status);
@@ -345,8 +347,18 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                 ["Total so far", <strong key="t">{fmtMoney(cost)}</strong>],
                 ["Per unit (planned qty)", fmtMoney(Number(wo.qty) ? cost / Number(wo.qty) : 0)],
                 ["Standard cost", fmtMoney(item.standardCost)],
+                [
+                  "Drawing",
+                  drawings.length
+                    ? drawings.map((d) => (
+                        <a key={d.id} href={`/api/files/${d.id}`} target="_blank" rel="noreferrer" className="mr-2 text-brand hover:underline">
+                          {d.filename} rev {d.revision}
+                        </a>
+                      ))
+                    : `rev ${item.revision}, none attached`,
+                ],
                 ["Hours planned / actual", `${fmtQty(plannedHours)} / ${fmtQty(actualHours)}`],
-                ["Sales order", soLine ? <Link key="so" href={`/orders/${soLine.o.id}`} className="text-brand hover:underline">{soLine.o.number} · {fmtMoney(soLine.l.unitPrice)}/unit</Link> : "stock"],
+                ["Sales order", soLine ? <Link key="so" href={`/orders/${soLine.o.id}`} className="text-brand hover:underline">{soLine.o.number} · {fmtUnitPrice(soLine.l.unitPrice)}/unit</Link> : "stock"],
                 ["Outside POs", pos.length ? pos.map((p) => <Link key={p.id} href={`/purchasing/${p.id}`} className="mr-2 text-brand hover:underline">{p.number}</Link>) : "—"],
                 ["Notes", wo.notes],
               ]}

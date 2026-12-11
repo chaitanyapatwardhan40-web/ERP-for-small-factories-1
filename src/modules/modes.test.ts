@@ -243,14 +243,14 @@ describe("guides", () => {
     expect(slugs("services")).not.toContain("stock");
     expect(slugs("wholesaler")).toContain("backorders");
     expect(slugs("wholesaler")).not.toContain("shop-floor");
-    // One walkthrough each, never another trade's; every shop follows the manufacturing one.
+    // One walkthrough each, never another trade's: job shops follow the job shop's, assemblers the factory's.
     for (const t of BUSINESS_TYPE_IDS) {
       const steps = slugs(t).filter((x) => x.startsWith("walkthrough-"));
       const path = pathFor(t).id;
       expect(steps.length).toBe(pathFor(t).steps.length);
       expect(steps.every((x) => x.startsWith(`walkthrough-${path}-`))).toBe(true);
     }
-    for (const t of SHOP_TYPES) expect(pathFor(t.id).id).toBe("make");
+    for (const t of SHOP_TYPES) expect(pathFor(t.id).id).toBe(t.id === "assembly" ? "make" : "jobshop");
     // A how-to question is answered from the company's own entries.
     const shop = helpFor(SHOP_MODES, "machining");
     expect(searchHelp("clock in on the shop floor", 3, shop)[0].slug).toBe("shop-floor");
@@ -272,7 +272,8 @@ describe("guides", () => {
       expect(isShopType(r.pick)).toBe(true);
       expect(guideFor(r.pick).slug).toBe(r.guide);
     }
-    expect(PATHS.map((p) => p.id)).toEqual(["make", "trade", "serve"]);
+    expect(PATHS.map((p) => p.id)).toEqual(["make", "jobshop"]);
+    for (const p of PATHS) for (const s of p.steps) expect(`${p.id} ${s.where.href} ${hiddenByModes(s.where.href, SHOP_MODES)}`).toBe(`${p.id} ${s.where.href} false`);
   });
 
   it("names things the way the trade does", () => {

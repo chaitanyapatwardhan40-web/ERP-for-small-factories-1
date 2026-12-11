@@ -15,6 +15,19 @@ import { items } from "./items";
 import { leads } from "./crm";
 
 export const QUOTE_STATUSES = ["draft", "sent", "accepted", "lost", "expired"] as const;
+
+/**
+ * What a part not made yet is built from, kept on its quote line until the quote is won
+ * (src/lib/estimate.ts). Material: stock from Items (or new stock typed in) and how much of
+ * it one part uses, in the stock's unit. Steps: setup and run time on a work center, or
+ * outside processing at a cost per part.
+ */
+export type EstimateMaterial = { itemId: string | null; description: string; uom: string; unitCost: number; per: number; fromOne?: number | null };
+export type EstimateStep = { name: string; workCenterId: string | null; setupHours: number; runMinutes: number; vendorId: string | null; outsideCost: number };
+export type Estimate = { material: EstimateMaterial[]; steps: EstimateStep[] };
+
+/** A quote line priced at another quantity: the cost of one part at that quantity and its price. */
+export type QuoteBreak = { qty: number; unitPrice: number; materialCost: number; laborCost: number; outsideCost: number; overheadCost: number };
 export const ORDER_SOURCES = ["office", "web", "shopify", "portal", "api", "document"] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 export const ORDER_STATUSES = [
@@ -81,6 +94,13 @@ export const quoteLines = pgTable(
     leadTimeDays: integer("lead_time_days").notNull().default(14),
     discountPct: pct("discount_pct").notNull().default(0),
     notes: text("notes"),
+    /** The customer's part number and drawing revision for a part not in Items yet; it becomes the part's number when the quote is won. */
+    partNo: text("part_no"),
+    revision: text("revision"),
+    /** A part not made yet: the material and steps its cost is built from. */
+    estimate: jsonb("estimate").$type<Estimate>(),
+    /** The same line priced at other quantities; the customer orders one of them or the line's own. */
+    breaks: jsonb("breaks").$type<QuoteBreak[]>().notNull().default([]),
   },
   (t) => [index("quote_lines_quote").on(t.quoteId)],
 );

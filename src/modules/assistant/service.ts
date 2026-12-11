@@ -17,6 +17,7 @@ import {
   maintenanceTasks,
   ncrs,
   purchaseOrders,
+  quoteLines,
   quotes,
   salesOrders,
   shipments,
@@ -43,7 +44,9 @@ import { shortageReport, latePoLines, createPurchaseOrder, deletePurchaseOrder, 
 import { todaySummary } from "@/modules/reports/service";
 import { onHand, stockByLocation } from "@/modules/inventory/service";
 import { arAging, apAging, createInvoiceFromShipment, recordCustomerPayment, shipOrderInFull } from "@/modules/shipping/service";
-import { acceptQuote, addOrderLine, confirmOrder, deleteOrder, deleteQuote, setQuoteStatus } from "@/modules/sales/service";
+import { addOrderLine, confirmOrder, deleteOrder, deleteQuote, setQuoteStatus } from "@/modules/sales/service";
+import { winQuote } from "@/modules/sales/win";
+import { hoursVariance, partHistories } from "@/modules/sales/history";
 import { clockIn, createWorkOrder, deleteWorkOrder, releaseWorkOrder, scheduleBoard } from "@/modules/production/service";
 import { balanceOfSubtype } from "@/modules/books/service";
 import { accuracyByLocation, createCountSession, dueForCounting, type NewCount } from "@/modules/counts/service";
@@ -354,7 +357,21 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
       return { type: "confirm", title: `Payment on ${target.label}`, summary: [`${money(amt)} of ${money(open)} open`, "Posts cash and receivables, dated today"], action: { command: "customer_payment", args: { invoiceId: target.id, amount: amt } } };
     }
     if (/^(mark|set)\b.*\b(sent)\b/.test(lower) && target.kind === "quote") return { type: "confirm", title: `Mark ${target.label} sent`, summary: ["Quote status becomes sent"], action: { command: "quote_status", args: { quoteId: target.id, status: "sent" } } };
-    if (/\b(won|accept(ed)?)\b/.test(lower) && target.kind === "quote") return { type: "confirm", title: `Accept ${target.label}`, summary: ["Creates the sales order from the quote lines"], action: { command: "accept_quote", args: { quoteId: target.id } } };
+    if (/\b(won|accept(ed)?)\b/.test(lower) && target.kind === "quote") {
+      const ql = await db.select({ itemId: quoteLines.itemId, partNo: quoteLines.partNo, breaks: quoteLines.breaks }).from(quoteLines).where(eq(quoteLines.quoteId, target.id));
+      const parts = ql.filter((l) => !l.itemId && l.partNo).length;
+      return {
+        type: "confirm",
+        title: `Won ${target.label}`,
+        summary: [
+          "Creates the sales order from the quote lines",
+          ...(parts ? [`${parts === 1 ? "The new part becomes an item" : `${parts} new parts become items`} with the routing and material from the estimate`] : []),
+          ...(ql.some((l) => l.breaks.length) ? ["Each line at its first quantity; open the quote to pick another"] : []),
+          "Confirms the order after the credit check, and makes the work orders for made parts",
+        ],
+        action: { command: "accept_quote", args: { quoteId: target.id } },
+      };
+    }
     if (/\b(lost)\b/.test(lower) && target.kind === "quote") return { type: "confirm", title: `Mark ${target.label} lost`, summary: ["Quote status becomes lost"], action: { command: "quote_status", args: { quoteId: target.id, status: "lost", reason: text.replace(NUMBER_RE, "").replace(/.*lost:?\s*/i, "").trim() } } };
     if (/^(add)\b/.test(lower) && target.kind === "order") {
       const m = lower.match(/add\s+(\d+(?:\.\d+)?)?\s*(?:x\s*)?([a-z0-9][a-z0-9\-_.]+)\s*(?:qty\s*(\d+(?:\.\d+)?))?/);
@@ -448,6 +465,27 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     if (!it) return help(`No item like "${stockQ[1]}".`);
     const [total, byLoc] = await Promise.all([onHand(db, orgId, it.id), stockByLocation(db, orgId, it.id)]);
     return { type: "answer", title: `${it.sku}: ${fmtQty(total)} ${it.uom} on hand`, lines: [it.name, ...byLoc.map((l) => `${l.code}${l.lotNumber ? ` lot ${l.lotNumber}` : ""}: ${fmtQty(l.onHand)}`), `Average cost ${money(Number(it.avgCost))}`], href: `/items/${it.id}` };
+  }
+  // A repeat part: what it sold for and how its last job ran against the estimate.
+  const histQ = lower.match(/^(?:history|last price|last time|last job|what did we (?:charge|sell it|get))(?:\s+(?:of|for|on))?\s+([a-z0-9][a-z0-9\-_. ]*?)(?:\s+last time)?\??$/);
+  if (histQ) {
+    const it = await findItem(db, orgId, histQ[1]);
+    if (!it) return help(`No item like "${histQ[1]}".`);
+    const h = (await partHistories(db, orgId, [it.id]))[it.id];
+    const sale = h?.lastSale;
+    const job = h?.lastJob;
+    const v = job ? hoursVariance(job) : null;
+    return {
+      type: "answer",
+      title: `${it.sku}: ${sale ? `last sold at ${money(sale.unitPrice)}` : "not sold yet"}`,
+      lines: [
+        sale ? `To ${sale.customer}: ${money(sale.unitPrice)} each for ${fmtQty(sale.qty)} on ${sale.number}, ${fmtDate(sale.date)}.` : `${it.name} has not been on an order.`,
+        job ? `Last job ${job.number}, ${fmtQty(job.qty)} made: estimated ${fmtQty(job.estHours)} h, took ${fmtQty(job.actualHours)} h${v ? ` (${v})` : ""}.` : "No finished job yet.",
+        ...(job?.steps.filter((x) => x.est || x.actual).map((x) => `${x.name}: ${fmtQty(x.est)} h estimated, ${fmtQty(x.actual)} h clocked`) ?? []),
+      ],
+      rows: h ? Object.values(h.byCustomer).filter((x) => x !== sale).map((x) => ({ label: x.customer, detail: `${money(x.unitPrice)} for ${fmtQty(x.qty)} on ${x.number}, ${fmtDate(x.date)}`, href: `/orders/${x.orderId}` })) : [],
+      href: `/items/${it.id}`,
+    };
   }
   if (/^(open pos?|open purchase orders?|what('s| is) on order)(\s+(?:from|for|with)\s+(.+))?$/.test(lower)) {
     const vn = lower.match(/(?:from|for|with)\s+(.+)$/)?.[1];
@@ -905,8 +943,9 @@ export async function execute(db: DbOrTx, ctx: Ctx, command: string, args: Recor
       return { message: `Quote marked ${s("status")}.`, href: `/quotes/${s("quoteId")}` };
     case "accept_quote": {
       need("sales.edit");
-      const o = await acceptQuote(db, ctx, s("quoteId"));
-      return { message: `Order ${o.number} created from the quote.`, href: `/orders/${o.id}` };
+      const won = await winQuote(db, ctx, s("quoteId"));
+      const jobs = won.jobs.length ? `, with ${won.jobs.length === 1 ? `work order ${won.jobs[0].number}` : `${won.jobs.length} work orders`}` : "";
+      return { message: won.held ? `Order ${won.order.number} created and held: ${won.held}` : `Order ${won.order.number} confirmed${jobs}.`, href: `/orders/${won.order.id}` };
     }
     case "add_order_line": {
       need("sales.edit");
@@ -981,7 +1020,7 @@ Known command shapes (examples):
 - clock in <employee> on WO-00050 op 20 | make 10 SKU due 2026-12-01 | create POs for shortages from <vendor>
 - anything I should know (what is likely to go wrong: a late PO, a job over its hours, a slow payer, a part running out)
 - <measure> by <breakdown> <period>, for any question about how much: measures sales, orders, purchases, payments, hours; breakdowns customer, product, vendor, rep, project, person, month, week; periods this week, last week, this month, last month, this quarter, last quarter, this year, last year, last 30 days, last 90 days, last 12 months, Q3 2026, November 2026 (e.g. "sales by customer this quarter", "purchases by vendor last year", "hours by person last month")
-- late orders | what to buy | stock SKU | open POs from <vendor> | late deliveries | who owes us | bills due | cash | summary | schedule for <work center> | gauges due | pm due | open ncrs | who is clocked in
+- late orders | what to buy | stock SKU | history SKU (what a part last sold for and how its last job ran against the estimate) | open POs from <vendor> | late deliveries | who owes us | bills due | cash | summary | schedule for <work center> | gauges due | pm due | open ncrs | who is clocked in
 - note on <customer>: text | follow up with <customer> tomorrow: text | downtime on <machine>: reason | find <name>
 - log 2.5 hours on PRJ-00003 [for <employee>]: notes | start timer on PRJ-00003 | stop timer | invoice PRJ-00003 | unbilled | open projects | hours this week (service businesses)
 - how do I <thing> (answers from help: receive a delivery, invoice a shipment, add a user, export everything)

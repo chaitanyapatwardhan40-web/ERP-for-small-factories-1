@@ -81,8 +81,8 @@ describe("a machine shop's first job", () => {
     const quote = await createQuote(db, actor, { customerId: id.cust, quoteDate: D, lines: [{ itemId: id.part, description: "Bracket", qty: 40, marginPct: 30 }] });
     const [line] = await db.select().from(quoteLines).where(eq(quoteLines.quoteId, quote.id));
     expect([Number(line.materialCost), Number(line.laborCost), Number(line.outsideCost), Number(line.overheadCost)]).toEqual([4.25, 17.725, 0, 3.545]);
-    // 25.52 / 0.7 = 36.4571 each.
-    expect(Number(line.unitPrice)).toBe(36.4571);
+    // 25.52 / 0.7 = 36.4571, quoted to the cent: 36.46 each.
+    expect(Number(line.unitPrice)).toBe(36.46);
     id.quote = quote.id;
   });
 
@@ -127,8 +127,9 @@ describe("a machine shop's first job", () => {
     await shipOrderInFull(db, actor, id.order, id.main);
     const om = await orderMargin(db, actor.orgId, id.order);
     expect(om.actual?.total).toBe(1072.1);
-    expect(om.price).toBe(1458.28);
-    expect(om.margin).toBe(386.18);
+    // 40 at 36.46, less what the job cost.
+    expect(om.price).toBe(1458.4);
+    expect(om.margin).toBe(386.3);
     expect(om.explain).toMatch(/labour/);
   });
 });
