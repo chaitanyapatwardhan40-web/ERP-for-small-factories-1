@@ -23,6 +23,7 @@ import { activeBom, activeRouting, explodeForWorkOrder } from "@/modules/items/s
 import { moveStock, onHand } from "@/modules/inventory/service";
 import { postEvent } from "@/modules/books/service";
 import { recomputeOrderStatus } from "@/modules/sales/service";
+import { numberUnits, serialsFor } from "@/modules/contract/serials";
 
 export class ProductionError extends Error {}
 type Actor = { orgId: string; userId: string };
@@ -155,7 +156,7 @@ async function markInProgress(db: DbOrTx, wo: typeof workOrders.$inferSelect) {
 export async function issueMaterial(
   db: DbOrTx,
   actor: Actor,
-  input: { workOrderId: string; itemId: string; qty: number; locationId: string; lotNumber?: string | null; allowNegative?: boolean; memo?: string },
+  input: { workOrderId: string; itemId: string; qty: number; locationId: string; lotNumber?: string | null; allowNegative?: boolean; memo?: string; /** Take the lot exactly as given, "no lot" included. */ exactLot?: boolean },
 ) {
   const wo = await getWo(db, actor.orgId, input.workOrderId);
   if (!["released", "in_progress"].includes(wo.status)) throw new ProductionError("Release the work order before issuing material");
@@ -178,6 +179,7 @@ export async function issueMaterial(
     memo: input.memo ?? `Issued to ${wo.number}`,
     glEvent: "production.issue",
     allowNegative: input.allowNegative,
+    exactLot: input.exactLot,
   });
   const [mat] = await db
     .select()
@@ -416,13 +418,29 @@ async function finishLabor(
 export async function completeWorkOrder(
   db: DbOrTx,
   actor: Actor,
-  input: { workOrderId: string; qtyGood: number; qtyScrap?: number; scrapReason?: string | null; locationId: string; lotNumber?: string | null; overheadPct?: number; allowNegative?: boolean },
+  input: {
+    workOrderId: string;
+    qtyGood: number;
+    qtyScrap?: number;
+    scrapReason?: string | null;
+    locationId: string;
+    lotNumber?: string | null;
+    overheadPct?: number;
+    allowNegative?: boolean;
+    /** For a part with serial numbers: the numbers of the good units, or the first to count up from. Neither: the part's next numbers. */
+    serials?: string[] | null;
+    firstSerial?: string | null;
+  },
 ) {
   const before = await getWo(db, actor.orgId, input.workOrderId);
   if (!["released", "in_progress"].includes(before.status)) throw new ProductionError(`${before.number} is ${before.status}`);
   const good = round4(Number(input.qtyGood));
   const scrap = round4(Number(input.qtyScrap ?? 0));
   if (good <= 0 && scrap <= 0) throw new ProductionError("Report a good or scrapped quantity");
+  const [made] = await db.select({ sku: items.sku, trackSerials: items.trackSerials }).from(items).where(eq(items.id, before.itemId));
+  if (made?.trackSerials && !Number.isInteger(good)) throw new ProductionError(`${made.sku} gets a serial number on each unit, so it is finished in whole units.`);
+  // The numbers are settled before anything is posted: a wrong list stops the completion, not half of it.
+  const numbers = made?.trackSerials && good > 0 ? await serialsFor(db, actor.orgId, { itemId: before.itemId, count: good, serials: input.serials, first: input.firstSerial }) : [];
   const [loc] = await db.select().from(locations).where(and(eq(locations.id, input.locationId), eq(locations.orgId, actor.orgId)));
   if (!loc) throw new ProductionError("Location not found");
   // Backflush steps are topped up to what was finished, so the job's cost includes them.
@@ -458,6 +476,8 @@ export async function completeWorkOrder(
       glEvent: "production.complete",
     });
   }
+  // Each good unit of a serial-numbered part gets its number, under the lot it went into stock as.
+  const numbered = await numberUnits(db, actor, { workOrderId: wo.id, itemId: wo.itemId, lotNumber: input.lotNumber ?? wo.number, list: numbers });
   await db
     .update(workOrders)
     .set({
@@ -476,7 +496,7 @@ export async function completeWorkOrder(
     if (line) await recomputeOrderStatus(db, actor.orgId, line.orderId);
   }
   await audit(db, { ...actor, action: "wo.complete", entityType: "wo", entityId: wo.id, data: { good, scrap, totalCost } });
-  return { good, scrap, totalCost, unitCost: good > 0 ? round4(goodValue / good) : 0 };
+  return { good, scrap, totalCost, unitCost: good > 0 ? round4(goodValue / good) : 0, serials: numbered };
 }
 
 export async function cancelWorkOrder(db: DbOrTx, actor: Actor, workOrderId: string) {

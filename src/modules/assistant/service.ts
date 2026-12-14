@@ -42,6 +42,8 @@ import { assertCan } from "@/lib/tenancy";
 import { addDays, fmtDate, fmtDay, fmtMoney, fmtQty, today } from "@/lib/money";
 import { qtyWords } from "@/lib/units";
 import { listLots, lotStory } from "@/modules/trace/service";
+import { listSerials } from "@/modules/contract/serials";
+import { clearToBuild, waitingOnCustomers } from "@/modules/contract/kits";
 import { shortageReport, latePoLines, createPurchaseOrder, deletePurchaseOrder, linesWithoutLot, receivePurchaseOrder, payBill, setPoStatus, PO_OPEN_STATUSES } from "@/modules/purchasing/service";
 import { todaySummary } from "@/modules/reports/service";
 import { onHand, stockByLocation } from "@/modules/inventory/service";
@@ -92,6 +94,7 @@ const SCREENS: [RegExp, string, string][] = [
   [/^(inventory|stock)$/, "/inventory", "Inventory"],
   [/^(cycle counts?|count sheets?|counts)$/, "/inventory/counts", "Cycle counts"],
   [/^(lots?|heats?|certs?|lots? and certs?|mill certs?|traceability)$/, "/lots", "Lots and certs"],
+  [/^(serial numbers?|serials)$/, "/lots?from=serials", "Serial numbers"],
   [/^(wip ledger|work in process|unbilled work)$/, "/books/wip", "WIP and unbilled"],
   [/^(front line|phones|devices)$/, "/go", "Front line"],
   [/^(work orders?|wos?|jobs?)$/, "/work-orders", "Work orders"],
@@ -491,6 +494,51 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
     const [total, byLoc] = await Promise.all([onHand(db, orgId, it.id), stockByLocation(db, orgId, it.id)]);
     return { type: "answer", title: `${it.sku}: ${fmtQty(total)} ${it.uom} on hand`, lines: [it.name, ...byLoc.map((l) => `${l.code}${l.lotNumber ? ` lot ${l.lotNumber}` : ""}: ${fmtQty(l.onHand)}`), `Average cost ${money(Number(it.avgCost))}`], href: `/items/${it.id}` };
   }
+  // A serial number: the job that made the unit, the revision it was built to, and where it went.
+  const serialQ = lower.match(/^(?:where is\s+|where did\s+)?(?:serial|serial number|serial no\.?|s\/n|sn|unit)\s+(?:number\s+|no\.?\s+|#)?([a-z0-9][a-z0-9\-_./]*?)(?:\s+go)?\??$/);
+  if (serialQ) {
+    const found = (await listSerials(db, orgId, { q: serialQ[1], limit: 12 })).filter((u) => u.serial.toLowerCase().includes(serialQ[1]));
+    if (!found.length) return help(`No serial number like "${serialQ[1].toUpperCase()}". Lots and certs lists them under Serial numbers.`);
+    const exact = found.find((u) => u.serial.toLowerCase() === serialQ[1]) ?? (found.length === 1 ? found[0] : null);
+    if (!exact) return { type: "answer", title: `${found.length} serial numbers like "${serialQ[1].toUpperCase()}"`, rows: found.map((u) => ({ label: u.serial, detail: `${u.sku} · ${u.state === "shipped" ? `shipped to ${u.customer}` : u.state === "packed" ? `packed on ${u.shipmentNumber}` : "on the shelf"}`, href: `/lots?from=serials&q=${encodeURIComponent(u.serial)}` })), href: `/lots?from=serials&q=${encodeURIComponent(serialQ[1])}` };
+    return {
+      type: "answer",
+      title: `Serial ${exact.serial}: ${exact.sku}`,
+      lines: [
+        exact.name,
+        exact.woNumber ? `Made on ${exact.woNumber}${exact.madeOn ? `, finished ${fmtDate(exact.madeOn)}` : ""}${exact.bomRev ? `, to BOM rev ${exact.bomRev}` : ""}.` : "",
+        exact.state === "shipped" ? `Shipped to ${exact.customer} on ${exact.shipmentNumber}${exact.shippedAt ? `, ${fmtDate(exact.shippedAt)}` : ""}.` : exact.state === "packed" ? `Packed on ${exact.shipmentNumber} for ${exact.customer}, not shipped yet.` : "On the shelf.",
+      ].filter(Boolean),
+      rows: [
+        ...(exact.woId ? [{ label: exact.woNumber ?? "Job", detail: "the job, with the parts and lots that went into it", href: `/work-orders/${exact.woId}` }] : []),
+        ...(exact.shipmentId ? [{ label: exact.shipmentNumber ?? "Shipment", detail: "the shipment and its certificate", href: `/shipments/${exact.shipmentId}` }] : []),
+      ],
+      href: `/lots?from=serials&q=${encodeURIComponent(exact.serial)}`,
+    };
+  }
+  // Clear to build: the jobs whose parts are all on the shelf today, and what the others wait for.
+  if (/^(?:clear to build|what can (?:we|i) build(?: today| now)?|(?:which|what) jobs? (?:can|could) (?:we |i )?(?:build|start|kit)(?: today| now)?|kits?(?: to pick)?|ready to (?:build|kit))\??$/.test(lower)) {
+    const { rows } = await clearToBuild(db, orgId);
+    const todo = rows.filter((r) => r.kit !== "picked" && r.kit !== "nothing");
+    const clear = todo.filter((r) => r.clear);
+    const waiting = todo.filter((r) => !r.clear);
+    return {
+      type: "answer",
+      title: `${clear.length} ${clear.length === 1 ? "job is" : "jobs are"} clear to build`,
+      lines: [waiting.length ? `${waiting.length} more ${waiting.length === 1 ? "waits" : "wait"} on parts${waiting.some((r) => r.waiting.some((w) => w.suppliedBy)) ? ", some of them the customer's to send" : ""}.` : todo.length ? "Nothing is waiting on parts." : "No open job has a kit to pick."],
+      rows: [
+        ...clear.slice(0, 8).map((r) => ({ label: r.number, detail: `${r.sku} × ${fmtQty(r.qty)}${r.customer ? ` · ${r.customer}` : ""}${r.due ? ` · due ${fmtDate(r.due)}` : ""} · every part is here`, href: `/work-orders/${r.woId}/kit` })),
+        ...waiting.slice(0, 6).map((r) => ({ label: r.number, detail: `${r.sku} × ${fmtQty(r.qty)} · waits for ${r.waiting.slice(0, 2).map((w) => `${w.sku} ${w.words}`).join("; ")}${r.waiting.length > 2 ? ` and ${r.waiting.length - 2} more` : ""}`, href: `/work-orders/${r.woId}/kit` })),
+      ],
+      href: "/work-orders/clear",
+    };
+  }
+  // What customers are to send: their own parts that open jobs are short of.
+  if (/^(?:waiting on (?:the )?customers?|what (?:are|is) (?:the )?customers? (?:to send|sending|short)|customer[- ]supplied(?: parts?)?(?: short)?|what do customers owe us in parts)\??$/.test(lower)) {
+    const rows = await waitingOnCustomers(db, orgId);
+    if (!rows.length) return { type: "answer", title: "Nothing is waiting on a customer", lines: ["Every part customers supply for open jobs is on the shelf."], href: "/work-orders/clear" };
+    return { type: "answer", title: `${rows.length} ${rows.length === 1 ? "part" : "parts"} to come from customers`, rows: rows.slice(0, 12).map((r) => ({ label: r.sku, detail: `${r.customer} · ${qtyWords(r.short, r.uom)} still to come · ${r.jobs.map((j) => j.number).join(", ")}`, href: r.itemId ? `/items/${r.itemId}` : "/work-orders/clear" })), href: "/purchasing/shortages" };
+  }
   // A heat or lot: where it came from, the jobs it went into and the shipments it left on.
   const lotQ = lower.match(/^(?:where did\s+)?(?:heat|lot|cert(?:s)? for|mill cert for|trace)\s+(?:number\s+|no\.?\s+|#)?([a-z0-9][a-z0-9\-_./]*?)(?:\s+go)?\??$/);
   if (lotQ) {
@@ -504,8 +552,8 @@ export async function interpret(db: DbOrTx, ctx: Ctx, rawText: string, page: Pag
       type: "answer",
       title: `${story.madeOn ? "Lot" : "Heat"} ${story.lot.lotNumber}: ${story.sku}`,
       lines: [
-        story.vendor ? `From ${story.vendor}${story.receipt ? ` on ${story.receipt.poNumber}` : ""}: ${qtyWords(Number(story.lot.qtyReceived), story.uom)}, received ${fmtDate(story.lot.receivedAt)}.` : story.madeOn ? `Made on ${story.madeOn.number}: ${qtyWords(Number(story.lot.qtyReceived), story.uom)}.` : `${qtyWords(Number(story.lot.qtyReceived), story.uom)}, counted in ${fmtDate(story.lot.receivedAt)}.`,
-        story.certs.some((c) => c.kind === "cert" && c.current) ? "Mill cert on file." : story.madeOn ? "" : "No mill cert on file.",
+        story.vendor ? `From ${story.vendor}${story.receipt ? ` on ${story.receipt.poNumber}` : ""}: ${qtyWords(Number(story.lot.qtyReceived), story.uom)}, received ${fmtDate(story.lot.receivedAt)}.` : story.customer ? `${story.customer.name}'s own part: ${qtyWords(Number(story.lot.qtyReceived), story.uom)}, received ${fmtDate(story.lot.receivedAt)}. Off the books.` : story.madeOn ? `Made on ${story.madeOn.number}: ${qtyWords(Number(story.lot.qtyReceived), story.uom)}.` : `${qtyWords(Number(story.lot.qtyReceived), story.uom)}, counted in ${fmtDate(story.lot.receivedAt)}.`,
+        story.certs.some((c) => c.kind === "cert" && c.current) ? "Mill cert on file." : story.madeOn || story.customer ? "" : "No mill cert on file.",
         `${held > 0 ? qtyWords(held, story.uom) : "None"} on the shelf. Used on ${story.jobs.length} job${story.jobs.length === 1 ? "" : "s"}, left on ${story.shipments.length} shipment${story.shipments.length === 1 ? "" : "s"}.`,
       ].filter(Boolean),
       rows: [
@@ -1124,6 +1172,7 @@ Known command shapes (examples):
 - anything I should know (what is likely to go wrong: a late PO, a job over its hours, a slow payer, a part running out)
 - <measure> by <breakdown> <period>, for any question about how much: measures sales, orders, purchases, payments, hours; breakdowns customer, product, vendor, rep, project, person, month, week; periods this week, last week, this month, last month, this quarter, last quarter, this year, last year, last 30 days, last 90 days, last 12 months, Q3 2026, November 2026 (e.g. "sales by customer this quarter", "purchases by vendor last year", "hours by person last month")
 - heat <number> or lot <number> (where a heat or lot of material came from, its cert, the jobs it went into and the shipments it left on) | lots (the list of lots and certs)
+- serial <number> (the job that made a unit, the BOM revision it was built to, and the shipment it left on) | clear to build (the jobs whose parts are all on the shelf today, and what the rest wait for) | waiting on customers (parts customers supply that open jobs are short of)
 - when can we ship <qty> <SKU> (the first day it could leave, from the load on the schedule) | when will WO-00050 be done | when does SO-00057 ship | late jobs (jobs the schedule puts past their due date) | schedule | schedule for <work center> (what it runs next, with the days)
 - late orders | what to buy | stock SKU | history SKU (what a part last sold for and how its last job ran against the estimate) | open POs from <vendor> | late deliveries | who owes us | bills due | cash | summary | gauges due | pm due | open ncrs | who is clocked in
 - note on <customer>: text | follow up with <customer> tomorrow: text | downtime on <machine>: reason | find <name>

@@ -63,7 +63,7 @@ export async function findSimilarItems(db: DbOrTx, orgId: string, probe: ItemPro
 }
 
 const COLUMNS: Record<RecordKind, string[]> = {
-  customer: ["customerId"],
+  customer: ["customerId", "ownerCustomerId"],
   vendor: ["vendorId", "preferredVendorId", "outsideVendorId"],
   item: ["itemId", "componentItemId"],
 };
@@ -81,7 +81,19 @@ export async function mergeRecords(db: DbOrTx, actor: { orgId: string; userId: s
   const [drop] = await db.select().from(table).where(and(eq(table.id, dropId), eq(table.orgId, actor.orgId)));
   if (!keep || !drop) throw new Error("Record not found.");
 
+  if (kind === "item") {
+    const k = keep as typeof items.$inferSelect;
+    const d = drop as typeof items.$inferSelect;
+    // Stock a customer owns and stock on the books are not the same thing, even under one part number.
+    if ((k.ownerCustomerId ?? null) !== (d.ownerCustomerId ?? null)) throw new Error("One of these is a part a customer supplies and the other is not (or they belong to different customers). They are kept as two parts.");
+    const both = rowsOf(await db.execute(sql`select d.serial from serials d join serials k on k.item_id = ${keepId} and k.serial = d.serial where d.item_id = ${dropId} limit 3`)) as { serial: string }[];
+    if (both.length) throw new Error(`Both parts have a unit numbered ${both.map((b) => b.serial).join(", ")}. A serial number is used once on a part, so these cannot be merged.`);
+  }
   // Rows that would collide with one the kept record already has go first.
+  if (kind === "customer") {
+    // A part number both customers use: the kept customer's stands.
+    await db.execute(sql`delete from customer_parts d where d.customer_id = ${dropId} and exists (select 1 from customer_parts k where k.customer_id = ${keepId} and k.part_number = d.part_number)`);
+  }
   if (kind === "vendor") {
     await db.execute(sql`delete from vendor_items d where d.vendor_id = ${dropId} and exists (select 1 from vendor_items k where k.vendor_id = ${keepId} and k.item_id = d.item_id)`);
   }

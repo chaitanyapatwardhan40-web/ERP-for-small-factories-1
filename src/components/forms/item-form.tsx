@@ -1,11 +1,23 @@
-import type { items, vendors } from "@/lib/db/schema";
+import type { customers, items, vendors } from "@/lib/db/schema";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import { Field, FormGrid, Input, Select, Textarea } from "@/components/ui/fields";
 import { LinkButton } from "@/components/ui/button";
 import { saveItemAction } from "@/modules/items/actions";
 import { DEFAULT_MODES, keepsStock, type Modes } from "@/lib/modes";
 
-export function ItemForm({ item, vendorList, units, modes = DEFAULT_MODES }: { item?: typeof items.$inferSelect; vendorList: Pick<typeof vendors.$inferSelect, "id" | "name">[]; units: string[]; modes?: Modes }) {
+export function ItemForm({
+  item,
+  vendorList,
+  customerList = [],
+  units,
+  modes = DEFAULT_MODES,
+}: {
+  item?: typeof items.$inferSelect;
+  vendorList: Pick<typeof vendors.$inferSelect, "id" | "name">[];
+  customerList?: Pick<typeof customers.$inferSelect, "id" | "name">[];
+  units: string[];
+  modes?: Modes;
+}) {
   const factory = modes.make;
   const stocked = keepsStock(modes);
   // A unit already on the item stays selectable even if it is not in the company's list.
@@ -135,6 +147,23 @@ export function ItemForm({ item, vendorList, units, modes = DEFAULT_MODES }: { i
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
           <input type="checkbox" name="trackLots" defaultChecked={item?.trackLots ?? false} /> Track lots
         </label>
+        {factory ? (
+          <>
+            <Field label="Supplied by a customer" hint="Their own part, sent in for their builds. It is counted here but never bought, and it stays off your books: no cost, no price, no reorder.">
+              <Select name="ownerCustomerId" defaultValue={item?.ownerCustomerId ?? ""}>
+                <option value="">No, we buy or make it</option>
+                {customerList.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm" title="Made parts: each finished unit is numbered when the job is completed, and the numbers print on the certificate.">
+              <input type="checkbox" name="trackSerials" defaultChecked={item?.trackSerials ?? false} /> Serial number on each finished unit
+            </label>
+          </>
+        ) : null}
       </FormGrid>
       <Field label="Description">
         <Textarea name="description" defaultValue={item?.description ?? ""} />

@@ -10,7 +10,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { base, money, pct, qty, ts } from "./_shared";
 import { orgs } from "./platform";
-import { vendors } from "./parties";
+import { customers, vendors } from "./parties";
 
 export const ITEM_TYPES = ["make", "buy", "phantom", "service"] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
@@ -41,7 +41,7 @@ export const locations = pgTable(
     code: text("code").notNull(),
     name: text("name").notNull(),
     type: text("type", {
-      enum: ["stock", "wip", "staging", "shipping", "quarantine"],
+      enum: ["stock", "wip", "staging", "shipping", "quarantine", "customer"],
     })
       .notNull()
       .default("stock"),
@@ -85,6 +85,14 @@ export const items = pgTable(
       onDelete: "set null",
     }),
     trackLots: boolean("track_lots").notNull().default(false),
+    /** Each finished unit gets its own serial number when the job is completed. */
+    trackSerials: boolean("track_serials").notNull().default(false),
+    /**
+     * The customer who owns this part and sends it in for their builds. Such a
+     * part is never bought and carries no cost: its stock is counted but stays
+     * off the books.
+     */
+    ownerCustomerId: uuid("owner_customer_id").references(() => customers.id),
     revision: text("revision").notNull().default("A"),
     drawingNumber: text("drawing_number"),
     category: text("category"),
@@ -118,6 +126,8 @@ export const bomRevisions = pgTable(
       .default("draft"),
     notes: text("notes"),
     effectiveFrom: ts("effective_from"),
+    /** The file this revision was read from, when it came from a customer's spreadsheet. */
+    source: text("source"),
   },
   (t) => [uniqueIndex("bom_rev_item_rev").on(t.orgId, t.itemId, t.rev)],
 );

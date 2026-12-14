@@ -43,6 +43,7 @@ src/modules/reading   vendors' bills and customers' POs read into proposals (PDF
 src/modules/flags     the rules behind Worth a look on Today
 src/modules/schedule  the schedule read for the screens, queue order set by hand, ship dates and promises
 src/modules/trace     the paper trail read from stock movements: a job's heats, outside work and inspections, a shipment's paperwork, where a lot went
+src/modules/contract  contract manufacturing: parts a customer supplies, a BOM revision read from their sheet, clear to build and kits, serial numbers
 docs/                 glossary, module specs, posting rules, the screen-by-screen audit
 drizzle/              SQL migrations
 scripts/              demo snapshot builder
@@ -177,6 +178,28 @@ scripts/              demo snapshot builder
     and the inspections recorded against it (`ref_type` "wo"). Nothing writes a heat number or
     a cert onto a job or a shipment. The link a customer opens (`paperworkToken`) serves only
     the certs and inspections that trace finds for that shipment, checked under the fence.
+
+28. **A customer's part is counted, never valued.** A part with `items.owner_customer_id` is the
+    customer's property. `moveStock` is the one place that knows: every movement of such a
+    part is at no cost and posts nothing, whatever cost or ledger event the caller names. So
+    receiving it, picking it to a job, building it in and shipping what it went into leave the
+    stock ledger, the inventory account and the job's cost as they would be without it. It is
+    never on a PO line or an order line (the services refuse it), never on What to buy, and its
+    cost fields stay zero. Whose a part is does not change while it has stock: stock that is
+    both the customer's and the shop's is two parts. A place kept for such parts has the type
+    `customer`: it is listed last (`ownPlacesFirst` in `src/lib/pick.ts`) and is never the
+    place stock comes from or goes to when nobody says, which is the first `stock` place by
+    code. `src/modules/contract.test.ts` builds and ships with such parts and counts the
+    postings.
+
+29. **A job is built to the BOM revision it was created with.** A work order keeps its
+    `bom_revision_id` and its own material lines. Saving a new revision (by hand or from a
+    customer's sheet) changes what the next job needs, never an open one. A unit's serial
+    number (`serials`, one row per unit, unique per part) is given when its job is completed and
+    is tied to the shipment line it leaves on; the certificate reads the numbers and the
+    revision from those records, as it reads heats (invariant 27). Serial numbers are checked
+    before the completion posts anything, and numbered units leave stock from the lot they were
+    made in.
 
 ## Conventions
 

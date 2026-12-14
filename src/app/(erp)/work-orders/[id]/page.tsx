@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { can, requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { attachments, employees, inspectionPlans, items, laborEntries, purchaseOrders, salesOrderLines, salesOrders, vendors, workCenters, workOrderMaterials, workOrderOperations, workOrders } from "@/lib/db/schema";
+import { attachments, bomRevisions, customers, employees, inspectionPlans, items, laborEntries, purchaseOrders, salesOrderLines, salesOrders, vendors, workCenters, workOrderMaterials, workOrderOperations, workOrders } from "@/lib/db/schema";
 import { pickEmployees, pickLocations } from "@/lib/pick";
 import { onHand } from "@/modules/inventory/service";
 import { Badge, Card, DL, PageHeader, StatusBadge } from "@/components/ui/page";
@@ -23,6 +23,7 @@ import { OutsideCard } from "@/components/trace/outside-card";
 import { InspectionsCard } from "@/components/trace/inspections-card";
 import { CertLinks } from "@/components/trace/cert-upload";
 import { qtyWords } from "@/lib/units";
+import { nextSerial, serialWords, serialsOfJob } from "@/modules/contract/serials";
 
 export default async function WorkOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -34,7 +35,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const { wo, item } = row;
   const [ops, mats, labor, emps, locs, pos, docs, soLine, drawings] = await Promise.all([
     db.select({ op: workOrderOperations, wc: workCenters.name }).from(workOrderOperations).leftJoin(workCenters, eq(workCenters.id, workOrderOperations.workCenterId)).where(eq(workOrderOperations.workOrderId, wo.id)).orderBy(asc(workOrderOperations.seq)),
-    db.select({ m: workOrderMaterials, sku: items.sku, name: items.name, avgCost: items.avgCost, uom: items.uom, trackLots: items.trackLots }).from(workOrderMaterials).innerJoin(items, eq(items.id, workOrderMaterials.itemId)).where(eq(workOrderMaterials.workOrderId, wo.id)),
+    db.select({ m: workOrderMaterials, sku: items.sku, name: items.name, avgCost: items.avgCost, uom: items.uom, trackLots: items.trackLots, owner: customers.name }).from(workOrderMaterials).innerJoin(items, eq(items.id, workOrderMaterials.itemId)).leftJoin(customers, eq(customers.id, items.ownerCustomerId)).where(eq(workOrderMaterials.workOrderId, wo.id)),
     db.select({ l: laborEntries, emp: employees.name, opName: workOrderOperations.name }).from(laborEntries).innerJoin(employees, eq(employees.id, laborEntries.employeeId)).innerJoin(workOrderOperations, eq(workOrderOperations.id, laborEntries.workOrderOperationId)).where(eq(workOrderOperations.workOrderId, wo.id)).orderBy(desc(laborEntries.startedAt)),
     pickEmployees(db, ctx.orgId),
     pickLocations(db, ctx.orgId),
@@ -56,6 +57,12 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
       .where(and(eq(inspectionPlans.orgId, ctx.orgId), inArray(inspectionPlans.stage, ["in_process", "final"]), or(isNull(inspectionPlans.itemId), eq(inspectionPlans.itemId, item.id))))
       .orderBy(desc(inspectionPlans.stage), asc(inspectionPlans.name)),
   ]);
+  // The bill of materials revision the job was released with, and the one in force now.
+  const revs = await db.select({ id: bomRevisions.id, rev: bomRevisions.rev, status: bomRevisions.status }).from(bomRevisions).where(and(eq(bomRevisions.orgId, ctx.orgId), eq(bomRevisions.itemId, item.id))).orderBy(asc(bomRevisions.createdAt));
+  const builtTo = revs.find((r) => r.id === wo.bomRevisionId) ?? null;
+  const inForce = revs.find((r) => r.status === "active") ?? null;
+  // Serial numbers: what the units were given, or the next one when they are still to be made.
+  const [units, nextNumber] = item.trackSerials ? await Promise.all([serialsOfJob(db, ctx.orgId, wo.id), nextSerial(db, ctx.orgId, item.id)]) : [[], null];
   // What goes out is what the step before made good; the whole job when nothing is reported yet.
   const goodSoFar = (seq: number) => {
     const before = ops.filter((o) => o.op.seq < seq && !o.op.outsideVendorId && Number(o.op.qtyComplete) > 0);
@@ -97,6 +104,11 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             <LinkButton href={`/print/traveler/${wo.id}`} variant="secondary">
               Traveler
             </LinkButton>
+            {["planned", "released", "in_progress"].includes(wo.status) && mats.length ? (
+              <LinkButton href={`/work-orders/${wo.id}/kit`} variant="secondary">
+                Pick the kit
+              </LinkButton>
+            ) : null}
             {["released", "in_progress"].includes(wo.status) ? (
               <LinkButton href={`/print/pick/wo/${wo.id}`} variant="secondary">
                 Pick list
@@ -218,7 +230,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                 </tr>
               </thead>
               <tbody>
-                {mats.map(({ m, sku, name, avgCost, uom, trackLots }, i) => {
+                {mats.map(({ m, sku, name, avgCost, uom, trackLots, owner }, i) => {
                   const short = Number(m.qtyRequired) - Number(m.qtyIssued) > stock[i];
                   const step = m.opSeq ?? lastSeq;
                   const used = (trace?.materials ?? []).filter((t) => t.itemId === m.itemId);
@@ -229,6 +241,11 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                           {sku}
                         </Link>{" "}
                         <span className="text-ink-3">{name}</span>
+                        {owner ? (
+                          <span className="ml-1">
+                            <Badge tone="info">supplied by {owner}</Badge>
+                          </span>
+                        ) : null}
                         {ops.length > 1 && step !== null ? <span className="ml-1 text-xs text-ink-3">· step {step}</span> : null}
                         {step !== null && flagged.has(step) ? (
                           <span className="ml-1">
@@ -253,7 +270,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                             {used.length > 1 || t.lot ? <span className="whitespace-nowrap text-ink-3"> {qtyWords(t.qty, uom)}</span> : null}
                             {t.lot ? (
                               <span className="ml-1 whitespace-nowrap text-xs">
-                                <CertLinks files={t.certs} empty={t.madeOn ? null : <span className="text-warn">no cert</span>} />
+                                <CertLinks files={t.certs} empty={t.madeOn || owner ? null : <span className="text-warn">no cert</span>} />
                               </span>
                             ) : null}
                           </div>
@@ -261,7 +278,11 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                       </td>
                       <td className={`num ${short && Number(m.qtyIssued) < Number(m.qtyRequired) ? "text-warn" : ""}`}>{fmtQty(stock[i])}</td>
                       <td className="num">
-                        {short ? (
+                        {short && owner ? (
+                          <span className="text-bad" title={`${owner} supplies this part: it is theirs to send, not yours to buy`}>
+                            {fmtQty(Math.max(0, Number(m.qtyRequired) - Number(m.qtyIssued) - stock[i]))}
+                          </span>
+                        ) : short ? (
                           <Link href={`/purchasing/new?itemId=${m.itemId}&qty=${Math.max(0, Number(m.qtyRequired) - Number(m.qtyIssued) - stock[i])}`} className="text-bad hover:underline">
                             {fmtQty(Math.max(0, Number(m.qtyRequired) - Number(m.qtyIssued) - stock[i]))}
                           </Link>
@@ -269,7 +290,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                           <span className="text-ink-3">—</span>
                         )}
                       </td>
-                      <td className="num">{fmtCost(avgCost)}</td>
+                      <td className="num">{owner ? <span className="text-ink-3">theirs</span> : fmtCost(avgCost)}</td>
                     </tr>
                   );
                 })}
@@ -460,6 +481,23 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                       ))
                     : `rev ${item.revision}, none attached`,
                 ],
+                [
+                  "Bill of materials",
+                  builtTo ? (
+                    <span key="bom" data-bom-rev>
+                      rev {builtTo.rev}
+                      {inForce && inForce.id !== builtTo.id ? (
+                        ["complete", "closed"].includes(wo.status) ? (
+                          <span className="text-ink-3"> · rev {inForce.rev} is in force now</span>
+                        ) : (
+                          <span className="text-warn"> · rev {inForce.rev} is in force now; this job keeps rev {builtTo.rev}</span>
+                        )
+                      ) : null}
+                    </span>
+                  ) : (
+                    "none"
+                  ),
+                ],
                 ["Hours planned / actual", `${fmtQty(plannedHours)} / ${fmtQty(actualHours)}`],
                 ["Sales order", soLine ? <Link key="so" href={`/orders/${soLine.o.id}`} className="text-brand hover:underline">{soLine.o.number} · {fmtUnitPrice(soLine.l.unitPrice)}/unit</Link> : "stock"],
                 ["Outside POs", pos.length ? pos.map((p) => <Link key={p.id} href={`/purchasing/${p.id}`} className="mr-2 text-brand hover:underline">{p.number}</Link>) : "—"],
@@ -490,6 +528,16 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   ))}
                 </Select>
                 <Input name="lotNumber" placeholder={`Lot (default ${wo.number})`} />
+                {item.trackSerials ? (
+                  <div className="space-y-1 rounded border border-line bg-paper p-2" data-serial-fields>
+                    <span className="block text-xs text-ink-2">Serial numbers: each good unit gets one, counting up from</span>
+                    <Input name="firstSerial" defaultValue={nextNumber ?? ""} aria-label="First serial number" />
+                    <details>
+                      <summary className="cursor-pointer text-xs text-ink-3">or type or scan every number</summary>
+                      <Textarea name="serials" rows={3} placeholder="One per line, as many as the good quantity" aria-label="Serial numbers, one per line" />
+                    </details>
+                  </div>
+                ) : null}
                 <SubmitButton className="w-full">Complete work order</SubmitButton>
               </ActionForm>
             </Card>
@@ -502,8 +550,17 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
                   ["Good / scrap", `${fmtQty(wo.qtyComplete)} / ${fmtQty(wo.qtyScrap)}${wo.scrapReason ? ` (${wo.scrapReason})` : ""}`],
                   ["Actual unit cost", fmtMoney(Number(wo.qtyComplete) ? (cost - (cost / (Number(wo.qtyComplete) + Number(wo.qtyScrap))) * Number(wo.qtyScrap)) / Number(wo.qtyComplete) : 0)],
                   ["vs standard", fmtMoney(item.standardCost)],
+                  ...(units.length ? ([["Serial numbers", <span key="sn" data-serials>{serialWords(units.map((u) => u.serial))}</span>]] as [string, React.ReactNode][]) : []),
                 ]}
               />
+              {units.length ? (
+                <p className="mt-2 text-xs text-ink-3">
+                  {units.filter((u) => u.shippedAt).length} of {units.length} shipped.{" "}
+                  <Link href={`/lots?from=serials&q=${encodeURIComponent(item.sku)}`} className="text-brand hover:underline">
+                    See the units
+                  </Link>
+                </p>
+              ) : null}
             </Card>
           ) : null}
           {!["complete", "closed", "cancelled"].includes(wo.status) ? (

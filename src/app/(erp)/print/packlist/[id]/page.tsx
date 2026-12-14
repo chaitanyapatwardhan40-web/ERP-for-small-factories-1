@@ -3,11 +3,12 @@ import { uuidOr404 } from "@/lib/ids";
 import { and, eq } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { customers, items, orgs, salesOrderLines, salesOrders, shipmentLines, shipments } from "@/lib/db/schema";
+import { customerParts, customers, items, orgs, salesOrderLines, salesOrders, shipmentLines, shipments } from "@/lib/db/schema";
 import { PrintDoc } from "@/components/print";
 import { QrCode } from "@/components/qr";
 import { fmtDate, fmtQty } from "@/lib/money";
 import { usableAddress } from "@/lib/forms";
+import { serialWords, serialsOnShipment } from "@/modules/contract/serials";
 
 export default async function PrintPackListPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,6 +20,11 @@ export default async function PrintPackListPage({ params }: { params: Promise<{ 
   const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
   const lines = await db.select({ l: shipmentLines, sku: items.sku, description: salesOrderLines.description, ordered: salesOrderLines.qty }).from(shipmentLines).innerJoin(items, eq(items.id, shipmentLines.itemId)).innerJoin(salesOrderLines, eq(salesOrderLines.id, shipmentLines.orderLineId)).where(eq(shipmentLines.shipmentId, row.s.id));
   const a = usableAddress(row.s.shipTo) ?? usableAddress(row.customer.shippingAddress) ?? usableAddress(row.customer.billingAddress);
+  const [units, theirs] = await Promise.all([
+    serialsOnShipment(db, ctx.orgId, row.s.id),
+    lines.length ? db.select({ itemId: customerParts.itemId, partNumber: customerParts.partNumber }).from(customerParts).where(and(eq(customerParts.orgId, ctx.orgId), eq(customerParts.customerId, row.s.customerId))) : Promise.resolve([]),
+  ]);
+  const theirNo = (itemId: string) => theirs.find((t) => t.itemId === itemId)?.partNumber ?? null;
   return (
     <PrintDoc
       title="Packing list"
@@ -50,8 +56,14 @@ export default async function PrintPackListPage({ params }: { params: Promise<{ 
         <tbody>
           {lines.map((l) => (
             <tr key={l.l.id}>
-              <td className="font-mono text-xs">{l.sku}</td>
-              <td>{l.description}</td>
+              <td className="whitespace-nowrap font-mono text-xs">
+                {l.sku}
+                {theirNo(l.l.itemId) ? <div className="font-sans text-ink-3">your no. {theirNo(l.l.itemId)}</div> : null}
+              </td>
+              <td>
+                {l.description}
+                {units.get(l.l.id)?.length ? <div className="text-xs" data-serials>Serial numbers: {serialWords(units.get(l.l.id) ?? [])}</div> : null}
+              </td>
               <td className="num">{fmtQty(l.ordered)}</td>
               <td className="num">{fmtQty(l.l.qty)}</td>
               <td>{l.l.lotNumber}</td>

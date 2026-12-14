@@ -35,7 +35,11 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       <div className="mb-4 grid grid-cols-3 gap-3">
         <Stat label="Stock value (transactions)" value={fmtMoney(ledger)} />
         <Stat label="Inventory account (ledger)" value={fmtMoney(gl)} tone={tied ? "good" : "bad"} hint={tied ? "ties to the cent" : "does not tie: check manual journals"} />
-        <Stat label="Items in stock" value={stocked.length} hint={`${rows.filter((r) => r.onHand < Number(r.reorderPoint)).length} below reorder point`} />
+        <Stat
+          label="Items in stock"
+          value={stocked.length}
+          hint={`${rows.filter((r) => r.onHand < Number(r.reorderPoint)).length} below reorder point${stocked.some((r) => r.ownerCustomerId) ? ` · ${stocked.filter((r) => r.ownerCustomerId).length} are customers' own parts, counted and not valued` : ""}`}
+        />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="On hand" padded={false}>
@@ -58,14 +62,12 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                     </Link>{" "}
                     <span className="text-ink-3">{r.name}</span>
                   </td>
-                  <td>
-                    <Badge tone={r.type === "make" ? "info" : "neutral"}>{r.type}</Badge>
-                  </td>
+                  <td>{r.ownerCustomerId ? <Badge tone="info">customer&apos;s</Badge> : <Badge tone={r.type === "make" ? "info" : "neutral"}>{r.type}</Badge>}</td>
                   <td className={`num ${r.onHand < Number(r.reorderPoint) ? "text-warn" : ""}`}>
                     {fmtQty(r.onHand)} {r.uom}
                   </td>
-                  <td className="num">{fmtCost(r.avgCost)}</td>
-                  <td className="num">{fmtMoney(r.value)}</td>
+                  <td className="num">{r.ownerCustomerId ? <span className="text-ink-3">theirs</span> : fmtCost(r.avgCost)}</td>
+                  <td className="num">{r.ownerCustomerId ? <span className="text-ink-3">off the books</span> : fmtMoney(r.value)}</td>
                 </tr>
               ))}
               {!stocked.length ? (

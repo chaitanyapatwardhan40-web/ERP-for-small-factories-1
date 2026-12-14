@@ -24,7 +24,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ id: 
   const [lines, customerList, itemList, [org], hints, workCenters, vendorList, histories] = await Promise.all([
     db.select().from(quoteLines).where(eq(quoteLines.quoteId, q.id)).orderBy(asc(quoteLines.lineNo)),
     pickCustomers(db, ctx.orgId),
-    pickItems(db, ctx.orgId),
+    pickItems(db, ctx.orgId, { own: true }),
     db.select().from(orgs).where(eq(orgs.id, ctx.orgId)),
     priceHintsByCustomer(db, ctx.orgId, q.quoteDate),
     pickWorkCenters(db, ctx.orgId),

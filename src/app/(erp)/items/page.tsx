@@ -1,6 +1,8 @@
 import Link from "@/components/ui/link";
+import { eq } from "drizzle-orm";
 import { requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
+import { customerParts } from "@/lib/db/schema";
 import { stockSummary } from "@/modules/inventory/service";
 import { orgModes } from "@/modules/platform/service";
 import { Card, EmptyState, PageHeader, Badge, Tabs } from "@/components/ui/page";
@@ -21,7 +23,9 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
   let rows = await stockSummary(db, ctx.orgId);
   if (q) {
     const needle = q.toLowerCase();
-    rows = rows.filter((r) => r.sku.toLowerCase().includes(needle) || r.name.toLowerCase().includes(needle) || (r.category ?? "").toLowerCase().includes(needle));
+    // A customer's own number for a part finds it too.
+    const theirs = new Set((await db.select({ itemId: customerParts.itemId, partNumber: customerParts.partNumber }).from(customerParts).where(eq(customerParts.orgId, ctx.orgId))).filter((c) => c.partNumber.toLowerCase().includes(needle)).map((c) => c.itemId));
+    rows = rows.filter((r) => r.sku.toLowerCase().includes(needle) || r.name.toLowerCase().includes(needle) || (r.category ?? "").toLowerCase().includes(needle) || theirs.has(r.itemId));
   }
   if (type) rows = rows.filter((r) => r.type === type);
   // Outside a factory the list reads as a price list: what it sells for, what it costs, what is left.
@@ -32,7 +36,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
       <PageHeader title={words.itemsTitle} description={`${rows.length} ${words.item}s`} actions={<LinkButton href="/items/new">New {words.item}</LinkButton>} />
       <Tabs tabs={itemTabs(modes)} current="/items" />
       <form className="mb-3 flex gap-2">
-        <input name="q" defaultValue={q ?? ""} placeholder={modes.make ? "Search SKU or name" : "Search name, code or category"} className="w-64 rounded border border-line bg-white px-3 py-1.5 text-sm" />
+        <input name="q" defaultValue={q ?? ""} placeholder={modes.make ? "Search SKU, name or a customer's number" : "Search name, code or category"} className="w-64 rounded border border-line bg-white px-3 py-1.5 text-sm" />
         <select name="type" defaultValue={type ?? ""} className="rounded border border-line bg-white px-2 py-1.5 text-sm">
           <option value="">All types</option>
           {types.map((t) => (
@@ -85,13 +89,11 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                         </Link>
                       </td>
                       <td>{r.name}</td>
-                      <td>
-                        <Badge tone={r.type === "make" ? "info" : "neutral"}>{r.type}</Badge>
-                      </td>
+                      <td>{r.ownerCustomerId ? <Badge tone="info">customer&apos;s</Badge> : <Badge tone={r.type === "make" ? "info" : "neutral"}>{r.type}</Badge>}</td>
                       <td>{r.uom}</td>
                       <td className={`num ${r.onHand < Number(r.reorderPoint) ? "text-warn" : ""}`}>{fmtQty(r.onHand)}</td>
-                      <td className="num">{fmtCost(r.avgCost)}</td>
-                      <td className="num">{fmtMoney(r.value)}</td>
+                      <td className="num">{r.ownerCustomerId ? <span className="text-ink-3">theirs</span> : fmtCost(r.avgCost)}</td>
+                      <td className="num">{r.ownerCustomerId ? <span className="text-ink-3">off the books</span> : fmtMoney(r.value)}</td>
                       <td className="num">{fmtQty(r.reorderPoint)}</td>
                     </tr>
                   );

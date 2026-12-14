@@ -25,6 +25,8 @@ import { addFoundLine, createCountSession, enterCount } from "@/modules/counts/s
 import { createDevice, employeeByPin, freePin, newJoinCode, pinAttempt, revokeDevice, setEmployeePin, updateDevice } from "./service";
 import { clearDeviceCookie, clearPersonCookie, currentDevice, requireGo, setDeviceCookie, setPersonCookie } from "./session";
 import { resolveCode } from "./resolve";
+import { pickKit } from "@/modules/contract/kits";
+import { serialWords } from "@/modules/contract/serials";
 
 /** Back to the front-line home with a line saying what happened. */
 function done(message: string, to = "/go"): never {
@@ -229,7 +231,7 @@ export async function goFinishJobAction(_prev: ActionState, formData: FormData):
       }),
     );
     const [wo] = await db.select({ number: workOrders.number }).from(workOrders).where(eq(workOrders.id, input.workOrderId));
-    done(`${wo?.number} finished: ${fmtQty(r.good)} into stock`);
+    done(`${wo?.number} finished: ${fmtQty(r.good)} into stock${r.serials.length ? `, numbered ${serialWords(r.serials)}` : ""}`);
   }, formData);
 }
 
@@ -263,6 +265,19 @@ export async function goIssueAllAction(_prev: ActionState, formData: FormData): 
       return todo.length;
     });
     done(n ? `${n} part${n > 1 ? "s" : ""} issued to the job` : "Everything was already issued", `/go/wo/${input.workOrderId}`);
+  }, formData);
+}
+
+/** The kit is pulled: what was taken from each place and lot is issued to the job. */
+export async function goPickKitAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return withFormErrors(async () => {
+    const ctx = await stillHere();
+    const { workOrderId } = z.object({ workOrderId: reqStr }).parse(formObject(formData));
+    const picks = z.array(z.object({ itemId: reqStr, locationId: reqStr, lotNumber: optStr, qty: z.coerce.number().min(0).optional() })).parse(formLines(formData));
+    const db = await getDb();
+    const r = await db.transaction((tx) => pickKit(tx, ctx.actor, workOrderId, picks.map((p) => ({ itemId: p.itemId, locationId: p.locationId, lotNumber: p.lotNumber ?? null, qty: p.qty ?? 0 }))));
+    if (r.state === "picked") done(`Kit picked for ${r.number}`, `/go/wo/${workOrderId}`);
+    done(`${r.picked} ${r.picked === 1 ? "pick" : "picks"} issued. Still to pull: ${r.open.map((o) => `${o.sku} ${fmtQty(o.need)}`).join(", ")}`, `/go/kit/${workOrderId}`);
   }, formData);
 }
 

@@ -8,13 +8,15 @@ import { Button } from "@/components/ui/button";
 import { createPosFromShortagesAction } from "@/modules/purchasing/actions";
 import { fmtQty, fmtCost } from "@/lib/money";
 import { qtyWords } from "@/lib/units";
+import { waitingOnCustomers } from "@/modules/contract/kits";
+import { WaitingOnCustomers } from "@/components/contract/waiting-card";
 
 export const metadata = { title: "What to buy" };
 
 export default async function ShortagesPage() {
   const ctx = await requireOrg();
   const db = await getDb();
-  const [rows, vendorList] = await Promise.all([shortageReport(db, ctx.orgId), pickVendors(db, ctx.orgId)]);
+  const [rows, vendorList, waiting] = await Promise.all([shortageReport(db, ctx.orgId), pickVendors(db, ctx.orgId), waitingOnCustomers(db, ctx.orgId)]);
   const vendorName = (id: string | null) => vendorList.find((v) => v.id === id)?.name;
   return (
     <>
@@ -78,6 +80,11 @@ export default async function ShortagesPage() {
       ) : (
         <EmptyState title="Nothing to buy" hint="Stock and open POs cover every reorder point and open work order." />
       )}
+      {waiting.length ? (
+        <div className="mt-4">
+          <WaitingOnCustomers rows={waiting} />
+        </div>
+      ) : null}
     </>
   );
 }

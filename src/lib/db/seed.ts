@@ -51,6 +51,7 @@ import { seedReading } from "./seed-reading";
 import { seedFlags } from "./seed-flags";
 import { seedSchedule } from "./seed-schedule";
 import { seedPaperwork } from "./seed-paperwork";
+import { seedContract } from "./seed-contract";
 
 /** The three people who sign in to the sample companies. */
 export type DemoUsers = { owner: { id: string }; office: { id: string }; floor: { id: string } };
@@ -469,6 +470,8 @@ export async function seedDemo(target?: DbOrTx) {
   await seedSchedule(db);
   // Paperwork an auditor can follow: a mill cert for each heat, the outside vendors' certs, inspections on the jobs.
   await seedPaperwork(db, people);
+  // A contract build: the customer's own parts off the books, their BOM by revision, kits and serial numbers.
+  await seedContract(db, people);
   // The day this data was generated, so demo mode can roll it forward when it loads (demo-clock.ts).
   await db.execute(sql`update orgs set settings = jsonb_set(settings, '{demoBuiltOn}', to_jsonb(${today()}::text))`);
   // Sample companies are open to everyone trying the demo: no version, no trial.

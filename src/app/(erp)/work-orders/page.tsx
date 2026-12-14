@@ -27,7 +27,18 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
   const t = today();
   return (
     <>
-      <PageHeader title="Work orders" description={`${rows.length} ${filter[1].toLowerCase()}`} actions={<LinkButton href="/work-orders/new">New work order</LinkButton>} />
+      <PageHeader
+        title="Work orders"
+        description={`${rows.length} ${filter[1].toLowerCase()}`}
+        actions={
+          <>
+            <LinkButton href="/work-orders/clear" variant="secondary">
+              Clear to build
+            </LinkButton>
+            <LinkButton href="/work-orders/new">New work order</LinkButton>
+          </>
+        }
+      />
       <div className="mb-3 flex gap-1">
         {FILTERS.map(([v, label]) => (
           <Link key={v} href={`/work-orders?f=${v}`} className={`rounded-full border px-3 py-1 text-xs ${filter[0] === v ? "border-brand bg-brand-soft text-brand-dark" : "border-line bg-white text-ink-2"}`}>

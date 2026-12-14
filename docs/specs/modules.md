@@ -173,6 +173,44 @@ one shipment; `/d/[token]` renders the certificate with its records, and the fil
 routes under it serve only what `shipmentPaperwork` finds, read under the fence
 (`people: false`, since a user's name is not a company's row).
 
+## Contract manufacturing (`src/modules/contract`)
+Building a customer's product from their parts and their paperwork.
+`supplied.ts`: a part with `items.owner_customer_id` is the customer's. `receiveFromCustomer`
+and `returnToCustomer` move it (a receipt and a ship movement with `ref_type` "customer");
+`moveStock` gives every movement of such a part no cost and no posting, so nothing else has to
+know. `heldForCustomers`: each such part with what is on the shelf, what open jobs still need
+and what is short. PO lines and order lines refuse these parts; What to buy and the cost roll-up
+pass over them; `materialsPlan` gives a short one the source "customer" (words: to come from the
+customer) a week out, since no order says when. A place for these parts has the location type
+`customer`: kits are picked from it and count sheets cover it, it is listed last by
+`pickLocations` and the tablet's `stockLocations`, and the defaults that take "the first stock
+place" (backflush, the tablet, the assistant, a count) never land on it. The part's card
+receives into the part's own place, else the first such place.
+`bom-import.ts`: `bomColumns` finds the columns from the headers customers use;
+`isBomHeader` lets `parseSpreadsheet` find the header row under a title block; `readBomRows`
+makes one line per part (quantities added, references joined), reads who supplies each line and
+the revision (a column, the title block, the file name); `matchBomRows` finds each line's part by
+the customer's number (`customer_parts`), the SKU, then a vendor's part number; `diffBom` sets it
+against the revision in force; `saveBomRevision` creates the parts that are new (the customer's
+or bought), remembers the customer's numbers, makes the new revision active and the old one
+obsolete, and carries each kept line's step and scrap allowance. A sheet that would put the part
+inside itself is refused. `sample-bom.ts` draws a sheet from the revision in force with three
+changes, for trying the import.
+`kits.ts`: `clearToBuild` lists open jobs in plan order with whether each is clear (from
+`materialsPlan`, so the shelf goes to the job due first), its kit state and what it waits for.
+`kitFor` lists a job's parts with the places and lots holding each (the part's own place first,
+then lots oldest first) and offers the job what the plan hands it, no more: what jobs due earlier
+count on is shown as kept. `pickKit` checks every pick against the shelf and the job before
+anything moves, releases a planned job, and issues each pick from its place and lot
+(`issueMaterial` with `exactLot`). Parts a backflush step issues are not in a kit.
+`serials.ts`: `serialsFor` settles the numbers of a completion before it posts (a list, or a run
+from a first number, or from the part's next); `numberUnits` writes them (`serials`, unique per
+part) under the lot the units went into stock as. `packSerials` ties units to a shipment line: the
+ones named, then the oldest on the shelf; `shipShipment` stamps them and takes numbered units out
+of the lots they were made in. `listSerials` finds a unit with its job, BOM revision, shipment
+and customer. The trace reads the numbers onto the certificate (`PaperworkLine.serials`) with the
+job's BOM revision and the customer's own part number.
+
 ## Production (`src/modules/production`)
 WO: planned → released → in_progress → complete → closed, or cancelled (only with no cost on it).
 Materials exploded at creation; operations copied from the routing with planned hours × qty. Issue

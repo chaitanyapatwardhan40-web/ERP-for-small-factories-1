@@ -6,6 +6,7 @@ export * from "./purchasing";
 export * from "./inventory";
 export * from "./production";
 export * from "./shipping";
+export * from "./contract";
 export * from "./books";
 export * from "./quality";
 export * from "./crm";

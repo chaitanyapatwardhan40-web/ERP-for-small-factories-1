@@ -9,6 +9,7 @@ import { orgs } from "@/lib/db/schema";
 import { requireOrg, assertCan } from "@/lib/tenancy";
 import { formLines, formObject, optDate, optNum, optStr, pickAddress, reqStr, withFormErrors, dateStr } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
+import { parseSerials } from "@/modules/contract/serials";
 import {
   applyUnappliedPayment,
   createCreditMemo,
@@ -47,13 +48,13 @@ export async function createShipmentAction(_prev: ActionState, formData: FormDat
     assertCan(ctx, "inventory.edit");
     const raw = formObject(formData);
     const head = z.object({ orderId: reqStr, locationId: reqStr, carrier: optStr, tracking: optStr, notes: optStr, packages: optNum, weight: optNum, freightCharge: optNum, ship: optStr }).parse(raw);
-    const lines = z.array(z.object({ orderLineId: reqStr, qty: z.coerce.number().min(0), lotNumber: optStr, locationId: optStr })).parse(formLines(formData));
+    const lines = z.array(z.object({ orderLineId: reqStr, qty: z.coerce.number().min(0), lotNumber: optStr, locationId: optStr, serials: optStr })).parse(formLines(formData));
     const db = await getDb();
     const sh = await db.transaction(async (tx) => {
       const s = await createShipment(tx, ctx, {
         ...head,
         shipTo: pickAddress(raw, "shipTo"),
-        lines: lines.map((l) => ({ orderLineId: l.orderLineId, qty: l.qty, locationId: l.locationId || head.locationId, lotNumber: l.lotNumber ?? null })),
+        lines: lines.map((l) => ({ orderLineId: l.orderLineId, qty: l.qty, locationId: l.locationId || head.locationId, lotNumber: l.lotNumber ?? null, serials: parseSerials(l.serials) })),
       });
       if (head.ship) await shipShipment(tx, ctx, s.id);
       return s;

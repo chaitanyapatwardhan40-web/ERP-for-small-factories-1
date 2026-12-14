@@ -62,7 +62,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
         {job.running.length ? <p className="mt-2 text-sm text-ink-3">On it now: {job.running.map((r) => r.who).join(", ")}</p> : null}
       </GoCard>
 
-      {open && job.mats.length ? (
+      {(open || wo.status === "planned") && job.mats.length ? (
         <GoCard title="Materials">
           {job.mats.map((m) => (
             <GoRow
@@ -72,6 +72,11 @@ export default async function JobPage({ params, searchParams }: { params: Promis
             />
           ))}
           {toDo.length ? (
+            <a href={`/go/kit/${wo.id}`} className="mt-3 flex h-14 items-center justify-center rounded-lg bg-brand text-lg font-medium text-white active:bg-brand-dark" data-pick-kit>
+              Pick the kit
+            </a>
+          ) : null}
+          {toDo.length && open ? (
             <ActionForm action={goIssueAllAction} className="mt-3 space-y-2" large>
               <input type="hidden" name="workOrderId" value={wo.id} />
               <Label>Take them from</Label>
@@ -83,11 +88,11 @@ export default async function JobPage({ params, searchParams }: { params: Promis
                 ))}
               </select>
               <SubmitButton size="lg" variant="secondary" className="w-full">
-                Issue everything still needed
+                Or issue everything from one place
               </SubmitButton>
               {backflushed ? <p className="text-sm text-ink-3">Parts used at a step marked to use them automatically are left out: they come off the shelf when that step reports.</p> : null}
             </ActionForm>
-          ) : (
+          ) : toDo.length ? null : (
             <p className="mt-2 text-sm text-ink-3">Nothing left to issue by hand.</p>
           )}
         </GoCard>

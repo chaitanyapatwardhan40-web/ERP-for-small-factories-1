@@ -10,6 +10,7 @@ import {
   orgs,
   salesOrderLines,
   salesOrders,
+  serials,
   shipmentLines,
   shipments,
   vendorBills,
@@ -27,12 +28,14 @@ import { recomputeOrderStatus } from "@/modules/sales/service";
 import { explodeForWorkOrder } from "@/modules/items/service";
 import { modesOf } from "@/lib/modes";
 import { usableAddress } from "@/lib/forms";
+import { packSerials } from "@/modules/contract/serials";
 
 export class ShippingError extends Error {}
 type Actor = { orgId: string; userId: string };
 const today = () => new Date().toISOString().slice(0, 10);
 
-export type ShipLine = { orderLineId: string; qty: number; locationId: string; lotNumber?: string | null };
+/** `serials`: for a part with serial numbers, the units going; the oldest on the shelf fill whatever is not named. */
+export type ShipLine = { orderLineId: string; qty: number; locationId: string; lotNumber?: string | null; serials?: string[] | null };
 
 /** Pack: a draft shipment that reserves nothing yet. Ship to post it. */
 export async function createShipment(
@@ -57,6 +60,7 @@ export async function createShipment(
   const lines = input.lines.filter((l) => Number(l.qty) > 0);
   if (!lines.length) throw new ShippingError("Nothing to ship");
   const orderLines = await db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, order.id));
+  const numbered = new Map((orderLines.length ? await db.select({ id: items.id, sku: items.sku, trackSerials: items.trackSerials }).from(items).where(inArray(items.id, orderLines.map((o) => o.itemId))) : []).map((i) => [i.id, i]));
   const number = await nextNumber(db, actor.orgId, "shipment");
   const [sh] = await db
     .insert(shipments)
@@ -79,7 +83,12 @@ export async function createShipment(
     if (!ol) throw new ShippingError("Order line not found");
     const open = Number(ol.qty) - Number(ol.qtyShipped) - Number(ol.qtyCancelled);
     if (Number(l.qty) > open + 1e-9) throw new ShippingError(`Line ${ol.lineNo}: only ${open} open to ship`);
-    await db.insert(shipmentLines).values({ orgId: actor.orgId, shipmentId: sh.id, orderLineId: ol.id, itemId: ol.itemId, qty: Number(l.qty), locationId: l.locationId, lotNumber: l.lotNumber ?? null });
+    const [line] = await db.insert(shipmentLines).values({ orgId: actor.orgId, shipmentId: sh.id, orderLineId: ol.id, itemId: ol.itemId, qty: Number(l.qty), locationId: l.locationId, lotNumber: l.lotNumber ?? null }).returning();
+    const part = numbered.get(ol.itemId);
+    if (part?.trackSerials) {
+      if (!Number.isInteger(Number(l.qty))) throw new ShippingError(`Line ${ol.lineNo}: ${part.sku} has a serial number on each unit, so it ships in whole units.`);
+      await packSerials(db, actor.orgId, { id: line.id, itemId: ol.itemId, qty: Number(l.qty), lotNumber: l.lotNumber ?? null }, l.serials ?? []);
+    }
   }
   await audit(db, { ...actor, action: "shipment.create", entityType: "shipment", entityId: sh.id });
   return sh;
@@ -121,11 +130,21 @@ export async function shipShipment(db: DbOrTx, actor: Actor, shipmentId: string,
   const [org] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, actor.orgId));
   const recipes = !modesOf(org?.settings).make;
   const kinds = recipes && lines.length ? await db.select({ id: items.id, type: items.type, sku: items.sku }).from(items).where(inArray(items.id, lines.map((l) => l.itemId))) : [];
+  const numbered = new Set((lines.length ? await db.select({ id: items.id }).from(items).where(and(inArray(items.id, lines.map((l) => l.itemId)), eq(items.trackSerials, true))) : []).map((i) => i.id));
   for (const l of lines) {
     if (!l.locationId) throw new ShippingError("Shipment line has no location");
     const made = kinds.find((k) => k.id === l.itemId && k.type === "make");
     const uses = made ? await explodeForWorkOrder(db, actor.orgId, l.itemId, Number(l.qty)) : [];
-    const out = uses.length ? uses.map((u) => ({ itemId: u.itemId, qty: u.qty, lot: null as string | null, memo: `${sh.number} · ${made!.sku}` })) : [{ itemId: l.itemId, qty: Number(l.qty), lot: l.lotNumber, memo: `${sh.number}` }];
+    let out = uses.length ? uses.map((u) => ({ itemId: u.itemId, qty: u.qty, lot: null as string | null, memo: `${sh.number} · ${made!.sku}` })) : [{ itemId: l.itemId, qty: Number(l.qty), lot: l.lotNumber, memo: `${sh.number}` }];
+    if (!uses.length && numbered.has(l.itemId)) {
+      // Numbered units leave as themselves: each from the lot it was made in. Units never numbered leave as before.
+      const units = await packSerials(db, actor.orgId, { id: l.id, itemId: l.itemId, qty: Number(l.qty), lotNumber: l.lotNumber }, []);
+      const byLot = new Map<string | null, number>();
+      for (const u of units) byLot.set(u.lotNumber, (byLot.get(u.lotNumber) ?? 0) + 1);
+      const rest = round4(Number(l.qty) - units.length);
+      out = [...[...byLot].map(([lot, n]) => ({ itemId: l.itemId, qty: n, lot, memo: `${sh.number}` })), ...(rest > 0 ? [{ itemId: l.itemId, qty: rest, lot: l.lotNumber, memo: `${sh.number}` }] : [])];
+      await db.update(serials).set({ shippedAt, updatedAt: new Date() }).where(and(eq(serials.orgId, actor.orgId), eq(serials.shipmentLineId, l.id)));
+    }
     for (const o of out) {
       await moveStock(db, {
         orgId: actor.orgId,

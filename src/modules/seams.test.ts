@@ -420,8 +420,9 @@ describe("Shopify", () => {
       const { query, variables } = JSON.parse(c.body) as { query: string; variables: Record<string, unknown> };
       if (query.includes("KitwiseShop")) return { body: { data: { shop: { name: "Northline Store", currencyCode: "USD" }, locations: { nodes: [{ id: "gid://shopify/Location/9", name: "Warehouse", isActive: true }] } } } };
       if (query.includes("KitwiseVariants")) {
-        expect(String(variables.q)).toContain(`sku:"${ourSku}"`);
-        return { body: { data: { productVariants: { nodes: [{ id: "gid://shopify/ProductVariant/77", sku: ourSku, inventoryItem: { id: "gid://shopify/InventoryItem/501" } }] } } } };
+        // Parts are asked for forty at a time: the store answers with ours only when it is among them.
+        const asked = String(variables.q).includes(`sku:"${ourSku}"`);
+        return { body: { data: { productVariants: { nodes: asked ? [{ id: "gid://shopify/ProductVariant/77", sku: ourSku, inventoryItem: { id: "gid://shopify/InventoryItem/501" } }] : [] } } } };
       }
       if (query.includes("KitwiseLevels")) {
         const ids = variables.ids as string[];

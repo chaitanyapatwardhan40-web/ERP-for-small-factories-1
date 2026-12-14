@@ -35,16 +35,17 @@ export default async function PrintPickListPage({ params }: { params: Promise<{ 
       .where(and(eq(workOrders.id, id), eq(workOrders.orgId, ctx.orgId)));
     if (!row) notFound();
     const mats = await db
-      .select({ m: workOrderMaterials, sku: items.sku, name: items.name, uom: items.uom })
+      .select({ m: workOrderMaterials, sku: items.sku, name: items.name, uom: items.uom, owner: customers.name })
       .from(workOrderMaterials)
       .innerJoin(items, eq(items.id, workOrderMaterials.itemId))
+      .leftJoin(customers, eq(customers.id, items.ownerCustomerId))
       .where(eq(workOrderMaterials.workOrderId, row.wo.id))
       .orderBy(asc(items.sku));
     const lines: Line[] = await Promise.all(
       mats
         .map((x) => ({ ...x, left: round4(Number(x.m.qtyRequired) - Number(x.m.qtyIssued)) }))
         .filter((x) => x.left > 0)
-        .map(async (x) => ({ key: x.m.id, sku: x.sku, name: x.name, qty: x.left, uom: x.uom, where: await where(x.m.itemId) })),
+        .map(async (x) => ({ key: x.m.id, sku: x.sku, name: x.owner ? `${x.name} (supplied by ${x.owner})` : x.name, qty: x.left, uom: x.uom, where: await where(x.m.itemId) })),
     );
     return (
       <PrintDoc

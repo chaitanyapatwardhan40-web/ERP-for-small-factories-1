@@ -23,7 +23,7 @@ export default async function EditOrderPage({ params }: { params: Promise<{ id: 
   const [lines, customerList, itemList, hints] = await Promise.all([
     db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, o.id)).orderBy(asc(salesOrderLines.lineNo)),
     pickCustomers(db, ctx.orgId),
-    pickItems(db, ctx.orgId),
+    pickItems(db, ctx.orgId, { own: true }),
     priceHintsByCustomer(db, ctx.orgId, o.orderDate),
   ]);
   const modes = await orgModes(db, ctx.orgId);

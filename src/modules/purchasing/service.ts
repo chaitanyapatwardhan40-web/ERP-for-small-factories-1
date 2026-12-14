@@ -91,7 +91,7 @@ export function poTotal(po: { subtotal: number; freight: number; tax: number }) 
 async function resolveLines(db: DbOrTx, actor: Actor, vendorId: string, lines: PoLineInput[], fallbackDate: string | null) {
   const itemIds = lines.map((l) => l.itemId).filter((x): x is string => !!x);
   const [itemRows, priceRows] = await Promise.all([
-    itemIds.length ? db.select({ id: items.id, name: items.name, uom: items.uom, purchaseUom: items.purchaseUom, purchaseFactor: items.purchaseFactor, lastCost: items.lastCost, standardCost: items.standardCost }).from(items).where(and(eq(items.orgId, actor.orgId), inArray(items.id, itemIds))) : Promise.resolve([]),
+    itemIds.length ? db.select({ id: items.id, sku: items.sku, name: items.name, uom: items.uom, purchaseUom: items.purchaseUom, purchaseFactor: items.purchaseFactor, lastCost: items.lastCost, standardCost: items.standardCost, ownerCustomerId: items.ownerCustomerId }).from(items).where(and(eq(items.orgId, actor.orgId), inArray(items.id, itemIds))) : Promise.resolve([]),
     itemIds.length ? db.select().from(vendorItems).where(and(eq(vendorItems.orgId, actor.orgId), eq(vendorItems.vendorId, vendorId), inArray(vendorItems.itemId, itemIds))) : Promise.resolve([]),
   ]);
   return lines.map((l, i) => {
@@ -100,6 +100,8 @@ async function resolveLines(db: DbOrTx, actor: Actor, vendorId: string, lines: P
     if (l.itemId) {
       const it = itemRows.find((r) => r.id === l.itemId);
       if (!it) throw new PurchasingError(`Item not found on line ${i + 1}`);
+      // A customer's own part arrives from the customer; it is never bought.
+      if (it.ownerCustomerId) throw new PurchasingError(`Line ${i + 1}: ${it.sku} is supplied by the customer, so it cannot go on a purchase order. Receive it from the customer on the part's page.`);
       const vp = priceRows.find((r) => r.itemId === l.itemId);
       const bought = buyUnit(it);
       // The vendor's price is for the unit bought; the part's own costs are for the unit stocked.
@@ -938,6 +940,8 @@ export async function shortageReport(db: DbOrTx, orgId: string): Promise<Shortag
   const out: Shortage[] = [];
   for (const it of all) {
     if (it.type === "make" || it.type === "phantom" || it.type === "service") continue;
+    // What a customer supplies is chased, not bought: see waitingOnCustomers.
+    if (it.ownerCustomerId) continue;
     const onHand = onHandRows.find((r) => r.itemId === it.id)?.qty ?? 0;
     const demand = (woDemand.find((r) => r.itemId === it.id)?.qty ?? 0) + (soDemand.find((r) => r.itemId === it.id)?.qty ?? 0);
     const ordered = onOrder.find((r) => r.itemId === it.id)?.qty ?? 0;

@@ -17,7 +17,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
   const db = await getDb();
   const [customerList, itemList, hints, cust, addrs] = await Promise.all([
     pickCustomers(db, ctx.orgId),
-    pickItems(db, ctx.orgId),
+    pickItems(db, ctx.orgId, { own: true }),
     priceHintsByCustomer(db, ctx.orgId, today()),
     customerId ? db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.orgId, ctx.orgId))).then((r) => r[0]) : Promise.resolve(undefined),
     customerId ? db.select().from(customerAddresses).where(eq(customerAddresses.customerId, customerId)) : Promise.resolve([]),

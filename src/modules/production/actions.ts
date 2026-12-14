@@ -9,6 +9,7 @@ import { orgs } from "@/lib/db/schema";
 import { requireOrg, assertCan } from "@/lib/tenancy";
 import { formObject, optDate, optNum, optStr, reqStr, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
+import { parseSerials } from "@/modules/contract/serials";
 import {
   cancelWorkOrder,
   clockIn,
@@ -137,11 +138,12 @@ export async function completeWorkOrderAction(_prev: ActionState, formData: Form
   return withFormErrors(async () => {
     const ctx = await requireOrg();
     assertCan(ctx, "production.edit");
-    const input = z.object({ workOrderId: reqStr, qtyGood: z.coerce.number().min(0), qtyScrap: optNum, scrapReason: optStr, locationId: reqStr, lotNumber: optStr, force: optStr }).parse(formObject(formData));
+    const input = z.object({ workOrderId: reqStr, qtyGood: z.coerce.number().min(0), qtyScrap: optNum, scrapReason: optStr, locationId: reqStr, lotNumber: optStr, force: optStr, firstSerial: optStr, serials: optStr }).parse(formObject(formData));
     const db = await getDb();
     const [org] = await db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
+    const listed = parseSerials(input.serials);
     await db.transaction((tx) =>
-      completeWorkOrder(tx, ctx, { ...input, lotNumber: input.lotNumber ?? null, overheadPct: org?.settings.overheadPct ?? 0, allowNegative: input.force === "1" }),
+      completeWorkOrder(tx, ctx, { ...input, lotNumber: input.lotNumber ?? null, overheadPct: org?.settings.overheadPct ?? 0, allowNegative: input.force === "1", serials: listed.length ? listed : null, firstSerial: input.firstSerial ?? null }),
     );
     revalidatePath(`/work-orders/${input.workOrderId}`);
     // The completion card unmounts on success; the Result card on the fresh page shows the outcome.

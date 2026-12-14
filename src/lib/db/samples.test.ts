@@ -9,6 +9,12 @@ import { seedDemo } from "./seed";
 import { JOB_SHOP } from "./seed-jobshop";
 import { daysBetween, rollForward } from "./demo-clock";
 import { loadSchedule, nextUp, shipDates } from "@/modules/schedule/service";
+import { CONTRACT_PART } from "./seed-contract";
+import { listSerials } from "@/modules/contract/serials";
+import { clearToBuild } from "@/modules/contract/kits";
+import { shortageReport } from "@/modules/purchasing/service";
+import { pickLocations } from "@/lib/pick";
+import { homeLocation } from "@/modules/frontline/work";
 
 /**
  * The sample companies, built exactly the way the demo builds them. Slow
@@ -135,6 +141,46 @@ describe("sample companies", () => {
     const [jaw] = await db.select().from(items).where(and(eq(items.orgId, org.shop), eq(items.sku, "SJ-6-AL")));
     const [bom] = rows<{ qty: number; notes: string }>(await db.execute(sql`select l.qty::float qty, l.notes from bom_lines l join bom_revisions r on r.id = l.bom_revision_id where r.item_id = ${jaw.id}`));
     expect(bom).toEqual({ qty: 0.0625, notes: "16 parts from one" });
+  });
+});
+
+describe("the contract build in the sample factory", () => {
+  it("has a controller built from the customer's parts, shipped with serial numbers, and two more jobs open", async () => {
+    const [part] = await db.select().from(items).where(and(eq(items.orgId, org.make), eq(items.sku, CONTRACT_PART)));
+    expect([part.trackSerials, part.type]).toEqual([true, "make"]);
+    // Two revisions of Helix's bill of materials: A built and shipped, B in force.
+    const revs = rows<{ rev: string; status: string; lines: number; jobs: number }>(
+      await db.execute(sql`select r.rev, r.status, (select count(*) from bom_lines l where l.bom_revision_id = r.id)::int lines, (select count(*) from work_orders w where w.bom_revision_id = r.id)::int jobs from bom_revisions r where r.item_id = ${part.id} order by r.created_at`),
+    );
+    expect(revs).toEqual([{ rev: "A", status: "obsolete", lines: 5, jobs: 1 }, { rev: "B", status: "active", lines: 6, jobs: 2 }]);
+    // Helix's own parts: counted, never valued, never posted.
+    const theirs = rows<{ sku: string; qty: number; value: number; posted: number }>(
+      await db.execute(sql`select i.sku, coalesce(sum(t.qty), 0)::float qty, coalesce(sum(t.qty * t.unit_cost), 0)::float value, count(t.journal_entry_id)::int posted from items i left join inventory_transactions t on t.item_id = i.id where i.org_id = ${org.make} and i.owner_customer_id is not null group by i.sku order by i.sku`),
+    );
+    expect(theirs).toEqual([
+      { sku: "HX-DISP-35", qty: 18, value: 0, posted: 0 },
+      { sku: "HX-LBL-UDI", qty: 40, value: 0, posted: 0 },
+      { sku: "HX-PCBA-220", qty: 18, value: 0, posted: 0 },
+    ]);
+    // Twelve went out three weeks ago, each with its number on the shipment.
+    const units = await listSerials(db, org.make, { itemId: part.id, limit: 100 });
+    expect([units.length, units.every((u) => u.state === "shipped" && u.customer === "Helix Medical Devices" && u.bomRev === "A"), units.map((u) => u.serial).sort()[0], units.map((u) => u.serial).sort()[11]]).toEqual([12, true, "PC2-0001", "PC2-0012"]);
+    // Twelve more are clear to build; twenty wait for boards and displays Helix has yet to send. It reads the same any day.
+    const { rows: build } = await clearToBuild(db, org.make, { today: T });
+    const mine = build.filter((b) => b.sku === CONTRACT_PART);
+    expect(mine.map((b) => [b.qty, b.clear, b.kit, b.waiting.map((w) => `${w.sku} ${w.short} ${w.words}`)])).toEqual([
+      [12, true, "none", []],
+      [20, false, "none", ["HX-PCBA-220 14 to come from Helix Medical Devices", "HX-DISP-35 14 to come from Helix Medical Devices"]],
+    ]);
+    // Nothing of theirs is on the list of what to buy, and the parts bought for the build are not short.
+    const buy = (await shortageReport(db, org.make)).map((x) => x.sku);
+    expect(buy.filter((sku) => /^HX-|PC-200|GLAND-M12|SCR-M3-8/.test(sku))).toEqual([]);
+    // The price leaves a margin on what the shop itself puts in.
+    expect(Number(part.salesPrice)).toBeGreaterThan(Number(part.standardCost) * 1.2);
+    // Helix's parts have a place of their own. It is offered last, and the shop's own stock still comes and goes from MAIN.
+    const places = await pickLocations(db, org.make);
+    expect([places[0].code, places.at(-1)?.code, places.at(-1)?.type]).toEqual(["MAIN", "CUST", "customer"]);
+    expect(await homeLocation(db, org.make, null)).toBe(places[0].id);
   });
 });
 

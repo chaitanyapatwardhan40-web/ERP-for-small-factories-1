@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth/session";
 import { isDemo, sharedSamples } from "@/lib/env";
 import { keepsStock } from "@/lib/modes";
 import { fmtQty } from "@/lib/money";
+import { ownPlacesFirst } from "@/lib/pick";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
 import Link from "@/components/ui/link";
 import { Elapsed, KeyPad } from "@/components/go/controls";
@@ -37,7 +38,7 @@ async function SetUp({ expired }: { expired: boolean }) {
         .select({ id: locations.id, code: locations.code, name: locations.name })
         .from(locations)
         .where(and(eq(locations.orgId, session!.org!.id), eq(locations.active, true)))
-        .orderBy(asc(locations.code))
+        .orderBy(ownPlacesFirst, asc(locations.code))
     : [];
   const demo = isDemo() || sharedSamples();
   return (

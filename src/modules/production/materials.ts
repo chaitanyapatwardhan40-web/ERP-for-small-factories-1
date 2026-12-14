@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
-import { inventoryTransactions, items, locations, purchaseOrderLines, purchaseOrders, vendorItems, vendors, workOrderMaterials, workOrders } from "@/lib/db/schema";
+import { customers, inventoryTransactions, items, locations, purchaseOrderLines, purchaseOrders, vendorItems, vendors, workOrderMaterials, workOrders } from "@/lib/db/schema";
 import { round4, today as todayIso } from "@/lib/money";
 import { plusDays } from "@/lib/schedule";
 
@@ -9,15 +9,16 @@ import { plusDays } from "@/lib/schedule";
  * handed out to jobs in the order they are due (priority first), so a part
  * two jobs want goes to the earlier one. What the shelf cannot cover comes
  * from what is on order, in the order it is expected, then from a job making
- * it, and last from an order not placed yet, a lead time away.
+ * it, and last from an order not placed yet, a lead time away. A part the
+ * customer supplies is never ordered: what is short is theirs to send.
  */
 export type MaterialSource = {
   qty: number;
   /** The day it is expected. */
   on: string;
-  /** A purchase order, a job making it, or nothing ordered or planned yet. */
-  by: "po" | "job" | "buy" | "make";
-  /** The PO or work order number. */
+  /** A purchase order, a job making it, nothing ordered or planned yet, or the customer who supplies it. */
+  by: "po" | "job" | "buy" | "make" | "customer";
+  /** The PO or work order number; the customer's name when they supply it. */
   ref: string | null;
   refId: string | null;
 };
@@ -37,6 +38,8 @@ export type MaterialNeed = {
   coming: MaterialSource[];
   /** The day the whole quantity is in. */
   readyOn: string;
+  /** The customer who supplies it, when it is theirs. */
+  suppliedBy: string | null;
 };
 
 export type JobMaterials = {
@@ -97,7 +100,11 @@ export async function materialsPlan(db: DbOrTx, orgId: string, opts: { today?: s
   ]);
   const itemIds = [...new Set([...needs.map((n) => n.itemId), ...extraItems])];
   const itemRows = itemIds.length
-    ? await db.select({ id: items.id, sku: items.sku, name: items.name, uom: items.uom, type: items.type, lead: items.leadTimeDays, vendorId: items.preferredVendorId }).from(items).where(and(eq(items.orgId, orgId), inArray(items.id, itemIds)))
+    ? await db
+        .select({ id: items.id, sku: items.sku, name: items.name, uom: items.uom, type: items.type, lead: items.leadTimeDays, vendorId: items.preferredVendorId, ownerId: items.ownerCustomerId, owner: customers.name })
+        .from(items)
+        .leftJoin(customers, eq(customers.id, items.ownerCustomerId))
+        .where(and(eq(items.orgId, orgId), inArray(items.id, itemIds)))
     : [];
   const item = new Map(itemRows.map((i) => [i.id, i]));
   const vendorLead = new Map(vendorRows.map((v) => [v.id, v.lead]));
@@ -136,7 +143,7 @@ export async function materialsPlan(db: DbOrTx, orgId: string, opts: { today?: s
   const cover = (itemId: string | null, qty: number, label: string | undefined, self: string | null, opSeq: number | null = null): MaterialNeed => {
     const it = itemId ? item.get(itemId) : undefined;
     const need = round4(Math.max(0, qty));
-    const base = { itemId, sku: it?.sku ?? label ?? "New stock", name: it?.name ?? label ?? "Stock not bought before", uom: it?.uom ?? "ea", type: it?.type ?? "buy", opSeq, need };
+    const base = { itemId, sku: it?.sku ?? label ?? "New stock", name: it?.name ?? label ?? "Stock not bought before", uom: it?.uom ?? "ea", type: it?.type ?? "buy", opSeq, need, suppliedBy: it?.ownerId ? (it.owner ?? "the customer") : null };
     if (!itemId || !it) {
       // Stock typed on an estimate and never bought: all of it has to be ordered.
       const on = plusDays(today, UNKNOWN_LEAD_DAYS);
@@ -148,6 +155,11 @@ export async function materialsPlan(db: DbOrTx, orgId: string, opts: { today?: s
     let short = round4(need - fromShelf);
     const sources: MaterialSource[] = [];
     const made = it.type === "make" || it.type === "phantom";
+    if (short > 0 && it.ownerId) {
+      // Theirs to send. No order says when, so it is planned like stock with no lead time on file.
+      sources.push({ qty: short, on: plusDays(today, UNKNOWN_LEAD_DAYS), by: "customer", ref: it.owner ?? "the customer", refId: it.ownerId });
+      return { ...base, fromShelf, short, coming: sources, readyOn: sources[0].on };
+    }
     if (short > 0 && !made) {
       for (const po of coming.get(itemId) ?? []) {
         if (short <= 0) break;
@@ -193,6 +205,7 @@ export async function materialsPlan(db: DbOrTx, orgId: string, opts: { today?: s
 export function sourceWords(n: MaterialNeed): string {
   const s = n.coming.reduce<MaterialSource | null>((m, x) => (!m || x.on > m.on ? x : m), null);
   if (!s) return "on the shelf";
+  if (s.by === "customer") return `to come from ${s.ref}`;
   if (s.by === "po") return `on ${s.ref}`;
   if (s.by === "job") return `being made on ${s.ref}`;
   return s.by === "make" ? "not on a job yet" : "not ordered yet";

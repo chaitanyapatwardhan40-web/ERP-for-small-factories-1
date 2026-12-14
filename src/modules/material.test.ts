@@ -325,7 +325,7 @@ describe("the paperwork behind a shipment", () => {
     const [found] = await listLots(db, actor.orgId, "h48");
     expect([found.lot.lotNumber, found.sku, found.vendor, found.certs, found.onHand]).toEqual(["H48213", "BAR", "Lakeshore Metals", 1, 720]);
     // Two heats came from vendors, one of them with no cert; the jobs' own lots are listed apart.
-    expect(await lotCounts(db, actor.orgId)).toEqual({ vendors: 2, here: 2, noCert: 1 });
+    expect(await lotCounts(db, actor.orgId)).toEqual({ vendors: 2, customers: 0, here: 2, noCert: 1 });
     expect((await listLots(db, actor.orgId, undefined, 50, "vendors")).map((r) => r.lot.lotNumber).sort()).toEqual(["H48213", "H50077"]);
     expect((await listLots(db, actor.orgId, undefined, 50, "here")).every((r) => !r.vendor)).toBe(true);
     const s = await lotStory(db, actor.orgId, found.lot.id);

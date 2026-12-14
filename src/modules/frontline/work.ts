@@ -23,6 +23,7 @@ import {
   workOrders,
 } from "@/lib/db/schema";
 import { addDays, round4, today } from "@/lib/money";
+import { ownPlacesFirst } from "@/lib/pick";
 import { loadSchedule } from "@/modules/schedule/service";
 
 /**
@@ -333,7 +334,7 @@ export async function stockLocations(db: DbOrTx, orgId: string) {
     .select({ id: locations.id, code: locations.code, name: locations.name, type: locations.type })
     .from(locations)
     .where(and(eq(locations.orgId, orgId), eq(locations.active, true)))
-    .orderBy(asc(locations.code));
+    .orderBy(ownPlacesFirst, asc(locations.code));
 }
 
 /** Where things go when the device does not say: the device's location, else the first stock location. */

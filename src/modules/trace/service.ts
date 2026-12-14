@@ -10,6 +10,8 @@ import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import {
   attachments,
+  bomRevisions,
+  customerParts,
   customers,
   inspectionPlans,
   inspections,
@@ -31,6 +33,7 @@ import {
 } from "@/lib/db/schema";
 import { round4 } from "@/lib/money";
 import { buyUnit } from "@/lib/units";
+import { serialsOnShipment } from "@/modules/contract/serials";
 
 export type TraceFile = { id: string; filename: string };
 
@@ -48,6 +51,8 @@ export type MaterialTrace = {
   certs: TraceFile[];
   /** The job that made this lot, when it is one of the shop's own. */
   madeOn: JobTrace | null;
+  /** The customer whose part it is, when they supplied it. */
+  suppliedBy: string | null;
 };
 
 export type OutsideTrace = {
@@ -87,6 +92,8 @@ export type JobTrace = {
   sku: string;
   name: string;
   revision: string | null;
+  /** The bill of materials revision the job was released with. */
+  bomRev: string | null;
   qty: number;
   materials: MaterialTrace[];
   outside: OutsideTrace[];
@@ -110,19 +117,21 @@ const certsFor = async (db: DbOrTx, orgId: string, entityType: "lot" | "receipt"
  */
 export async function jobTrace(db: DbOrTx, orgId: string, woId: string, depth = 0, opts: { people?: boolean } = {}): Promise<JobTrace | null> {
   const [row] = await db
-    .select({ wo: workOrders, sku: items.sku, name: items.name, revision: items.revision })
+    .select({ wo: workOrders, sku: items.sku, name: items.name, revision: items.revision, bomRev: bomRevisions.rev })
     .from(workOrders)
     .innerJoin(items, eq(items.id, workOrders.itemId))
+    .leftJoin(bomRevisions, eq(bomRevisions.id, workOrders.bomRevisionId))
     .where(and(eq(workOrders.id, woId), eq(workOrders.orgId, orgId)));
   if (!row) return null;
   const [issued, pos, insp] = await Promise.all([
     // Issues less anything put back, by part and lot.
     db
-      .select({ itemId: inventoryTransactions.itemId, lot: inventoryTransactions.lotNumber, qty: sql<number>`-sum(${inventoryTransactions.qty})`.mapWith(Number), sku: items.sku, name: items.name, uom: items.uom })
+      .select({ itemId: inventoryTransactions.itemId, lot: inventoryTransactions.lotNumber, qty: sql<number>`-sum(${inventoryTransactions.qty})`.mapWith(Number), sku: items.sku, name: items.name, uom: items.uom, owner: customers.name })
       .from(inventoryTransactions)
       .innerJoin(items, eq(items.id, inventoryTransactions.itemId))
+      .leftJoin(customers, eq(customers.id, items.ownerCustomerId))
       .where(and(eq(inventoryTransactions.orgId, orgId), eq(inventoryTransactions.refType, "wo"), eq(inventoryTransactions.refId, woId), eq(inventoryTransactions.type, "issue")))
-      .groupBy(inventoryTransactions.itemId, inventoryTransactions.lotNumber, items.sku, items.name, items.uom)
+      .groupBy(inventoryTransactions.itemId, inventoryTransactions.lotNumber, items.sku, items.name, items.uom, customers.name)
       .having(sql`-sum(${inventoryTransactions.qty}) > 0.00001`)
       .orderBy(asc(items.sku), asc(inventoryTransactions.lotNumber)),
     db
@@ -176,6 +185,7 @@ export async function jobTrace(db: DbOrTx, orgId: string, woId: string, depth = 
       receipt: rec?.receipt ?? null,
       certs: rec ? lotCerts.filter((c) => c.entityId === rec.lot.id).map((c) => ({ id: c.id, filename: c.filename })) : [],
       madeOn: maker?.woId ? await jobTrace(db, orgId, maker.woId, depth + 1, opts) : null,
+      suppliedBy: m.owner ?? null,
     });
   }
 
@@ -231,6 +241,7 @@ export async function jobTrace(db: DbOrTx, orgId: string, woId: string, depth = 
     sku: row.sku,
     name: row.name,
     revision: row.revision,
+    bomRev: row.bomRev ?? null,
     qty: Number(row.wo.qty),
     materials,
     outside,
@@ -259,6 +270,10 @@ export type PaperworkLine = {
   /** The finished lots that left, or would leave, on this line. */
   lots: string[];
   jobs: JobTrace[];
+  /** The serial numbers of the units on this line, for a part that has them. */
+  serials: string[];
+  /** The customer's own number for the part, when they have one. */
+  customerPart: string | null;
 };
 
 export type Paperwork = {
@@ -310,6 +325,10 @@ export async function shipmentPaperwork(db: DbOrTx, orgId: string, shipmentId: s
         .from(inventoryTransactions)
         .where(and(eq(inventoryTransactions.orgId, orgId), eq(inventoryTransactions.type, "complete"), eq(inventoryTransactions.refType, "wo"), inArray(inventoryTransactions.itemId, itemIds), inArray(inventoryTransactions.lotNumber, lotNos)))
     : [];
+  const [units, theirs] = await Promise.all([
+    serialsOnShipment(db, orgId, sh.id),
+    db.select({ itemId: customerParts.itemId, partNumber: customerParts.partNumber }).from(customerParts).where(and(eq(customerParts.orgId, orgId), eq(customerParts.customerId, sh.customerId), inArray(customerParts.itemId, itemIds))),
+  ]);
   const cache = new Map<string, JobTrace | null>();
   const traceOf = async (woId: string) => {
     if (!cache.has(woId)) cache.set(woId, await jobTrace(db, orgId, woId, 0, opts));
@@ -323,7 +342,20 @@ export async function shipmentPaperwork(db: DbOrTx, orgId: string, shipmentId: s
     // Nothing made under these lots, or not shipped yet: the job raised for the order line.
     if (!woIds.size) for (const w of linked) if (w.lineId === x.l.orderLineId && w.itemId === x.l.itemId) woIds.add(w.id);
     const jobs = (await Promise.all([...woIds].map(traceOf))).filter((j): j is JobTrace => !!j).sort((a, b) => a.number.localeCompare(b.number));
-    out.push({ lineId: x.l.id, orderLineId: x.l.orderLineId, itemId: x.l.itemId, sku: x.sku, name: x.name, revision: x.revision, drawing: x.drawing, qty: Number(x.l.qty), lots: lotsOut, jobs });
+    out.push({
+      lineId: x.l.id,
+      orderLineId: x.l.orderLineId,
+      itemId: x.l.itemId,
+      sku: x.sku,
+      name: x.name,
+      revision: x.revision,
+      drawing: x.drawing,
+      qty: Number(x.l.qty),
+      lots: lotsOut,
+      jobs,
+      serials: units.get(x.l.id) ?? [],
+      customerPart: theirs.find((t) => t.itemId === x.l.itemId)?.partNumber ?? null,
+    });
   }
   const jobs = [...new Map(out.flatMap((l) => l.jobs.flatMap(jobsUnder)).map((j) => [j.woId, j])).values()];
   const mill = new Map<string, Paperwork["mill"][number]>();
@@ -333,7 +365,8 @@ export async function shipmentPaperwork(db: DbOrTx, orgId: string, shipmentId: s
     for (const m of j.materials) {
       if (m.madeOn) continue;
       for (const c of m.certs) mill.set(c.id, { ...c, sku: m.sku, lot: m.lot ?? "" });
-      if (m.lot && !m.certs.length) missing.push(`No mill cert on file for ${m.sku} heat ${m.lot} (${j.number}).`);
+      // A part the customer supplied came with their paperwork, not a mill's: nothing of theirs is asked for here.
+      if (m.lot && !m.certs.length && !m.suppliedBy) missing.push(`No mill cert on file for ${m.sku} heat ${m.lot} (${j.number}).`);
     }
     for (const o of j.outside) {
       for (const c of o.certs) vendor.set(c.id, { ...c, vendor: o.vendor, step: o.step ?? o.description, po: o.poNumber });
@@ -360,6 +393,8 @@ export type LotStory = {
   /** The unit the part is bought in and the stock units one holds, when that is another unit. */
   buy: { uom: string; factor: number } | null;
   vendor: string | null;
+  /** The customer who supplied it, when the part is theirs. */
+  customer: { id: string; name: string } | null;
   receipt: { id: string; number: string; poId: string; poNumber: string } | null;
   /** The job that made it, when it is the shop's own. */
   madeOn: { id: string; number: string } | null;
@@ -376,10 +411,11 @@ export type LotStory = {
 /** Where a lot came from and everywhere it went: the question a recall or a bad heat asks. */
 export async function lotStory(db: DbOrTx, orgId: string, lotId: string): Promise<LotStory | null> {
   const [row] = await db
-    .select({ lot: lots, sku: items.sku, name: items.name, uom: items.uom, purchaseUom: items.purchaseUom, purchaseFactor: items.purchaseFactor, vendor: vendors.name })
+    .select({ lot: lots, sku: items.sku, name: items.name, uom: items.uom, purchaseUom: items.purchaseUom, purchaseFactor: items.purchaseFactor, vendor: vendors.name, ownerId: items.ownerCustomerId, owner: customers.name })
     .from(lots)
     .innerJoin(items, eq(items.id, lots.itemId))
     .leftJoin(vendors, eq(vendors.id, lots.vendorId))
+    .leftJoin(customers, eq(customers.id, items.ownerCustomerId))
     .where(and(eq(lots.id, lotId), eq(lots.orgId, orgId)));
   if (!row) return null;
   const bought = buyUnit(row);
@@ -460,8 +496,10 @@ export async function lotStory(db: DbOrTx, orgId: string, lotId: string): Promis
   }
   const other = new Map<string, number>();
   for (const m of moves) {
-    if (m.type === "receipt" || m.type === "complete" || m.type === "ship" || m.type === "move_in" || m.type === "move_out" || (m.type === "issue" && m.refType === "wo")) continue;
-    other.set(m.type, round4((other.get(m.type) ?? 0) + m.qty));
+    if (m.type === "receipt" || m.type === "complete" || (m.type === "ship" && m.refType !== "customer") || m.type === "move_in" || m.type === "move_out" || (m.type === "issue" && m.refType === "wo")) continue;
+    // What went back to the customer who supplied it is named for what it is.
+    const kind = m.type === "ship" ? "returned to the customer" : m.type;
+    other.set(kind, round4((other.get(kind) ?? 0) + m.qty));
   }
   const maker = madeBy ? wos.find((w) => w.id === madeBy.refId) : undefined;
   return {
@@ -471,6 +509,7 @@ export async function lotStory(db: DbOrTx, orgId: string, lotId: string): Promis
     uom: row.uom,
     buy: bought.converts ? { uom: bought.uom, factor: bought.factor } : null,
     vendor: row.vendor,
+    customer: row.ownerId ? { id: row.ownerId, name: row.owner ?? "the customer" } : null,
     receipt,
     madeOn: maker ? { id: maker.id, number: maker.number } : null,
     certs,
@@ -486,19 +525,22 @@ export async function lotStory(db: DbOrTx, orgId: string, lotId: string): Promis
  * `from` narrows it to what vendors sent, or to what was made or counted in
  * here; a search looks through both.
  */
-export async function listLots(db: DbOrTx, orgId: string, q?: string, limit = 200, from?: "vendors" | "here") {
+export async function listLots(db: DbOrTx, orgId: string, q?: string, limit = 200, from?: "vendors" | "customers" | "here") {
   const like = q?.trim()
     ? sql`(${lots.lotNumber} ilike ${`%${q.trim()}%`} or ${items.sku} ilike ${`%${q.trim()}%`})`
     : from === "vendors"
       ? sql`${lots.vendorId} is not null`
-      : from === "here"
-        ? sql`${lots.vendorId} is null`
-        : undefined;
+      : from === "customers"
+        ? sql`${items.ownerCustomerId} is not null`
+        : from === "here"
+          ? sql`${lots.vendorId} is null and ${items.ownerCustomerId} is null`
+          : undefined;
   const rows = await db
-    .select({ lot: lots, sku: items.sku, name: items.name, uom: items.uom, vendor: vendors.name })
+    .select({ lot: lots, sku: items.sku, name: items.name, uom: items.uom, vendor: vendors.name, customer: customers.name })
     .from(lots)
     .innerJoin(items, eq(items.id, lots.itemId))
     .leftJoin(vendors, eq(vendors.id, lots.vendorId))
+    .leftJoin(customers, eq(customers.id, items.ownerCustomerId))
     .where(and(eq(lots.orgId, orgId), like))
     .orderBy(sql`${lots.receivedAt} desc nulls last`, asc(lots.lotNumber))
     .limit(limit);
@@ -539,11 +581,13 @@ export async function lotCounts(db: DbOrTx, orgId: string) {
   const [row] = await db
     .select({
       vendors: sql<number>`count(*) filter (where ${lots.vendorId} is not null)`.mapWith(Number),
-      here: sql<number>`count(*) filter (where ${lots.vendorId} is null)`.mapWith(Number),
+      customers: sql<number>`count(*) filter (where ${items.ownerCustomerId} is not null)`.mapWith(Number),
+      here: sql<number>`count(*) filter (where ${lots.vendorId} is null and ${items.ownerCustomerId} is null)`.mapWith(Number),
       // The outer table is named in full inside the subquery: a bare column there would be the attachment's own.
       noCert: sql<number>`count(*) filter (where ${lots.vendorId} is not null and not exists (select 1 from attachments a where a.org_id = lots.org_id and a.entity_type = 'lot' and a.entity_id = lots.id and a.kind = 'cert' and a.current))`.mapWith(Number),
     })
     .from(lots)
+    .innerJoin(items, eq(items.id, lots.itemId))
     .where(eq(lots.orgId, orgId));
-  return { vendors: row?.vendors ?? 0, here: row?.here ?? 0, noCert: row?.noCert ?? 0 };
+  return { vendors: row?.vendors ?? 0, customers: row?.customers ?? 0, here: row?.here ?? 0, noCert: row?.noCert ?? 0 };
 }

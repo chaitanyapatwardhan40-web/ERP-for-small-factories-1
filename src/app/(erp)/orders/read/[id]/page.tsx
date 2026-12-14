@@ -35,7 +35,7 @@ export default async function OrderReadPage({ params, searchParams }: { params: 
     : [];
   const [customerList, itemList, result] = await Promise.all([
     waiting && !draft ? pickCustomers(db, ctx.orgId) : Promise.resolve([]),
-    waiting ? pickItems(db, ctx.orgId) : Promise.resolve([]),
+    waiting ? pickItems(db, ctx.orgId, { own: true }) : Promise.resolve([]),
     read.resultId ? db.select({ number: salesOrders.number }).from(salesOrders).where(and(eq(salesOrders.id, read.resultId), eq(salesOrders.orgId, ctx.orgId))).then((r) => r[0]) : Promise.resolve(undefined),
   ]);
   const from = draft?.customerName ?? customerList.find((c) => c.id === proposal.customerId)?.name ?? doc.partyName;

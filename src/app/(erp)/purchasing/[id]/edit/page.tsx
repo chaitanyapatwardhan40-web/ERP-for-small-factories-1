@@ -21,7 +21,7 @@ export default async function EditPoPage({ params }: { params: Promise<{ id: str
   const [lines, vendorList, itemList, prices] = await Promise.all([
     db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, po.id)).orderBy(asc(purchaseOrderLines.lineNo)),
     pickVendors(db, ctx.orgId),
-    pickItems(db, ctx.orgId),
+    pickItems(db, ctx.orgId, { own: true }),
     vendorPriceList(db, ctx.orgId, po.vendorId),
   ]);
   const priceHints = Object.fromEntries(prices.map((p) => [p.vi.itemId, { price: Number(p.vi.lastCost), partNo: p.vi.vendorPartNo }]));

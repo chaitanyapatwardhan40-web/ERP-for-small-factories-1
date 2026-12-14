@@ -40,6 +40,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/items", label: "Items & BOMs", modes: ["make"] },
       { href: "/work-orders", label: "Work orders", modes: ["make"] },
+      { href: "/work-orders/clear", label: "Clear to build", modes: ["make"] },
       { href: "/schedule", label: "Schedule", modes: ["make"] },
       { href: "/shop-floor", label: "Shop floor", modes: ["make"] },
     ],

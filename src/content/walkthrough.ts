@@ -113,7 +113,7 @@ export const STEPS: Step[] = [
     title: "Ship it",
     where: { href: "/orders", label: "Sales orders" },
     doing: [
-      "On the order: Pack a shipment from MAIN. On the shipment, Shipping label: weigh the box, Get prices, pick UPS, FedEx or USPS and Buy label, then Print label.",
+      "On the order: Pack a shipment from MAIN, untick Ship now and Create shipment. On the shipment, Shipping label: weigh the box, Get prices, pick UPS, FedEx or USPS and Buy label, then Print label.",
       "Press Ship now. Or Ship in full from the order with carrier and tracking typed in, with Invoice it too ticked.",
       "Print the packing list and the certificate of conformance from the shipment. Paperwork lists the certs and inspections behind what is on it.",
     ],
@@ -145,6 +145,62 @@ export const STEPS: Step[] = [
     ],
     see: ["Cash is posted, the invoice is paid, and AR aging on Reports goes down."],
     ask: "payment on INV-00087",
+  },
+  {
+    title: "A customer's build: their parts, their BOM",
+    where: { href: "/items", label: "Items & BOMs" },
+    doing: [
+      "Open PC-200, the pump controller Northline builds for Helix. Its bill of materials has six lines: three marked customer's, which Helix sends, and three Northline buys. The customer's parts cost nothing here: the $23.84 rolled-up cost is Northline's own material, labour and overhead.",
+      "Press Revisions and import. Revision A was replaced by B when Helix added a label and two screws. Press Use a sample sheet to read revision C: it is in Helix's part numbers, and each line is matched to a part here.",
+      "What changes shows it: the screws go from 6 to 8, one part is added and one is gone. The added part is not a part here yet: leave it as a new part Helix supplies, and press Save the revision.",
+    ],
+    see: [
+      "Revision C is in force. B stays on file, and the two open jobs keep it: a job is built to the revision it was created with. A real sheet is kept with the part under Documents and drawings.",
+    ],
+  },
+  {
+    title: "Take in the customer's parts",
+    where: { href: "/work-orders/clear", label: "Clear to build" },
+    doing: [
+      "Clear to build lists the open jobs in the order they are due. WO-00112, twelve controllers, is clear. WO-00113, twenty more, waits for 14 boards and 14 displays to come from Helix: 18 of each are here, and the first job takes 12.",
+      "The boards arrive. Click HX-PCBA-220 and, under The customer's part, type 14 received, their lot (HX-L2318 will do) and their packing list number. Press Receive from customer.",
+      "Do the same for 14 of HX-DISP-35.",
+    ],
+    see: [
+      "Both jobs are clear to build. What to buy never listed these parts: they sat under Waiting on customers until they came.",
+      "Inventory counts them and marks them customer's. The stock value and the inventory account did not move, and still tie to the cent.",
+    ],
+    ask: "waiting on customers",
+  },
+  {
+    title: "Pick the kit",
+    where: { href: "/work-orders/clear", label: "Clear to build" },
+    doing: [
+      "On WO-00112 press Pick the kit. Each part shows the place to pull it from and, for the boards, the lot: the oldest first.",
+      "Type what was pulled where it differs, and press Picked.",
+    ],
+    see: [
+      "Everything is issued to the job from the places and lots shown, and the job is released to the floor. The job's material cost is $100.08: the enclosures, glands and screws. Helix's parts added nothing.",
+      "A kit that is short can be picked in part: the job says what is still to pull and where it is coming from.",
+    ],
+    ask: "clear to build",
+    phone: ["On /go open the job and tap Pick the kit: the same list, one place at a time, with what was pulled typed on the spot."],
+  },
+  {
+    title: "Build it, number it, ship it",
+    where: { href: "/work-orders", label: "Work orders" },
+    doing: [
+      "On WO-00112, record the labour on its three steps, and under Inspections record Final: kits.",
+      "Complete work order with 12 good. The serial numbers count up from PC2-0013; type another first number, or every number, when Helix sets them.",
+      "On the order, SO-00123: Pack a shipment. The oldest units go unless you name the ones going. Create shipment.",
+      "Open Cert of conformance from the shipment.",
+    ],
+    see: [
+      "The certificate lists the serial numbers PC2-0013 to PC2-0024, Helix's own number for the controller, the BOM revision the job was built to, and each part used, Helix's marked supplied by customer.",
+      "Lots and certs, Serial numbers, finds any unit: its job, its revision, its shipment.",
+      "The shipment's cost of goods is what Northline put in. Helix's boards, displays and labels came in, were used and left without one entry in the ledger.",
+    ],
+    ask: "serial PC2-0001",
   },
   {
     title: "Count a shelf",
@@ -310,7 +366,7 @@ const JOBSHOP: Step[] = [
     where: { href: "/orders", label: "Sales orders" },
     doing: [
       "On the TM-3410 work order, under Inspections, press Record final inspection and record it. Then Complete the work order with 25 good.",
-      "On the order: Pack a shipment from MAIN (it starts at the 25 TM-3410 on the shelf) and Create shipment.",
+      "On the order: Pack a shipment from MAIN (it starts at the 25 TM-3410 on the shelf). Untick Ship now, to look at the paperwork before the parts leave, and Create shipment.",
       "On the shipment, Paperwork lists the mill cert of the sheet's heat and the inspection, and the passivator's cert if you attached one. Click each one: it opens. Cert of conformance puts them on one page.",
       "Press Ship now, then Create invoice. Email the certificate and records sends Erik one link to all of it.",
       "Open the work order again: Did we make money sets what it cost against the $1,220.05 the quote said 25 would cost.",
@@ -344,9 +400,9 @@ export const PATHS: Path[] = [
     type: "manufacturer",
     tab: "Contract manufacturing",
     title: "Quote to cash, start to finish",
-    description: "One job through the whole system. Read a step, click through to the screen, come back for the next.",
+    description: "One job through the whole system, then a build from a customer's own parts. Read a step, click through to the screen, come back for the next.",
     sample: SAMPLE_FACTORY,
-    minutes: 25,
+    minutes: 35,
     steps: STEPS,
     done: "Drafts you no longer want can be deleted from their own page (quotes, orders, work orders and purchase orders with nothing received, shipped or billed). Anything further along is cancelled or closed so the paper trail stays.",
   },

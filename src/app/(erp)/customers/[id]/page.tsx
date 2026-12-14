@@ -17,6 +17,8 @@ import { PortalCard } from "@/components/portal/portal-card";
 import { SendDocumentCard } from "@/components/forms/send-document";
 import { deleteCustomerAddressAction, saveCustomerAddressAction } from "@/modules/parties/actions";
 import { pickItems } from "@/lib/pick";
+import { heldForCustomers } from "@/modules/contract/supplied";
+import { qtyWords } from "@/lib/units";
 import { formatAddress } from "@/lib/forms";
 import { fmtDate, fmtMoney } from "@/lib/money";
 
@@ -41,8 +43,10 @@ export default async function CustomerPage({ params, searchParams }: { params: P
     db.select().from(activities).where(and(eq(activities.partyType, "customer"), eq(activities.partyId, c.id))).orderBy(desc(activities.at)).limit(20),
     db.select().from(customerAddresses).where(eq(customerAddresses.customerId, c.id)),
     db.select({ cp: customerPrices, sku: items.sku, name: items.name }).from(customerPrices).innerJoin(items, eq(items.id, customerPrices.itemId)).where(and(eq(customerPrices.orgId, ctx.orgId), eq(customerPrices.customerId, c.id))),
-    pickItems(db, ctx.orgId),
+    pickItems(db, ctx.orgId, { own: true }),
   ]);
+  // The parts they supply for their own builds: what is here, and what open jobs still wait for.
+  const held = await heldForCustomers(db, ctx.orgId, c.id);
   const openAr = invs.filter((i) => i.status === "issued").reduce((s, i) => s + Number(i.total) - Number(i.amountPaid), 0);
   const overdue = invs.filter((i) => i.status === "issued" && i.dueDate < new Date().toISOString().slice(0, 10)).reduce((s, i) => s + Number(i.total) - Number(i.amountPaid), 0);
   const ytd = invs.filter((i) => i.status !== "void" && i.kind === "invoice" && i.issueDate.slice(0, 4) === new Date().toISOString().slice(0, 4)).reduce((s, i) => s + Number(i.total), 0);
@@ -148,6 +152,36 @@ export default async function CustomerPage({ params, searchParams }: { params: P
             rows={prices.map((p) => ({ id: p.cp.id, itemId: p.cp.itemId, sku: p.sku, name: p.name, minQty: Number(p.cp.minQty), unitPrice: Number(p.cp.unitPrice), validFrom: p.cp.validFrom, validTo: p.cp.validTo, customerId: p.cp.customerId }))}
             title="Customer prices"
           />
+          {held.length ? (
+            <Card title="Their parts here" padded={false}>
+              <p className="border-b border-line px-4 py-2 text-sm text-ink-2">Parts {c.name} supplies for their own builds. They are counted here and stay off your books.</p>
+              <table className="data" data-held>
+                <thead>
+                  <tr>
+                    <th>Part</th>
+                    <th className="num">On the shelf</th>
+                    <th className="num">Open jobs need</th>
+                    <th className="num">Still to come</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {held.map((h) => (
+                    <tr key={h.itemId}>
+                      <td>
+                        <Link href={`/items/${h.itemId}`} className="font-medium text-brand hover:underline">
+                          {h.sku}
+                        </Link>{" "}
+                        <span className="text-ink-3">{h.name}</span>
+                      </td>
+                      <td className="num whitespace-nowrap">{qtyWords(h.onHand, h.uom)}</td>
+                      <td className="num whitespace-nowrap">{h.needed ? qtyWords(h.needed, h.uom) : <span className="text-ink-3">none</span>}</td>
+                      <td className={`num whitespace-nowrap ${h.short > 0 ? "font-semibold text-warn" : "text-ink-3"}`}>{h.short > 0 ? qtyWords(h.short, h.uom) : "nothing"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          ) : null}
           <Card title="Sales orders" padded={false}>
             <table className="data">
               <thead>

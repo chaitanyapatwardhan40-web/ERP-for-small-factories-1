@@ -515,13 +515,14 @@ async function loadCustomer(db: DbOrTx, actor: Actor, customerId: string) {
 /** Fill blank prices from the price list and blank discounts from the customer's standard discount. */
 async function resolveOrderLines(db: DbOrTx, actor: Actor, cust: typeof customers.$inferSelect, date: string, lines: OrderLineInput[], fallbackPromised: string | null) {
   const itemRows = await db
-    .select({ id: items.id, name: items.name, sku: items.sku })
+    .select({ id: items.id, name: items.name, sku: items.sku, ownerCustomerId: items.ownerCustomerId })
     .from(items)
     .where(and(eq(items.orgId, actor.orgId), inArray(items.id, lines.map((l) => l.itemId))));
   const out = [];
   for (const [i, l] of lines.entries()) {
     const it = itemRows.find((r) => r.id === l.itemId);
     if (!it) throw new SalesError("Item not found on line " + (i + 1));
+    if (it.ownerCustomerId) throw new SalesError(`Line ${i + 1}: ${it.sku} is a part a customer supplies. It is theirs, so it cannot be sold.`);
     if (!(Number(l.qty) > 0)) throw new SalesError(`Line ${i + 1}: quantity must be positive`);
     const unitPrice = l.unitPrice != null && Number(l.unitPrice) > 0 ? Number(l.unitPrice) : ((await resolveSalesPrice(db, actor.orgId, cust.id, l.itemId, Number(l.qty), date)) ?? 0);
     const discountPct = l.discountPct != null ? Number(l.discountPct) : Number(cust.discountPct ?? 0);

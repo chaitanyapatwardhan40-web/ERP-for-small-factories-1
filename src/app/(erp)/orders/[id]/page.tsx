@@ -60,7 +60,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     db.select({ c: orderChanges, userName: users.name }).from(orderChanges).leftJoin(users, eq(users.id, orderChanges.userId)).where(eq(orderChanges.orderId, o.id)).orderBy(desc(orderChanges.createdAt)),
     pickLocations(db, ctx.orgId),
     db.select().from(attachments).where(and(eq(attachments.orgId, ctx.orgId), eq(attachments.entityType, "order"), eq(attachments.entityId, o.id))),
-    pickItems(db, ctx.orgId),
+    pickItems(db, ctx.orgId, { own: true }),
     openReceivables(db, ctx.orgId, customer.id),
   ]);
   const margin = await orderMargin(db, ctx.orgId, o.id);

@@ -3,9 +3,9 @@ import { MergeCard } from "@/components/forms/merge-card";
 import { uuidOr404 } from "@/lib/ids";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
-import { requireOrg } from "@/lib/tenancy";
+import { can, requireOrg } from "@/lib/tenancy";
 import { getDb } from "@/lib/db";
-import { attachments, bomLines, bomRevisions, items, orgs, routingOperations, vendors, workCenters, lots } from "@/lib/db/schema";
+import { attachments, bomLines, bomRevisions, customerParts, customers, items, orgs, routingOperations, vendors, workCenters, lots } from "@/lib/db/schema";
 import { Badge, Card, DL, PageHeader } from "@/components/ui/page";
 import { LinkButton, Button } from "@/components/ui/button";
 import { ActionForm, SubmitButton } from "@/components/ui/form";
@@ -19,6 +19,11 @@ import { AutoSubmitCheckbox, AutoSubmitSelect } from "@/components/ui/auto-submi
 import { AttachmentsCard } from "@/components/forms/attachments";
 import { vendorsForItem } from "@/modules/purchasing/service";
 import { keepsStock, labelsFor, modesOf, typeLabel } from "@/lib/modes";
+import { pickLocations } from "@/lib/pick";
+import { heldForCustomers } from "@/modules/contract/supplied";
+import { nextSerial, serialCounts } from "@/modules/contract/serials";
+import { SuppliedCard } from "@/components/contract/supplied-card";
+import { CustomerNumbers } from "@/components/contract/customer-numbers";
 
 export default async function ItemPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ merged?: string }> }) {
   const { id } = await params;
@@ -47,7 +52,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
   const bom = await activeBom(db, ctx.orgId, item.id);
   const lines = bom
     ? await db
-        .select({ line: bomLines, sku: items.sku, name: items.name, type: items.type, uom: items.uom, standardCost: items.standardCost, componentId: items.id })
+        .select({ line: bomLines, sku: items.sku, name: items.name, type: items.type, uom: items.uom, standardCost: items.standardCost, componentId: items.id, owner: items.ownerCustomerId })
         .from(bomLines)
         .innerJoin(items, eq(items.id, bomLines.componentItemId))
         .where(eq(bomLines.bomRevisionId, bom.id))
@@ -80,6 +85,18 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
     db.select().from(bomRevisions).where(and(eq(bomRevisions.orgId, ctx.orgId), eq(bomRevisions.itemId, item.id))).orderBy(asc(bomRevisions.createdAt)),
     vendorsForItem(db, ctx.orgId, item.id),
   ]);
+  // Contract work: whose the part is, what customers call it, and the serial numbers of what was made.
+  const supplied = !!item.ownerCustomerId;
+  const [customerList, theirNumbers, held, stockLocs, numbered] = modes.make
+    ? await Promise.all([
+        db.select({ id: customers.id, name: customers.name }).from(customers).where(eq(customers.orgId, ctx.orgId)).orderBy(asc(customers.name)),
+        db.select({ id: customerParts.id, customerId: customerParts.customerId, customer: customers.name, partNumber: customerParts.partNumber }).from(customerParts).innerJoin(customers, eq(customers.id, customerParts.customerId)).where(and(eq(customerParts.orgId, ctx.orgId), eq(customerParts.itemId, item.id))).orderBy(asc(customers.name)),
+        supplied ? heldForCustomers(db, ctx.orgId, item.ownerCustomerId as string).then((rows) => rows.find((h) => h.itemId === item.id) ?? null) : Promise.resolve(null),
+        supplied ? pickLocations(db, ctx.orgId).then((l) => l.filter((x) => x.type !== "wip")) : Promise.resolve([]),
+        item.trackSerials ? Promise.all([serialCounts(db, ctx.orgId, item.id), nextSerial(db, ctx.orgId, item.id)]).then(([c, next]) => ({ ...c, next })) : Promise.resolve(null),
+      ])
+    : [[], [], null, [], null];
+  const owner = supplied ? (customerList.find((c) => c.id === item.ownerCustomerId)?.name ?? "a customer") : null;
   // In a recipe, ingredients are picked from a list rather than typed as part numbers.
   const ingredients = recipe && item.type === "make" ? await db.select({ sku: items.sku, name: items.name, uom: items.uom }).from(items).where(and(eq(items.orgId, ctx.orgId), eq(items.type, "buy"), eq(items.status, "active"))).orderBy(asc(items.name)) : [];
   let cost = { material: 0, labor: 0, outside: 0, overhead: 0, total: 0 };
@@ -109,6 +126,8 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
         description={
           <span className="flex items-center gap-2">
             <Badge tone={item.type === "make" ? "info" : "neutral"}>{typeLabel(item.type, modes)}</Badge>
+            {owner ? <Badge tone="info">supplied by {owner}</Badge> : null}
+            {item.trackSerials ? <Badge>serial numbers</Badge> : null}
             {recipe ? item.category ? <span>{item.category}</span> : null : <span>Rev {item.revision}</span>}
             {!recipe && item.drawingNumber ? <span>· Drawing {item.drawingNumber}</span> : null}
             {item.status === "obsolete" ? <Badge tone="bad">obsolete</Badge> : null}
@@ -121,7 +140,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
               <LinkButton href={`/work-orders/new?itemId=${item.id}`} variant="secondary">
                 New work order
               </LinkButton>
-            ) : item.type === "buy" ? (
+            ) : item.type === "buy" && !supplied ? (
               <LinkButton href={`/purchasing/new?itemId=${item.id}`} variant="secondary">
                 New PO
               </LinkButton>
@@ -143,12 +162,17 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
               title={recipe ? "Recipe: what one uses" : `Bill of materials ${bom ? `· rev ${bom.rev}` : ""}`}
               actions={
                 recipe ? null : (
-                  <form action={newBomRevisionAction}>
-                    <input type="hidden" name="itemId" value={item.id} />
-                    <Button variant="ghost" size="sm" type="submit">
-                      New revision
-                    </Button>
-                  </form>
+                  <span className="flex items-center gap-1">
+                    <LinkButton href={`/items/${item.id}/bom`} variant="ghost" size="sm">
+                      Revisions and import
+                    </LinkButton>
+                    <form action={newBomRevisionAction}>
+                      <input type="hidden" name="itemId" value={item.id} />
+                      <Button variant="ghost" size="sm" type="submit">
+                        New revision
+                      </Button>
+                    </form>
+                  </span>
                 )
               }
               padded={false}
@@ -179,11 +203,11 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                         {l.line.refDes ? <div className="text-xs text-ink-3">{l.line.refDes}</div> : null}
                         {l.line.notes ? <div className="text-xs text-ink-3">{l.line.notes}</div> : null}
                       </td>
-                      <td>{recipe ? <span className="text-ink-2">{l.uom}</span> : <Badge tone={l.type === "make" ? "info" : "neutral"}>{l.type}</Badge>}</td>
+                      <td>{recipe ? <span className="text-ink-2">{l.uom}</span> : l.owner ? <Badge tone="info">customer&apos;s</Badge> : <Badge tone={l.type === "make" ? "info" : "neutral"}>{l.type}</Badge>}</td>
                       <td className="num">{fmtQty(l.line.qty)}</td>
                       <td className="num">{Number(l.line.scrapPct).toFixed(1)}</td>
-                      <td className="num">{fmtCost(l.standardCost)}</td>
-                      <td className="num">{fmtMoney(Number(l.standardCost) * Number(l.line.qty) * (1 + Number(l.line.scrapPct) / 100))}</td>
+                      <td className="num">{l.owner ? <span className="text-ink-3">theirs</span> : fmtCost(l.standardCost)}</td>
+                      <td className="num">{l.owner ? <span className="text-ink-3">—</span> : fmtMoney(Number(l.standardCost) * Number(l.line.qty) * (1 + Number(l.line.scrapPct) / 100))}</td>
                       {steps ? (
                         <td>
                           <form action={setBomLineStepAction}>
@@ -422,6 +446,10 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
         </div>
 
         <div className="space-y-4">
+          {supplied && owner ? (
+            <SuppliedCard item={{ id: item.id, sku: item.sku, uom: item.uom, trackLots: item.trackLots, defaultLocationId: item.defaultLocationId, ownerCustomerId: item.ownerCustomerId as string }} owner={owner} held={held} locations={stockLocs} mayMove={can(ctx.role, "inventory.edit")} />
+          ) : null}
+          {supplied ? null : (
           <Card
             title="Cost"
             actions={
@@ -465,6 +493,21 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
               />
             )}
           </Card>
+          )}
+          {numbered ? (
+            <Card title="Serial numbers">
+              <p className="text-sm text-ink-2" data-serials>
+                Each finished unit is numbered when its job is completed. {numbered.all ? `${numbered.all} numbered so far, ${numbered.here} still here.` : "None numbered yet."} The next is <span className="font-mono text-xs text-ink">{numbered.next}</span>.
+              </p>
+              {numbered.all ? (
+                <div className="mt-2">
+                  <LinkButton href={`/lots?from=serials&q=${encodeURIComponent(item.sku)}`} variant="ghost" size="sm">
+                    See the units
+                  </LinkButton>
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
           {recipe && item.type === "make" ? (
             <Card title="Made when it sells">
               <p className="text-sm text-ink-2">Nothing is kept on the shelf. Each one shipped takes its recipe out of stock and posts that as the cost of the sale.</p>
@@ -509,10 +552,14 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           <Card title={recipe ? "Reordering" : "Planning"}>
             <DL
               rows={[
-                ["Reorder point", kept(item.reorderPoint)],
-                ["Reorder qty", kept(item.reorderQty)],
-                ["Safety stock", kept(item.safetyStock)],
-                ["Min order qty", kept(item.minOrderQty)],
+                ...(supplied
+                  ? []
+                  : ([
+                      ["Reorder point", kept(item.reorderPoint)],
+                      ["Reorder qty", kept(item.reorderQty)],
+                      ["Safety stock", kept(item.safetyStock)],
+                      ["Min order qty", kept(item.minOrderQty)],
+                    ] as [string, React.ReactNode][])),
                 ...(bought.converts ? ([["Bought", <span key="b" data-bought>{boughtWords(item)}</span>]] as [string, React.ReactNode][]) : []),
                 ["Lead time", `${item.leadTimeDays} days`],
                 ["Lots", item.trackLots ? "tracked" : "not tracked"],
@@ -525,7 +572,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
             />
           </Card>
           ) : null}
-          {item.type === "buy" ? (
+          {item.type === "buy" && !supplied ? (
             <Card title="Vendors" padded={false}>
               <table className="data">
                 <thead>
@@ -569,6 +616,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
               </div>
             </Card>
           ) : null}
+          {modes.make && item.type !== "service" ? <CustomerNumbers itemId={item.id} rows={theirNumbers} customers={customerList} mayEdit={can(ctx.role, "master.edit")} /> : null}
           <AttachmentsCard entityType="item" entityId={item.id} rows={docs} plain={recipe} />
           {ctx.role === "owner" || ctx.role === "office" ? <MergeCard db={db} orgId={ctx.orgId} kind="item" record={{ id: item.id, code: item.sku, name: item.name }} /> : null}
         </div>

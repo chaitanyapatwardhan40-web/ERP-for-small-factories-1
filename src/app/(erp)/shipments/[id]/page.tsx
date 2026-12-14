@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/fields";
 import { deleteShipmentAction, invoiceShipmentAction, shipShipmentAction, updateShipmentAction } from "@/modules/shipping/actions";
 import { formatAddress, usableAddress } from "@/lib/forms";
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty, today } from "@/lib/money";
+import { serialWords } from "@/modules/contract/serials";
 import { labelMode, labelSetup, scanned } from "@/modules/labels/service";
 import { voidLabelAction } from "@/modules/labels/actions";
 import { TRACKING_WORDS } from "@/modules/labels/easypost";
@@ -101,7 +102,14 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
               {lines.map((l) => (
                 <tr key={l.l.id}>
                   <td>{l.sku}</td>
-                  <td>{l.description}</td>
+                  <td>
+                    {l.description}
+                    {paper?.lines.find((x) => x.lineId === l.l.id)?.serials.length ? (
+                      <div className="text-xs text-ink-2" data-serials>
+                        Serial numbers: {serialWords(paper.lines.find((x) => x.lineId === l.l.id)?.serials ?? [])}
+                      </div>
+                    ) : null}
+                  </td>
                   <td className="num">{fmtQty(l.l.qty)}</td>
                   <td>{paper?.lines.find((x) => x.lineId === l.l.id)?.lots.join(", ") || l.l.lotNumber}</td>
                   <td className="num">{fmtMoney(Number(l.l.qty) * Number(l.unitPrice))}</td>

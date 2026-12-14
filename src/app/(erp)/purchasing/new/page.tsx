@@ -14,7 +14,7 @@ export default async function NewPoPage({ searchParams }: { searchParams: Promis
   const db = await getDb();
   const [vendorList, itemList, shipTo, prices] = await Promise.all([
     pickVendors(db, ctx.orgId),
-    pickItems(db, ctx.orgId),
+    pickItems(db, ctx.orgId, { own: true }),
     companyShipTo(db, ctx.orgId),
     vendorId ? vendorPriceList(db, ctx.orgId, vendorId) : Promise.resolve([]),
   ]);

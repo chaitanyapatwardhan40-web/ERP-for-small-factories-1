@@ -96,8 +96,16 @@ export async function moveStock(db: DbOrTx, input: MoveInput) {
   if (!loc) throw new StockError("Location not found");
 
   const totalOnHand = await onHand(db, input.orgId, input.itemId);
+  // A customer's own part is counted, never valued: it moves at no cost and nothing reaches the ledger.
+  const supplied = !!item.ownerCustomerId;
   let unitCost: number;
-  if (qty > 0 && input.unitCost !== undefined && input.type !== "move_in") {
+  if (supplied) {
+    unitCost = 0;
+    if (qty < 0 && !input.allowNegative) {
+      const here = await onHand(db, input.orgId, input.itemId, input.locationId);
+      if (here + qty < -1e-9) throw new StockError(`Only ${here} ${item.uom} of ${item.sku} on hand at this location`);
+    }
+  } else if (qty > 0 && input.unitCost !== undefined && input.type !== "move_in") {
     unitCost = round4(input.unitCost);
     const newQty = totalOnHand + qty;
     const newAvg =
@@ -119,7 +127,7 @@ export async function moveStock(db: DbOrTx, input: MoveInput) {
   }
 
   let journalEntryId: string | null = null;
-  if (input.glEvent) {
+  if (input.glEvent && !supplied) {
     journalEntryId = await postEvent(db, {
       orgId: input.orgId,
       event: input.glEvent,
@@ -190,6 +198,8 @@ export async function stockSummary(db: DbOrTx, orgId: string) {
       category: items.category,
       reorderPoint: items.reorderPoint,
       reorderQty: items.reorderQty,
+      /** Set when the part is a customer's own: counted, never valued. */
+      ownerCustomerId: items.ownerCustomerId,
       onHand: sql<number>`coalesce(sum(${inventoryTransactions.qty}), 0)`.mapWith(Number),
       value: sql<number>`coalesce(sum(${inventoryTransactions.qty} * ${inventoryTransactions.unitCost}), 0)`.mapWith(Number),
     })

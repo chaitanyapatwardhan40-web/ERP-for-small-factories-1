@@ -7,6 +7,7 @@ import { formatAddress, usableAddress } from "@/lib/forms";
 import { shipmentHead, shipmentPaperwork, type JobTrace } from "@/modules/trace/service";
 import { fmtDate, fmtQty } from "@/lib/money";
 import { qtyWords } from "@/lib/units";
+import { serialWords } from "@/modules/contract/serials";
 
 /** Every job under a job: the ones that made the lots it used, too. */
 const under = (j: JobTrace): JobTrace[] => [j, ...j.materials.flatMap((m) => (m.madeOn ? under(m.madeOn) : []))];
@@ -84,19 +85,47 @@ export async function CocDocument({ orgId, id, links }: { orgId: string; id: str
             const last = finals[finals.length - 1];
             return (
               <tr key={l.lineId}>
-                <td className="font-mono text-xs">{l.sku}</td>
+                <td className="whitespace-nowrap font-mono text-xs">
+                  {l.sku}
+                  {l.customerPart ? <div className="font-sans text-ink-3">your no. {l.customerPart}</div> : null}
+                </td>
                 <td>{l.name}</td>
                 <td>{l.revision}</td>
                 <td>{l.drawing ?? "—"}</td>
                 <td className="num">{fmtQty(l.qty)}</td>
                 <td>{l.lots.join(", ") || "—"}</td>
-                <td className="font-mono text-xs">{l.jobs.map((j) => j.number).join(", ") || "stock"}</td>
+                <td className="font-mono text-xs">{l.jobs.map((j) => `${j.number}${j.bomRev ? ` (BOM rev ${j.bomRev})` : ""}`).join(", ") || "stock"}</td>
                 <td>{last ? `${last.result} · ${fmtDate(last.at)}` : "—"}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
+      {lines.some((l) => l.serials.length) ? (
+        <>
+          <h3 className="mb-1 mt-6 text-xs font-semibold uppercase text-ink-3">Serial numbers</h3>
+          <table className="data" data-coc-serials>
+            <thead>
+              <tr>
+                <th>Part</th>
+                <th className="num">Units</th>
+                <th>Serial numbers</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines
+                .filter((l) => l.serials.length)
+                .map((l) => (
+                  <tr key={l.lineId}>
+                    <td className="whitespace-nowrap font-mono text-xs">{l.sku}</td>
+                    <td className="num">{l.serials.length}</td>
+                    <td>{serialWords(l.serials)}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </>
+      ) : null}
       {material.length ? (
         <>
           <h3 className="mb-1 mt-6 text-xs font-semibold uppercase text-ink-3">Material</h3>
@@ -119,10 +148,10 @@ export async function CocDocument({ orgId, id, links }: { orgId: string; id: str
                     <div className="font-mono text-xs text-ink-3">{m.sku}</div>
                   </td>
                   <td className="whitespace-nowrap font-mono text-xs">{m.lot ?? "not recorded"}</td>
-                  <td>{m.vendor ?? "—"}</td>
+                  <td>{m.suppliedBy ? "supplied by customer" : (m.vendor ?? "—")}</td>
                   <td className="num whitespace-nowrap">{qtyWords(m.qty, m.uom)}</td>
                   <td className="whitespace-nowrap font-mono text-xs">{m.job}</td>
-                  <td className="whitespace-nowrap">{m.certs.length ? m.certs.map(file) : m.lot ? "not on file" : "—"}</td>
+                  <td className="whitespace-nowrap">{m.certs.length ? m.certs.map(file) : m.lot && !m.suppliedBy ? "not on file" : "—"}</td>
                 </tr>
               ))}
             </tbody>

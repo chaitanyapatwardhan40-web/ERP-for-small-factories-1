@@ -62,6 +62,9 @@ export function itemOut(i: typeof items.$inferSelect, stock?: { on_hand: number;
     // How it is bought when that is another unit: a bar holding 144 of the stock unit.
     purchase_uom: i.purchaseUom,
     purchase_factor: n(i.purchaseFactor),
+    // A part a customer supplies for their own builds: counted here, never bought or valued.
+    supplied_by_customer_id: i.ownerCustomerId,
+    serial_numbers: i.trackSerials,
     status: i.status,
     price: n(i.salesPrice),
     barcode: i.barcode,
@@ -82,7 +85,7 @@ export async function itemsWithStock(db: DbOrTx, orgId: string, rows: (typeof it
         .select({ itemId: inventoryTransactions.itemId, qty: sql<number>`coalesce(sum(${inventoryTransactions.qty}), 0)`.mapWith(Number) })
         .from(inventoryTransactions)
         .innerJoin(locations, eq(locations.id, inventoryTransactions.locationId))
-        .where(and(eq(inventoryTransactions.orgId, orgId), inArray(inventoryTransactions.itemId, ids), eq(locations.type, "stock")))
+        .where(and(eq(inventoryTransactions.orgId, orgId), inArray(inventoryTransactions.itemId, ids), inArray(locations.type, ["stock", "customer"])))
         .groupBy(inventoryTransactions.itemId)
     : [];
   const onHand = new Map(shelf.map((s) => [s.itemId, s.qty]));

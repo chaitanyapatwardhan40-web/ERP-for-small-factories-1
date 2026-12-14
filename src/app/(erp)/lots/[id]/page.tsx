@@ -102,7 +102,25 @@ export default async function LotPage({ params }: { params: Promise<{ id: string
             <DL
               rows={[
                 ["Part", <Link key="p" href={`/items/${s.lot.itemId}`} className="text-brand hover:underline">{s.sku}</Link>],
-                ["From", s.vendor && s.lot.vendorId ? <Link key="v" href={`/vendors/${s.lot.vendorId}`} className="text-brand hover:underline">{s.vendor}</Link> : s.madeOn ? "made here" : "counted in"],
+                [
+                  "From",
+                  s.vendor && s.lot.vendorId ? (
+                    <Link key="v" href={`/vendors/${s.lot.vendorId}`} className="text-brand hover:underline">
+                      {s.vendor}
+                    </Link>
+                  ) : s.customer ? (
+                    <span key="c">
+                      <Link href={`/customers/${s.customer.id}`} className="text-brand hover:underline">
+                        {s.customer.name}
+                      </Link>{" "}
+                      <span className="text-ink-3">(their own part, off the books)</span>
+                    </span>
+                  ) : s.madeOn ? (
+                    "made here"
+                  ) : (
+                    "counted in"
+                  ),
+                ],
                 ...(s.receipt ? ([["Receipt", <span key="r">{s.receipt.number} on <Link href={`/purchasing/${s.receipt.poId}`} className="text-brand hover:underline">{s.receipt.poNumber}</Link></span>]] as [string, React.ReactNode][]) : []),
                 ...(s.madeOn ? ([["Made on", <Link key="w" href={`/work-orders/${s.madeOn.id}`} className="text-brand hover:underline">{s.madeOn.number}</Link>]] as [string, React.ReactNode][]) : []),
                 ["In", fmtDate(s.lot.receivedAt)],

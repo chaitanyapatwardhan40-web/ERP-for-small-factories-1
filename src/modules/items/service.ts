@@ -90,6 +90,8 @@ export async function rollUpCost(
     .where(and(eq(items.orgId, orgId), eq(items.id, itemId)));
   if (!item) throw new Error("Item not found");
 
+  // A part the customer supplies costs nothing here: it is theirs.
+  if (item.ownerCustomerId) return { material: 0, labor: 0, outside: 0, overhead: 0, total: 0 };
   if (item.type === "buy" || item.type === "service") {
     const unit = Number(item.standardCost) || Number(item.lastCost) || Number(item.avgCost) || 0;
     return { material: round4(unit), labor: 0, outside: 0, overhead: 0, total: round4(unit) };

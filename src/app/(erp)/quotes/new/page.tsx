@@ -18,7 +18,7 @@ export default async function NewQuotePage({ searchParams }: { searchParams: Pro
   const db = await getDb();
   const [customerList, itemList, [org], hints, workCenters, vendorList, histories] = await Promise.all([
     pickCustomers(db, ctx.orgId),
-    pickItems(db, ctx.orgId),
+    pickItems(db, ctx.orgId, { own: true }),
     db.select().from(orgs).where(eq(orgs.id, ctx.orgId)),
     priceHintsByCustomer(db, ctx.orgId, today()),
     pickWorkCenters(db, ctx.orgId),

@@ -85,6 +85,20 @@ The words the code uses, in the sense a shop uses them.
 - **Certificate of conformance (CoC)**: the shop's statement that what shipped meets the order,
   with the heats, outside processes and inspections behind it. **Paperwork**: the certs and
   inspection records behind a shipment.
+- **Customer-supplied part**: a part a customer owns and sends in for their own builds. Counted
+  like other stock, picked to jobs and named on the paperwork; never bought, sold or valued, and
+  nothing about it reaches the ledger. Also called consigned or customer-furnished. A place of
+  type **Customers' parts** keeps them apart from the shop's own stock.
+- **Customer's part number**: what a customer calls a part. Their bill of materials is in these;
+  the pack list and the certificate print them.
+- **BOM revision**: one dated version of a part's bill of materials. One is **in force**; the
+  ones before are kept, with the jobs built to them. A job keeps the revision it was created with.
+- **Clear to build**: a job every part of which is on the shelf today, after the jobs due before
+  it have taken theirs.
+- **Kit**: everything a job pulls from the shelf, picked before the work starts and issued to the
+  job from the place and lot it came from.
+- **Serial number**: the number of one finished unit, given when its job is completed and tied to
+  the shipment it leaves on.
 - **Reactivation radar**: customers with no order in N months and what they used to buy.
 - **Implementer**: the import wizard that reads a business's spreadsheets and the exports of
   QuickBooks, Xero and Sage 100, recognises what they are, maps the columns (named layouts, header

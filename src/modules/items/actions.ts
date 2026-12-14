@@ -5,12 +5,13 @@ import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { bomLines, bomRevisions, items, locations, orgs, routingOperations, routings, vendorItems, workCenters, ITEM_TYPES } from "@/lib/db/schema";
+import { bomLines, bomRevisions, customers, items, locations, orgs, routingOperations, routings, vendorItems, workCenters, ITEM_TYPES } from "@/lib/db/schema";
 import { requireOrg, assertCan, can } from "@/lib/tenancy";
 import { audit } from "@/lib/audit";
 import { bool, formObject, optNum, optStr, reqStr, typed, withFormErrors } from "@/lib/forms";
 import type { ActionState } from "@/components/ui/form";
 import { refreshStandardCost } from "./service";
+import { onHand } from "@/modules/inventory/service";
 import { findSimilarItems } from "@/modules/parties/dedupe";
 
 const itemSchema = z.object({
@@ -29,6 +30,8 @@ const itemSchema = z.object({
   leadTimeDays: optNum,
   preferredVendorId: optStr,
   trackLots: bool.optional(),
+  trackSerials: bool.optional(),
+  ownerCustomerId: optStr,
   revision: optStr,
   drawingNumber: optStr,
   category: optStr,
@@ -65,6 +68,21 @@ export async function saveItemAction(_prev: ActionState, formData: FormData): Pr
     const other = input.purchaseUom && input.purchaseUom.toLowerCase() !== input.uom.toLowerCase() ? input.purchaseUom : null;
     if (other && !(Number(input.purchaseFactor) > 0)) return { error: `Say how many ${input.uom} one ${other} holds.` };
     const factor = other ? Number(input.purchaseFactor) : 1;
+    // A part a customer supplies: theirs, so it is a bought-in component with no cost, price, vendor or reorder.
+    const ownerCustomerId = input.ownerCustomerId || null;
+    if (ownerCustomerId) {
+      if (input.type !== "buy") return { error: "A part a customer supplies is a Buy part: it comes in, it is not made here." };
+      const [owner] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.id, ownerCustomerId), eq(customers.orgId, ctx.orgId)));
+      if (!owner) return { error: "Customer not found." };
+    }
+    if (input.trackSerials && input.type !== "make") return { error: "Serial numbers are given to parts made here. Set the type to Make, or leave serial numbers off." };
+    if (input.id) {
+      const [was] = await db.select({ owner: items.ownerCustomerId, sku: items.sku }).from(items).where(and(eq(items.id, input.id), eq(items.orgId, ctx.orgId)));
+      // Stock already here was received one way or the other; it cannot change sides after the fact.
+      if (was && (was.owner ?? null) !== ownerCustomerId && Math.abs(await onHand(db, ctx.orgId, input.id)) > 1e-9) {
+        return { error: `${was.sku} has stock on the shelf. Whose it is cannot change while it does: use it up or return it first, or keep the other one as a second part.` };
+      }
+    }
     const values = {
       sku: input.sku,
       name: input.name,
@@ -73,20 +91,23 @@ export async function saveItemAction(_prev: ActionState, formData: FormData): Pr
       uom: input.uom,
       purchaseUom: other && factor !== 1 ? other : null,
       purchaseFactor: other ? factor : 1,
-      standardCost: input.standardCost ?? 0,
-      salesPrice: input.salesPrice ?? 0,
-      reorderPoint: input.reorderPoint ?? 0,
-      reorderQty: input.reorderQty ?? 0,
+      standardCost: ownerCustomerId ? 0 : (input.standardCost ?? 0),
+      salesPrice: ownerCustomerId ? 0 : (input.salesPrice ?? 0),
+      reorderPoint: ownerCustomerId ? 0 : (input.reorderPoint ?? 0),
+      reorderQty: ownerCustomerId ? 0 : (input.reorderQty ?? 0),
       leadTimeDays: input.leadTimeDays ?? 0,
-      preferredVendorId: input.preferredVendorId || null,
+      preferredVendorId: ownerCustomerId ? null : input.preferredVendorId || null,
+      ownerCustomerId,
+      ...(ownerCustomerId ? { avgCost: 0, lastCost: 0 } : {}),
+      trackSerials: input.trackSerials ?? false,
       trackLots: input.trackLots ?? false,
       revision: input.revision || "A",
       drawingNumber: input.drawingNumber ?? null,
       category: input.category ?? null,
       barcode: input.barcode ?? null,
       weight: input.weight ?? 0,
-      safetyStock: input.safetyStock ?? 0,
-      minOrderQty: input.minOrderQty ?? 0,
+      safetyStock: ownerCustomerId ? 0 : (input.safetyStock ?? 0),
+      minOrderQty: ownerCustomerId ? 0 : (input.minOrderQty ?? 0),
       batchSize: input.batchSize && input.batchSize > 0 ? input.batchSize : 1,
       shelfLifeDays: input.shelfLifeDays ?? null,
       status: input.status ?? "active",
@@ -312,7 +333,7 @@ export async function saveLocationAction(_prev: ActionState, formData: FormData)
     const ctx = await requireOrg();
     assertCan(ctx, "master.edit");
     const input = z
-      .object({ id: optStr, code: reqStr, name: reqStr, type: z.enum(["stock", "wip", "staging", "shipping", "quarantine"]).default("stock"), active: bool.optional() })
+      .object({ id: optStr, code: reqStr, name: reqStr, type: z.enum(["stock", "wip", "staging", "shipping", "quarantine", "customer"]).default("stock"), active: bool.optional() })
       .parse(formObject(formData));
     const db = await getDb();
     const values = { code: input.code, name: input.name, type: input.type, active: input.active ?? true, updatedAt: new Date() };

@@ -80,7 +80,7 @@ async function stockPlaces(db: DbOrTx, orgId: string, filter: { locationId?: str
     .from(inventoryTransactions)
     .innerJoin(items, eq(items.id, inventoryTransactions.itemId))
     .innerJoin(locations, eq(locations.id, inventoryTransactions.locationId))
-    .where(and(...conds, inArray(items.type, ["buy", "make"]), inArray(locations.type, ["stock", "staging", "shipping", "quarantine"])))
+    .where(and(...conds, inArray(items.type, ["buy", "make"]), inArray(locations.type, ["stock", "staging", "shipping", "quarantine", "customer"])))
     .groupBy(inventoryTransactions.itemId, inventoryTransactions.locationId, inventoryTransactions.lotNumber)
     .having(sql`abs(sum(${inventoryTransactions.qty})) > 0.00001`);
 }

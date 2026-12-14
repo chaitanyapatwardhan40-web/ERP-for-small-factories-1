@@ -63,7 +63,7 @@ export default async function LocationsPage({ searchParams }: { searchParams: Pr
                   <tr key={l.id} id={l.code} className={picked === l.id ? "bg-brand-soft" : ""}>
                     <td className="font-mono text-xs">{l.code}</td>
                     <td>{l.name}</td>
-                    <td>{l.type}</td>
+                    <td>{l.type === "customer" ? "customers' parts" : l.type}</td>
                     <td className="num">{stocked.find((x) => x.locationId === l.id)?.n ?? 0}</td>
                     <td className="num" title={acc ? `${acc.right} of ${acc.lines} lines right in 90 days` : "Not counted in 90 days"}>
                       {acc?.pct == null ? "—" : `${Math.round(acc.pct)}%`}
@@ -96,6 +96,7 @@ export default async function LocationsPage({ searchParams }: { searchParams: Pr
                   <option value="staging">Staging</option>
                   <option value="shipping">Shipping</option>
                   <option value="quarantine">Quarantine</option>
+                  <option value="customer">Customers&apos; parts</option>
                 </Select>
               </Field>
             </FormGrid>

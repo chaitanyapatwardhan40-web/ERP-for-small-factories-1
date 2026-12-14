@@ -32,7 +32,7 @@ export default async function VendorPage({ params, searchParams }: { params: Pro
     db.select().from(contacts).where(and(eq(contacts.partyType, "vendor"), eq(contacts.partyId, v.id))),
     db.select().from(activities).where(and(eq(activities.partyType, "vendor"), eq(activities.partyId, v.id))).orderBy(desc(activities.at)).limit(20),
     vendorPriceList(db, ctx.orgId, v.id),
-    pickItems(db, ctx.orgId),
+    pickItems(db, ctx.orgId, { own: true }),
   ]);
   const onOrder = pos.filter((p) => (PO_OPEN_STATUSES as readonly string[]).includes(p.status)).reduce((s, p) => s + poTotal(p), 0);
   const confirmed = pos.filter((p) => p.confirmedDate && p.expectedDate);
